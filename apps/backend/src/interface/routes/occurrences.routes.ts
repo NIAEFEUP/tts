@@ -13,6 +13,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { SlotRepository } from '@/domain/ports/slot.repository'
 
+import { selectRelevantPeriod } from '@/domain/services/select-relevant-period'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
 import { exchangePeriodSchema, occurrenceWithUnitSchema } from './catalog.schemas'
@@ -23,6 +24,12 @@ const occurrenceWithClassesSchema = t.Composite([
   t.Object({ classes: t.Array(classWithSlotsSchema) }),
 ])
 
+const exchangeMetadataSchema = t.Composite([
+  occurrenceWithClassesSchema,
+  // The period open now, else the next one to open, else null.
+  t.Object({ period: t.Union([exchangePeriodSchema, t.Null()]) }),
+])
+
 // Occurrences are the concrete (course unit, course, academic year) tuples —
 // the place where a course unit is actually taught. These routes expose
 // read-only views of that data:
@@ -31,6 +38,7 @@ const occurrenceWithClassesSchema = t.Composite([
 //   GET /v1/occurrences/:id/classes — classes, schedules, and professors
 //   GET /v1/occurrences/:id/slots — unique schedule slots and class sharing
 //   GET /v1/occurrences/:id/periods — exchange periods of one occurrence
+//   GET /v1/occurrences/:id/exchange-metadata — data for an exchange request card
 //
 // All of these routes are behind a session (`?`): anonymous callers get a 401
 // before the handler runs. `semester` is validated as `t.Integer({ minimum: 1, maximum: 2 })`
@@ -151,5 +159,42 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'List occurrence schedule slots' },
+      },
+    )
+    // GET /v1/occurrences/587177/exchange-metadata?year=2025
+    // What an exchange request card renders: the occurrence with its course
+    // unit, its classes (so the card can name fromClassId/toClassId), and the
+    // relevant exchange period. Unknown (id, year) is a 404.
+    .get(
+      '/:id/exchange-metadata',
+      async ({ repositories, params, query }) => {
+        const occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
+        if (!occurrence) throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
+
+        const [classes, periods] = await Promise.all([
+          repositories.classRepository.findByOccurrence(params.id, query.year),
+          repositories.exchangePeriodsRepository.findByOccurrence(params.id, query.year),
+        ])
+        const period = selectRelevantPeriod(periods, Date.now())
+
+        return {
+          ...occurrence,
+          classes: classes.map((classRow) => ({
+            id: classRow.id,
+            name: classRow.name,
+            vacancies: classRow.vacancies,
+            filteredTeachers: classRow.filteredTeachers,
+            slots: classRow.slots,
+          })),
+          period: period
+            ? { ...period, startsAt: period.startsAt.toISOString(), endsAt: period.endsAt.toISOString() }
+            : null,
+        }
+      },
+      {
+        response: { 200: exchangeMetadataSchema, 404: 'ApiError' },
+        params: t.Object({ id: t.Integer() }),
+        query: t.Object({ year: t.Integer() }),
+        detail: { tags: ['occurrences'], summary: 'Get exchange request card metadata' },
       },
     )
