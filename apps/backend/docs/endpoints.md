@@ -861,8 +861,10 @@ Unified resource for direct, marketplace, and urgent exchanges. `type` is a disc
 Browses other students' marketplace offers. Only `MARKETPLACE` is listable:
 `DIRECT` and `URGENT` requests are private to their participants (an `URGENT`
 request carries a justification), so they are read through
-[`GET /users/me/exchanges`](#get-usersmeexchanges--query-params). The caller's own
-offers are always left out, as in the legacy marketplace.
+[`GET /users/me/exchanges`](#get-usersmeexchanges--query-params). As in the legacy
+marketplace, two rules always apply: the caller's own offers are left out, and an
+offer is listed only when the caller is enrolled in its `toClassId`, since only a
+student of that class can take the swap.
 
 - `type` — **required**, must be `MARKETPLACE`
 - `status` — offer lifecycle: `OPEN` | `MATCHED` | `CANCELLED` | `EXPIRED` (default `OPEN`)
