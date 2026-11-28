@@ -2,22 +2,18 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { Button } from '../ui/new/button'
-import useAdminScopedCourses from '../../hooks/admin/useAdminScopedCourses'
+import { Spinner } from '../ui/new/spinner'
+import { useEffect, useState } from 'react'
+import { PlusIcon } from 'lucide-react'
+import useAdminCourses from '../../hooks/admin/useAdminCourses'
 import useCoursePeriods from '../../hooks/admin/useCoursePeriods'
 import exchangeRequestService from '../../api/services/exchangeRequestService'
-import { PlusIcon } from 'lucide-react'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
 import { ExchangePeriodForm } from './AdminExchangePeriodForm'
 import { ExchangePeriodTable } from './AdminExchangePeriodTable'
-import { useEffect, useState } from 'react'
 
 export const AdminExchangeCourseSettings = () => {
-  const {
-    data: courses = [],
-    error: coursesError,
-    isLoading: coursesLoading,
-    mutate: retryCourses,
-  } = useAdminScopedCourses()
+  const { courses, error: coursesError, loading: coursesLoading, mutate: retryCourses } = useAdminCourses()
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
   const selectedCourse = courses.find((course) => course.id === selectedCourseId)?.id ?? courses[0]?.id ?? null
   const {
@@ -26,6 +22,7 @@ export const AdminExchangeCourseSettings = () => {
     isLoading: periodsLoading,
     mutate,
   } = useCoursePeriods(selectedCourse)
+
   const [addingPeriod, setAddingPeriod] = useState<boolean>(false)
   const [startDate, setStartDate] = useState<Date>()
   const [endDate, setEndDate] = useState<Date>()
@@ -37,6 +34,21 @@ export const AdminExchangeCourseSettings = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
   const [periodToDelete, setPeriodToDelete] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    // An in-flight or failed request is not an empty scope: keep the current
+    // selection until a successful response tells us what is actually in scope.
+    if (coursesLoading || coursesError || courses.length > 0) return
+
+    setAddingPeriod(false)
+    setStartDate(undefined)
+    setEndDate(undefined)
+    setEditingPeriodId(null)
+    setEditingStartDate(undefined)
+    setEditingEndDate(undefined)
+    setPeriodToDelete(null)
+    setDeleteDialogOpen(false)
+  }, [courses.length, coursesError, coursesLoading])
 
   useEffect(() => {
     if (!addingPeriod && editingPeriodId === null) {
@@ -159,6 +171,7 @@ export const AdminExchangeCourseSettings = () => {
                   })
                   setEditingPeriodId(null)
                 }}
+                disabled={selectedCourse === null}
                 size="md"
                 square
                 className="hover:bg-accent/90"
@@ -208,6 +221,15 @@ export const AdminExchangeCourseSettings = () => {
             <CardTitle className="text-lg">Cursos responsáveis</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
+            {coursesLoading && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner size="sm" /> A carregar cursos…
+              </p>
+            )}
+            {coursesError && <p className="text-sm text-red-600">Erro ao carregar os cursos.</p>}
+            {!coursesLoading && !coursesError && courses.length === 0 && (
+              <p className="text-sm text-muted-foreground">Nenhum curso disponível.</p>
+            )}
             {courses.map((course) => (
               <Button
                 key={course.id}

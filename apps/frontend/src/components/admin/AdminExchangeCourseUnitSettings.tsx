@@ -2,9 +2,10 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { Button } from '../ui/new/button'
+import { Spinner } from '../ui/new/spinner'
 import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
-import useAdminScopedOccurrences from '../../hooks/admin/useAdminScopedOccurrences'
+import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
 import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
 import exchangeRequestService from '../../api/services/exchangeRequestService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
@@ -13,11 +14,11 @@ import { ExchangePeriodTable } from './AdminExchangePeriodTable'
 
 export const AdminExchangeCourseUnitSettings = () => {
   const {
-    data: occurrences = [],
+    occurrences,
     error: occurrencesError,
-    isLoading: occurrencesLoading,
+    loading: occurrencesLoading,
     mutate: retryOccurrences,
-  } = useAdminScopedOccurrences()
+  } = useAdminOccurrences()
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const keyOf = (o: { id: number; year: number }) => `${o.id}:${o.year}`
   const selectedOccurrence = occurrences.find((o) => keyOf(o) === selectedKey) ?? occurrences[0] ?? null
@@ -43,6 +44,21 @@ export const AdminExchangeCourseUnitSettings = () => {
   const [periodToDelete, setPeriodToDelete] = useState<string | null>(null)
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    // An in-flight or failed request is not an empty scope: keep the current
+    // selection until a successful response tells us what is actually in scope.
+    if (occurrencesLoading || occurrencesError || occurrences.length > 0) return
+
+    setAddingPeriod(false)
+    setStartDate(undefined)
+    setEndDate(undefined)
+    setEditingPeriodId(null)
+    setEditingStartDate(undefined)
+    setEditingEndDate(undefined)
+    setPeriodToDelete(null)
+    setDeleteDialogOpen(false)
+  }, [occurrences.length, occurrencesError, occurrencesLoading])
 
   useEffect(() => {
     if (!addingPeriod && editingPeriodId === null) {
@@ -164,6 +180,7 @@ export const AdminExchangeCourseUnitSettings = () => {
                   })
                   setEditingPeriodId(null)
                 }}
+                disabled={selectedCourseUnit === null}
                 size="md"
                 square
                 className="hover:bg-accent/90"
@@ -215,9 +232,18 @@ export const AdminExchangeCourseUnitSettings = () => {
             <CardTitle className="text-lg">Cadeiras responsáveis</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
+            {occurrencesLoading && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner size="sm" /> A carregar cadeiras…
+              </p>
+            )}
+            {occurrencesError && <p className="text-sm text-red-600">Erro ao carregar as cadeiras.</p>}
+            {!occurrencesLoading && !occurrencesError && occurrences.length === 0 && (
+              <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
+            )}
             {occurrences.map((occurrence) => (
               <Button
-                key={`${occurrence.id}-${occurrence.year}`}
+                key={keyOf(occurrence)}
                 variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
                 className="justify-start"
                 onClick={() => setSelectedKey(keyOf(occurrence))}
