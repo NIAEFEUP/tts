@@ -78,14 +78,14 @@ export type MarketplaceFilters = {
   status: ExchangeOfferStatus
   /** Keep offers of this occurrence id only. */
   occurrenceId?: number
-  /** Keep offers whose occurrence id is in the list (`courseUnitNameFilter`). */
-  occurrenceIds?: number[]
+  /** Keep offers whose occurrence id is in the list; empty keeps all (`courseUnitNameFilter`). */
+  occurrenceIds: number[]
   /**
    * Course-unit acronym → the class names an offer may leave from. An offer of
    * a listed acronym is kept only when its `fromClass` name is in the list;
-   * offers of other acronyms are unaffected (`classesFilter`).
+   * offers of other acronyms are unaffected. Empty keeps all (`classesFilter`).
    */
-  fromClassNames?: Record<string, string[]>
+  fromClassNames: Record<string, string[]>
   page: number
   limit: number
 }

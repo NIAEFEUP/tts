@@ -1,4 +1,4 @@
-import { not, or } from '@prisma/orm-postgres/orm-client'
+import { or } from '@prisma/orm-postgres/orm-client'
 
 import type {
   ExchangeCycle,
@@ -97,54 +97,13 @@ export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
 }
 
 /**
- * Ids of the classes an offer must not leave from under `fromClassNames`: every
- * class of a filtered acronym whose name is not in that acronym's list. Pure,
- * so the acronym → occurrence → class join is testable without a database.
+ * `creatorId` is a required FK, so the creator row always exists; the include
+ * is typed nullable only because it is a to-one branch. A missing row means a
+ * broken invariant, so it fails loudly instead of rendering a nameless card.
  */
-export function selectExcludedFromClassIds(
-  fromClassNames: Record<string, string[]>,
-  courseUnits: { id: number; acronym: string }[],
-  occurrences: { id: number; year: number; courseUnitId: number }[],
-  classes: { id: number; name: string; occurrenceId: number; occurrenceYear: number }[],
-): number[] {
-  const allowed = new Map(Object.entries(fromClassNames))
-  const acronymByUnit = new Map(courseUnits.map((unit) => [unit.id, unit.acronym]))
-  const acronymByOccurrence = new Map(
-    occurrences.map((occurrence) => [
-      `${occurrence.id}:${occurrence.year}`,
-      acronymByUnit.get(occurrence.courseUnitId),
-    ]),
-  )
-
-  return classes
-    .filter((classRow) => {
-      const acronym = acronymByOccurrence.get(`${classRow.occurrenceId}:${classRow.occurrenceYear}`)
-      const names = acronym === undefined ? undefined : allowed.get(acronym)
-      return names !== undefined && !names.includes(classRow.name)
-    })
-    .map((classRow) => classRow.id)
-}
-
-async function findExcludedFromClassIds(db: Db, fromClassNames: Record<string, string[]>) {
-  const courseUnits = await db.orm.public.CourseUnit.where((unit) => unit.acronym.in(Object.keys(fromClassNames)))
-    .select('id', 'acronym')
-    .all()
-  if (courseUnits.length === 0) return []
-
-  const occurrences = await db.orm.public.Occurrence.where((occurrence) =>
-    occurrence.courseUnitId.in(courseUnits.map((unit) => unit.id)),
-  )
-    .select('id', 'year', 'courseUnitId')
-    .all()
-  if (occurrences.length === 0) return []
-
-  const classes = await db.orm.public.Class.where((classRow) =>
-    classRow.occurrenceId.in([...new Set(occurrences.map((occurrence) => occurrence.id))]),
-  )
-    .select('id', 'name', 'occurrenceId', 'occurrenceYear')
-    .all()
-
-  return selectExcludedFromClassIds(fromClassNames, courseUnits, occurrences, classes)
+function requireCreator(row: { id: string; creator: { id: string; name: string } | null }) {
+  if (!row.creator) throw new Error(`Exchange request ${row.id} has no creator row`)
+  return { id: row.creator.id, name: row.creator.name }
 }
 
 export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository {
@@ -197,13 +156,19 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
       )
 
       if (filters.occurrenceId !== undefined) query = query.where({ occurrenceId: filters.occurrenceId })
+      if (filters.occurrenceIds.length > 0) {
+        query = query.where((request) => request.occurrenceId.in(filters.occurrenceIds))
+      }
 
-      const occurrenceIds = filters.occurrenceIds ?? []
-      if (occurrenceIds.length > 0) query = query.where((request) => request.occurrenceId.in(occurrenceIds))
-
-      if (filters.fromClassNames && Object.keys(filters.fromClassNames).length > 0) {
-        const excluded = await findExcludedFromClassIds(db, filters.fromClassNames)
-        if (excluded.length > 0) query = query.where((request) => not(request.fromClassId.in(excluded)))
+      // classesFilter: an offer of a filtered acronym must leave from a listed
+      // class; offers of other acronyms pass. One clause per acronym, AND-ed.
+      for (const [acronym, names] of Object.entries(filters.fromClassNames)) {
+        query = query.where((request) =>
+          or(
+            request.occurrence.none((occurrence) => occurrence.courseUnit.some((unit) => unit.acronym.eq(acronym))),
+            request.fromClass.some((fromClass) => fromClass.name.in(names)),
+          ),
+        )
       }
 
       const rows = await query
@@ -219,9 +184,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         hasPrevious: filters.page > 1,
         data: rows.slice(0, filters.limit).map((row) => ({
           id: row.id,
-          // `creatorId` is a required FK, so the creator always exists; the
-          // include is only typed nullable because it is a to-one branch.
-          creator: { id: row.creatorId, name: row.creator?.name ?? '' },
+          creator: requireCreator(row),
           status: row.status,
           occurrenceId: row.occurrenceId,
           occurrenceYear: row.occurrenceYear,
