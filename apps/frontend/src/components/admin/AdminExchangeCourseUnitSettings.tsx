@@ -3,80 +3,62 @@
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { Button } from '../ui/new/button'
 import { Spinner } from '../ui/new/spinner'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
-import useAdminExchangeCourseUnitPeriods from '../../hooks/admin/useAdminExchangeCourseUnitPeriods'
 import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
+import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
 import exchangeRequestService from '../../api/services/exchangeRequestService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
 import { ExchangePeriodForm } from './AdminExchangePeriodForm'
-import { ExchangePeriodTable, ExchangePeriod } from './AdminExchangePeriodTable'
-import { cn } from '../../lib/utils'
+import { ExchangePeriodTable } from './AdminExchangePeriodTable'
 
 export const AdminExchangeCourseUnitSettings = () => {
-  const { courseUnitPeriods, mutate } = useAdminExchangeCourseUnitPeriods()
-  const [selectedGroup, setSelectedGroup] = useState<number>(0)
-  const [selectedCourseUnit, setSelectedCourseUnit] = useState<number | null>(null)
+  const {
+    occurrences,
+    error: occurrencesError,
+    loading: occurrencesLoading,
+    mutate: retryOccurrences,
+  } = useAdminOccurrences()
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const keyOf = (o: { id: number; year: number }) => `${o.id}:${o.year}`
+  const selectedOccurrence = occurrences.find((o) => keyOf(o) === selectedKey) ?? occurrences[0] ?? null
+  const {
+    data: periods = [],
+    error: periodsError,
+    isLoading: periodsLoading,
+    mutate,
+  } = useOccurrencePeriods(selectedOccurrence)
+  // shortcut: the legacy write calls below still take this id, replaced by /v1/occurrences/:id/periods in #954
+  const selectedCourseUnit = selectedOccurrence?.id ?? null
 
   const [addingPeriod, setAddingPeriod] = useState<boolean>(false)
   const [startDate, setStartDate] = useState<Date>()
   const [endDate, setEndDate] = useState<Date>()
   const [isLoading, setIsLoading] = useState<boolean>(false)
 
-  const [editingPeriodId, setEditingPeriodId] = useState<number | null>(null)
+  const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null)
   const [editingStartDate, setEditingStartDate] = useState<Date | undefined>(undefined)
   const [editingEndDate, setEditingEndDate] = useState<Date | undefined>(undefined)
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
-  const [periodToDelete, setPeriodToDelete] = useState<number | null>(null)
+  const [periodToDelete, setPeriodToDelete] = useState<string | null>(null)
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  // The admin scope is per occurrence, while exchange periods are still stored
-  // per course unit (until #873). Collapse the in-scope occurrences into the
-  // course units they represent so the picker only offers what the admin manages.
-  const { occurrences, loading: occurrencesLoading, error: occurrencesError } = useAdminOccurrences()
-
-  const courseUnits = useMemo(() => {
-    const units = new Map<number, { id: number; acronym: string; name: string }>()
-
-    for (const occurrence of occurrences) {
-      if (!units.has(occurrence.courseUnitId)) {
-        units.set(occurrence.courseUnitId, {
-          id: occurrence.courseUnitId,
-          acronym: occurrence.acronym,
-          name: occurrence.name,
-        })
-      }
-    }
-
-    return [...units.values()].sort((a, b) => a.acronym.localeCompare(b.acronym))
-  }, [occurrences])
 
   useEffect(() => {
     // An in-flight or failed request is not an empty scope: keep the current
     // selection until a successful response tells us what is actually in scope.
-    if (occurrencesLoading || occurrencesError) return
+    if (occurrencesLoading || occurrencesError || occurrences.length > 0) return
 
-    if (courseUnits.length === 0) {
-      setSelectedGroup(0)
-      setSelectedCourseUnit(null)
-      setAddingPeriod(false)
-      setStartDate(undefined)
-      setEndDate(undefined)
-      setEditingPeriodId(null)
-      setEditingStartDate(undefined)
-      setEditingEndDate(undefined)
-      setPeriodToDelete(null)
-      setDeleteDialogOpen(false)
-      return
-    }
-
-    if (selectedCourseUnit === null || !courseUnits.some((unit) => unit.id === selectedCourseUnit)) {
-      setSelectedGroup(0)
-      setSelectedCourseUnit(courseUnits[0].id)
-    }
-  }, [courseUnits, occurrencesError, occurrencesLoading, selectedCourseUnit])
+    setAddingPeriod(false)
+    setStartDate(undefined)
+    setEndDate(undefined)
+    setEditingPeriodId(null)
+    setEditingStartDate(undefined)
+    setEditingEndDate(undefined)
+    setPeriodToDelete(null)
+    setDeleteDialogOpen(false)
+  }, [occurrences.length, occurrencesError, occurrencesLoading])
 
   useEffect(() => {
     if (!addingPeriod && editingPeriodId === null) {
@@ -137,14 +119,16 @@ export const AdminExchangeCourseUnitSettings = () => {
     }
   }
 
-  const handleDeletePeriod = async (periodId: number) => {
+  const handleDeletePeriod = async (periodId: string) => {
     if (!selectedCourseUnit) return
     try {
       setIsLoading(true)
-      await exchangeRequestService.deleteCourseUnitExchangePeriod(selectedCourseUnit, periodId)
+      const response = await exchangeRequestService.deleteCourseUnitExchangePeriod(selectedCourseUnit, periodId)
+      if (!response.ok) setErrorMessage('Erro ao remover período.')
       mutate()
     } catch (error) {
       console.error('Failed to delete exchange period:', error)
+      setErrorMessage('Erro de rede ao remover o período.')
     } finally {
       setIsLoading(false)
     }
@@ -158,16 +142,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     setDeleteDialogOpen(false)
   }
 
-  const getCurrentPeriods = (): ExchangePeriod[] => {
-    // Only surface periods for a unit that is still in the current scope.
-    if (!selectedCourseUnit || !courseUnits.some((unit) => unit.id === selectedCourseUnit)) return []
-    if (!courseUnitPeriods?.courseUnits) return []
-
-    const unit = courseUnitPeriods.courseUnits.find((u) => u.id === selectedCourseUnit)
-    return unit?.exchangePeriods || []
-  }
-
-  const onEditChange = (periodId: number, newStartDate: Date, newEndDate: Date) => {
+  const onEditChange = (periodId: string, newStartDate: Date, newEndDate: Date) => {
     if (editingPeriodId === null) {
       setEditingPeriodId(periodId)
     }
@@ -182,7 +157,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     setErrorMessage(null)
   }
 
-  const onDelete = (periodId: number) => {
+  const onDelete = (periodId: string) => {
     setPeriodToDelete(periodId)
     setDeleteDialogOpen(true)
   }
@@ -231,11 +206,20 @@ export const AdminExchangeCourseUnitSettings = () => {
               />
             )}
             <ExchangePeriodTable
-              periods={getCurrentPeriods()}
+              periods={periods}
               editingPeriodId={editingPeriodId}
               editingStartDate={editingStartDate}
               editingEndDate={editingEndDate}
               isLoading={isLoading}
+              isLoadingPeriods={occurrencesLoading || periodsLoading}
+              loadError={
+                occurrencesError
+                  ? 'Erro ao carregar as cadeiras.'
+                  : periodsError
+                    ? 'Erro ao carregar os períodos.'
+                    : null
+              }
+              onRetry={() => (occurrencesError ? retryOccurrences() : mutate())}
               onEditChange={onEditChange}
               onEditSubmit={handleEditPeriod}
               onCancelEdit={onCancelEdit}
@@ -254,20 +238,17 @@ export const AdminExchangeCourseUnitSettings = () => {
               </p>
             )}
             {occurrencesError && <p className="text-sm text-red-600">Erro ao carregar as cadeiras.</p>}
-            {!occurrencesLoading && !occurrencesError && courseUnits.length === 0 && (
+            {!occurrencesLoading && !occurrencesError && occurrences.length === 0 && (
               <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
             )}
-            {courseUnits.map((courseUnit, idx) => (
+            {occurrences.map((occurrence) => (
               <Button
-                key={courseUnit.id}
-                variant={selectedGroup === idx ? 'primary' : 'ghost'}
-                className={cn('justify-start', selectedGroup === idx)}
-                onClick={() => {
-                  setSelectedGroup(idx)
-                  setSelectedCourseUnit(courseUnit.id)
-                }}
+                key={keyOf(occurrence)}
+                variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
+                className="justify-start"
+                onClick={() => setSelectedKey(keyOf(occurrence))}
               >
-                {courseUnit.name}
+                {occurrence.name}
               </Button>
             ))}
           </CardContent>
