@@ -65,11 +65,19 @@ const classesFilterSchema = t
   })
   .Encode((filter) => Buffer.from(JSON.stringify(Object.entries(filter))).toString('base64'))
 
+// Occurrence.id is a Postgres int4.
+const MAX_OCCURRENCE_ID = 2147483647
+
 // Comma-separated occurrence ids (the legacy name is kept for the frontend);
 // empty means no filter.
 const occurrenceIdsSchema = t
   .Transform(t.String({ pattern: '^([0-9]+(,[0-9]+)*)?$' }))
-  .Decode((ids) => (ids === '' ? [] : ids.split(',').map(Number)))
+  .Decode((ids) => {
+    if (ids === '') return []
+    const parsed = ids.split(',').map(Number)
+    if (parsed.some((id) => id > MAX_OCCURRENCE_ID)) throw invalidQuery()
+    return parsed
+  })
   .Encode((ids) => ids.join(','))
 
 type ExchangesRoutesDeps = {
@@ -104,7 +112,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         query: t.Object({
           type: marketplaceTypeSchema,
           status: t.Optional(offerStatusSchema),
-          occurrence: t.Optional(t.Integer()),
+          occurrence: t.Optional(t.Integer({ maximum: MAX_OCCURRENCE_ID })),
           courseUnitNameFilter: t.Optional(occurrenceIdsSchema),
           classesFilter: t.Optional(classesFilterSchema),
           ...pageQuerySchema,
