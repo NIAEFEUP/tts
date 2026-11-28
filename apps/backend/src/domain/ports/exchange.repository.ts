@@ -60,13 +60,53 @@ export type ExchangeRequest = {
   cycle: ExchangeCycle | null
 }
 
-export type ExchangeRequestPage = {
+export type Page<T> = {
   current: number
   hasNext: boolean
   hasPrevious: boolean
-  data: ExchangeRequest[]
+  data: T[]
+}
+
+export type ExchangeRequestPage = Page<ExchangeRequest>
+
+/**
+ * Filters for browsing the marketplace. The viewer's own offers are always
+ * left out, as in the legacy marketplace.
+ */
+export type MarketplaceFilters = {
+  /** The viewer's own offers are always left out. */
+  viewerId: string
+  /** Keep an offer only when the viewer is enrolled in its `toClass`, i.e. they can take it. */
+  onlyTakeable: boolean
+  status: ExchangeOfferStatus
+  /** Keep offers of this occurrence id only. */
+  occurrenceId?: number
+  /** Keep offers whose occurrence id is in the list; empty keeps all (`courseUnitNameFilter`). */
+  occurrenceIds: number[]
+  /**
+   * Course-unit acronym → the class names an offer may leave from. An offer of
+   * a listed acronym is kept only when its `fromClass` name is in the list;
+   * offers of other acronyms are unaffected. Empty keeps all (`classesFilter`).
+   */
+  fromClassNames: Record<string, string[]>
+  page: number
+  limit: number
+}
+
+/** A marketplace offer, with the creator's name for the card. */
+export type MarketplaceOffer = {
+  id: string
+  creator: { id: string; name: string }
+  status: ExchangeOfferStatus
+  occurrenceId: number
+  occurrenceYear: number
+  fromClassId: number
+  toClassId: number
+  createdAt: Date
 }
 
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
+  /** Marketplace offers matching `filters`, newest first. */
+  findMarketplace(filters: MarketplaceFilters): Promise<Page<MarketplaceOffer>>
 }

@@ -507,6 +507,42 @@ with multiple class references.
 ]
 ```
 
+### `GET /occurrences/:id/exchange-metadata` — response
+
+`year` is **required**, as on the other occurrence routes. The response is the
+[`GET /occurrences/:id/classes`](#get-occurrencesidclasses--response-shape) shape plus
+`period`: the exchange period open now (start and end inclusive; the one closing
+first when several are open), else the next one to open, else `null`. The card
+uses `classes` to name an offer's `fromClassId` / `toClassId`. An unknown
+`(id, year)` answers `404 occurrence-not-found`; a missing `year` or a non-numeric
+`id` answers `422 validation-error`.
+
+```json
+{
+  "id": 587177,
+  "courseUnitId": 42,
+  "courseId": 22841,
+  "year": 2025,
+  "ects": 6,
+  "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
+  "hash": "…",
+  "acronym": "BD",
+  "name": "Bases de Dados",
+  "courseUnitYear": 2,
+  "classes": [{ "id": 456, "name": "1LEIC01", "vacancies": 30, "filteredTeachers": [], "slots": [] }],
+  "period": {
+    "id": "…",
+    "occurrenceId": 587177,
+    "occurrenceYear": 2025,
+    "startsAt": "2025-09-01T00:00:00.000Z",
+    "endsAt": "2025-09-15T00:00:00.000Z"
+  }
+}
+```
+
+Legacy returned the unit's students and each student's class, scraped from
+Sigarra; the card no longer needs them, so they are not part of this route.
+
 Legacy mapping:
 
 - `GET /class/<int:course_unit_id>/` → `GET /occurrences/:id/classes`
@@ -822,13 +858,56 @@ Unified resource for direct, marketplace, and urgent exchanges. `type` is a disc
 
 ### `GET /exchanges` — query params
 
-- `type` — `DIRECT` | `MARKETPLACE` | `URGENT`
-- `status` — `PENDING` | `ACCEPTED` | `CANCELLED`
-- `occurrence` — filter by occurrence id
-- `mine` — `true` to include only requests I created or am targeted by
-- `page` / `limit` — pagination for marketplace/sent/received views
-- `courseUnitNameFilter` — comma-separated occurrence/course-unit name filter (marketplace)
-- `classesFilter` — base64-encoded JSON map of class filters (marketplace)
+Browses other students' marketplace offers. Only `MARKETPLACE` is listable:
+`DIRECT` and `URGENT` requests are private to their participants (an `URGENT`
+request carries a justification), so they are read through
+[`GET /users/me/exchanges`](#get-usersmeexchanges--query-params). As in the legacy
+marketplace, the caller's own offers are always left out, and an offer is listed
+only when the caller is enrolled in its `toClassId`, since only a student of that
+class can take the swap. Admins (`ADMIN`/`SUPERUSER`) skip that second rule and see
+every offer.
+
+- `type` — **required**, must be `MARKETPLACE`
+- `status` — offer lifecycle: `OPEN` | `MATCHED` | `CANCELLED` | `EXPIRED` (default `OPEN`)
+- `occurrence` — keep offers of this occurrence id only
+- `courseUnitNameFilter` — comma-separated **occurrence** ids (the legacy name is
+  kept for the frontend); an offer is kept when its occurrence is in the list.
+  Empty means no filter. Since #966 an offer has exactly one move, so the list is
+  matched with OR, not legacy's "every listed unit".
+- `classesFilter` — base64 of a JSON list of `[acronym, classNames]` pairs, the
+  encoding the marketplace screen sends. An offer whose course unit has a
+  listed acronym is kept only when its `fromClass` name is in that acronym's
+  list; offers of other acronyms are unaffected. Base64 of `[]` means no filter.
+- `page` — positive page number (default `1`)
+- `limit` — offers per page, from `1` to `100` (default `10`)
+
+A value outside these shapes — another `type`, a non-numeric id, `page=0`,
+`limit=101`, or a `classesFilter` that is not base64 JSON of that shape — answers
+`422 validation-error`. Anonymous callers get `401 unauthorized`.
+
+### `GET /exchanges` — response
+
+`{ page: { current, has_next, has_previous }, data }`, newest first (`createdAt`,
+then `id`). An offer carries ids only; the card names the classes and the course
+unit through [`GET /occurrences/:id/exchange-metadata`](#get-occurrencesidexchange-metadata--response).
+
+```json
+{
+  "page": { "current": 1, "has_next": true, "has_previous": false },
+  "data": [
+    {
+      "id": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+      "creator": { "id": "202303999", "name": "Diogo Alves" },
+      "status": "OPEN",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "createdAt": "2026-11-23T16:06:41.910Z"
+    }
+  ]
+}
+```
 
 ### `POST /exchanges` — body
 

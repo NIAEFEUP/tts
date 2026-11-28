@@ -96,6 +96,16 @@ export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
   }
 }
 
+/**
+ * `creatorId` is a required FK, so the creator row always exists; the include
+ * is typed nullable only because it is a to-one branch. A missing row means a
+ * broken invariant, so it fails loudly instead of rendering a nameless card.
+ */
+function requireCreator(row: { id: string; creator: { id: string; name: string } | null }) {
+  if (!row.creator) throw new Error(`Exchange request ${row.id} has no creator row`)
+  return { id: row.creator.id, name: row.creator.name }
+}
+
 export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository {
   return {
     async findForUser(userId, filters: ExchangeRequestFilters) {
@@ -137,6 +147,58 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         hasNext,
         hasPrevious: filters.page > 1,
         data,
+      }
+    },
+
+    async findMarketplace(filters) {
+      let query = db.orm.public.ExchangeRequest.where({ type: 'MARKETPLACE', status: filters.status }).where(
+        (request) => request.creatorId.neq(filters.viewerId),
+      )
+
+      // Only offers the viewer can take: the creator moves into the viewer's class.
+      if (filters.onlyTakeable) {
+        query = query.where((request) =>
+          request.toClass.some((toClass) => toClass.enrollments.some((e) => e.userId.eq(filters.viewerId))),
+        )
+      }
+
+      if (filters.occurrenceId !== undefined) query = query.where({ occurrenceId: filters.occurrenceId })
+      if (filters.occurrenceIds.length > 0) {
+        query = query.where((request) => request.occurrenceId.in(filters.occurrenceIds))
+      }
+
+      // classesFilter: an offer of a filtered acronym must leave from a listed
+      // class; offers of other acronyms pass. One clause per acronym, AND-ed.
+      for (const [acronym, names] of Object.entries(filters.fromClassNames)) {
+        query = query.where((request) =>
+          or(
+            request.occurrence.none((occurrence) => occurrence.courseUnit.some((unit) => unit.acronym.eq(acronym))),
+            request.fromClass.some((fromClass) => fromClass.name.in(names)),
+          ),
+        )
+      }
+
+      const rows = await query
+        .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
+        .limit(filters.limit + 1)
+        .offset((filters.page - 1) * filters.limit)
+        .include('creator', (creator) => creator.select('id', 'name'))
+        .all()
+
+      return {
+        current: filters.page,
+        hasNext: rows.length > filters.limit,
+        hasPrevious: filters.page > 1,
+        data: rows.slice(0, filters.limit).map((row) => ({
+          id: row.id,
+          creator: requireCreator(row),
+          status: row.status,
+          occurrenceId: row.occurrenceId,
+          occurrenceYear: row.occurrenceYear,
+          fromClassId: row.fromClassId,
+          toClassId: row.toClassId,
+          createdAt: toDate(row.createdAt),
+        })),
       }
     },
   }

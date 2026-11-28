@@ -14,7 +14,7 @@ import type {
   ExchangePeriodWriteResult,
 } from '@/domain/ports/exchange-period.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
-import type { ClassRepository } from '@/domain/ports/class.repository'
+import type { ClassRepository, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { SlotRepository } from '@/domain/ports/slot.repository'
 import { isAdmin } from '@/core/auth/user'
@@ -22,6 +22,7 @@ import { createCreateExchangeOccurrencePeriod } from '@/application/use-cases/ex
 import { createUpdateExchangeOccurrencePeriod } from '@/application/use-cases/exchange/update-exchange-occurrence-period'
 import { createDeleteOccurrencePeriod } from '@/application/use-cases/exchange/delete-exchange-occurrence-period'
 import type { OccurrencePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
+import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-exchange-metadata'
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
@@ -38,6 +39,12 @@ const occurrenceWithClassesSchema = t.Composite([
   t.Object({ classes: t.Array(classWithSlotsSchema) }),
 ])
 
+const exchangeMetadataSchema = t.Composite([
+  occurrenceWithClassesSchema,
+  // The period open now, else the next one to open, else null.
+  t.Object({ period: t.Union([exchangePeriodSchema, t.Null()]) }),
+])
+
 function presentPeriod(period: ExchangePeriod) {
   return {
     id: period.id,
@@ -47,6 +54,14 @@ function presentPeriod(period: ExchangePeriod) {
     endsAt: period.endsAt.toISOString(),
   }
 }
+
+const toClassResponse = (classRow: ClassWithSlots) => ({
+  id: classRow.id,
+  name: classRow.name,
+  vacancies: classRow.vacancies,
+  filteredTeachers: classRow.filteredTeachers,
+  slots: classRow.slots,
+})
 
 function occurrenceNotFound(occurrenceId: number) {
   return new HttpError('occurrence-not-found', `Occurrence ${occurrenceId} not found`, 404)
@@ -199,13 +214,7 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
         const classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
         return {
           ...occurrence,
-          classes: classes.map((classRow) => ({
-            id: classRow.id,
-            name: classRow.name,
-            vacancies: classRow.vacancies,
-            filteredTeachers: classRow.filteredTeachers,
-            slots: classRow.slots,
-          })),
+          classes: classes.map(toClassResponse),
         }
       },
       {
@@ -363,5 +372,33 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'List occurrence schedule slots' },
+      },
+    )
+    // GET /v1/occurrences/587177/exchange-metadata?year=2025
+    // What an exchange request card renders: the occurrence with its course
+    // unit, its classes (so the card can name fromClassId/toClassId), and the
+    // relevant exchange period. Unknown (id, year) is a 404.
+    .get(
+      '/:id/exchange-metadata',
+      async ({ repositories, params, query }) => {
+        const getExchangeMetadata = createGetExchangeMetadata({
+          occurrences: repositories.occurrenceRepository,
+          classes: repositories.classRepository,
+          periods: repositories.exchangePeriodsRepository,
+        })
+        const metadata = await getExchangeMetadata(params.id, query.year)
+        if (!metadata) throw occurrenceNotFound(params.id)
+
+        return {
+          ...metadata.occurrence,
+          classes: metadata.classes.map(toClassResponse),
+          period: metadata.period ? presentPeriod(metadata.period) : null,
+        }
+      },
+      {
+        response: { 200: exchangeMetadataSchema, 404: 'ApiError' },
+        params: t.Object({ id: t.Integer() }),
+        query: t.Object({ year: t.Integer() }),
+        detail: { tags: ['occurrences'], summary: 'Get exchange request card metadata' },
       },
     )
