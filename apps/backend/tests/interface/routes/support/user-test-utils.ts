@@ -29,9 +29,7 @@ export function createUsersApp(
     findByUserId: async () => [],
   },
   eligibleOccurrenceRepository: Partial<EligibleOccurrenceRepository> = { findByUserId: async () => [] },
-  exchangeRepository: Partial<ExchangeRepository> = {
-    findForUser: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
-  },
+  exchangeRepository: Partial<ExchangeRepository> = {},
 ) {
   const app = createApp({
     repositories: {
@@ -46,6 +44,7 @@ export function createUsersApp(
       },
       exchangeRepository: {
         findForUser: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
+        findMarketplace: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(),
