@@ -1,4 +1,5 @@
 import { Elysia, t } from 'elysia'
+import { ENV } from 'varlock/env'
 
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
@@ -98,6 +99,8 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
 
         const result = await repositories.exchangeRepository.findMarketplace({
           viewerId: user.id,
+          // Dev sees every offer, as legacy did under DEBUG.
+          onlyTakeable: ENV.NODE_ENV === 'production',
           status: query.status ?? 'OPEN',
           occurrenceId: query.occurrence,
           occurrenceIds: query.courseUnitNameFilter ?? [],

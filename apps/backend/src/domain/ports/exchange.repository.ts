@@ -74,11 +74,10 @@ export type ExchangeRequestPage = Page<ExchangeRequest>
  * left out, as in the legacy marketplace.
  */
 export type MarketplaceFilters = {
-  /**
-   * Always applied: the viewer's own offers are left out, and an offer is kept
-   * only when the viewer is enrolled in its `toClass`, the one offer they can take.
-   */
+  /** The viewer's own offers are always left out. */
   viewerId: string
+  /** Keep an offer only when the viewer is enrolled in its `toClass`, i.e. they can take it. */
+  onlyTakeable: boolean
   status: ExchangeOfferStatus
   /** Keep offers of this occurrence id only. */
   occurrenceId?: number

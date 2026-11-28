@@ -151,12 +151,16 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
     },
 
     async findMarketplace(filters) {
-      let query = db.orm.public.ExchangeRequest.where({ type: 'MARKETPLACE', status: filters.status })
-        .where((request) => request.creatorId.neq(filters.viewerId))
-        // Only offers the viewer can take: the creator moves into the viewer's class.
-        .where((request) =>
+      let query = db.orm.public.ExchangeRequest.where({ type: 'MARKETPLACE', status: filters.status }).where(
+        (request) => request.creatorId.neq(filters.viewerId),
+      )
+
+      // Only offers the viewer can take: the creator moves into the viewer's class.
+      if (filters.onlyTakeable) {
+        query = query.where((request) =>
           request.toClass.some((toClass) => toClass.enrollments.some((e) => e.userId.eq(filters.viewerId))),
         )
+      }
 
       if (filters.occurrenceId !== undefined) query = query.where({ occurrenceId: filters.occurrenceId })
       if (filters.occurrenceIds.length > 0) {

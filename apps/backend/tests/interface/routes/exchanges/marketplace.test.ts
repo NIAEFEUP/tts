@@ -47,6 +47,8 @@ describe('marketplace routes', () => {
     })
     expect(calls.at(-1)).toEqual({
       viewerId: TEST_USER.id,
+      // Tests do not run with NODE_ENV=production, so the dev bypass is on.
+      onlyTakeable: false,
       status: 'OPEN',
       occurrenceId: undefined,
       occurrenceIds: [],
@@ -66,6 +68,7 @@ describe('marketplace routes', () => {
     expect(body).toMatchObject({ page: { current: 2, has_next: true, has_previous: true } })
     expect(calls.at(-1)).toEqual({
       viewerId: TEST_USER.id,
+      onlyTakeable: false,
       status: 'MATCHED',
       occurrenceId: 587177,
       occurrenceIds: [587177, 587179],

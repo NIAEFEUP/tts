@@ -862,9 +862,10 @@ Browses other students' marketplace offers. Only `MARKETPLACE` is listable:
 `DIRECT` and `URGENT` requests are private to their participants (an `URGENT`
 request carries a justification), so they are read through
 [`GET /users/me/exchanges`](#get-usersmeexchanges--query-params). As in the legacy
-marketplace, two rules always apply: the caller's own offers are left out, and an
-offer is listed only when the caller is enrolled in its `toClassId`, since only a
-student of that class can take the swap.
+marketplace, the caller's own offers are always left out, and an offer is listed
+only when the caller is enrolled in its `toClassId`, since only a student of that
+class can take the swap. Outside `NODE_ENV=production` that second rule is off and
+every offer is listed, as legacy did under `DEBUG`.
 
 - `type` — **required**, must be `MARKETPLACE`
 - `status` — offer lifecycle: `OPEN` | `MATCHED` | `CANCELLED` | `EXPIRED` (default `OPEN`)
