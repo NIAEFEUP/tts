@@ -5,6 +5,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
 import { httpError } from '@/interface/errors/errors'
+import { exchangeTypeSchema, offerStatusSchema, pageQuerySchema, pageSchema, toPageResponse } from '../exchange.schemas'
 
 const exchangeItemSchema = t.Object({
   userId: t.String(),
@@ -37,10 +38,10 @@ const exchangeRequestSchema = t.Object({
   id: t.String(),
   creatorId: t.String(),
   targetUserId: t.Union([t.String(), t.Null()]),
-  type: t.Union([t.Literal('DIRECT'), t.Literal('MARKETPLACE'), t.Literal('URGENT')]),
+  type: exchangeTypeSchema,
   // The offer lifecycle, not the legacy PENDING/ACCEPTED request status: those
   // moved to the cycle when exchange requests became offers (#966).
-  status: t.Union([t.Literal('OPEN'), t.Literal('MATCHED'), t.Literal('CANCELLED'), t.Literal('EXPIRED')]),
+  status: offerStatusSchema,
   message: t.Union([t.String(), t.Null()]),
   occurrenceId: t.Number(),
   occurrenceYear: t.Number(),
@@ -50,15 +51,6 @@ const exchangeRequestSchema = t.Object({
   updatedAt: t.String({ format: 'date-time' }),
   // Null while the offer is unclaimed: no cycle, no items.
   cycle: t.Union([exchangeCycleSchema, t.Null()]),
-})
-
-const exchangePageSchema = t.Object({
-  page: t.Object({
-    current: t.Number(),
-    has_next: t.Boolean(),
-    has_previous: t.Boolean(),
-  }),
-  data: t.Array(exchangeRequestSchema),
 })
 
 type ExchangeRoutesDeps = {
@@ -89,7 +81,7 @@ function serializeExchange(exchange: ExchangeRequest) {
   }
 }
 
-export const exchangeRoutes = (sessions: SessionRepository) =>
+export const myExchangesRoutes = (sessions: SessionRepository) =>
   new Elysia<'/v1/users/me', ExchangeRoutesDeps>({ prefix: '/v1/users/me' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .model({ ApiError: apiError })
@@ -105,26 +97,16 @@ export const exchangeRoutes = (sessions: SessionRepository) =>
           page: query.page ?? 1,
           limit: query.limit ?? 10,
         })
-        return {
-          page: {
-            current: result.current,
-            has_next: result.hasNext,
-            has_previous: result.hasPrevious,
-          },
-          data: result.data.map(serializeExchange),
-        }
+        return toPageResponse(result, serializeExchange)
       },
       {
         query: t.Object({
           role: t.Optional(t.Union([t.Literal('sent'), t.Literal('received'), t.Literal('all')])),
-          status: t.Optional(
-            t.Union([t.Literal('OPEN'), t.Literal('MATCHED'), t.Literal('CANCELLED'), t.Literal('EXPIRED')]),
-          ),
-          type: t.Optional(t.Union([t.Literal('DIRECT'), t.Literal('MARKETPLACE'), t.Literal('URGENT')])),
-          page: t.Optional(t.Integer({ minimum: 1, default: 1 })),
-          limit: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 10 })),
+          status: t.Optional(offerStatusSchema),
+          type: t.Optional(exchangeTypeSchema),
+          ...pageQuerySchema,
         }),
-        response: { 200: exchangePageSchema, 401: 'ApiError' },
+        response: { 200: pageSchema(exchangeRequestSchema), 401: 'ApiError' },
         detail: { tags: ['users'], summary: 'List my exchange requests' },
       },
     )

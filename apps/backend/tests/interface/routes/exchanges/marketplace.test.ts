@@ -82,13 +82,6 @@ describe('marketplace routes', () => {
     expect(calls.at(-1)).toMatchObject({ occurrenceIds: [], fromClassNames: {} })
   })
 
-  it('accepts classesFilter as an object of the same pairs', async () => {
-    const { status } = await get(`/v1/exchanges?type=MARKETPLACE&classesFilter=${base64({ BD: ['1LEIC01'] })}`)
-
-    expect(status).toBe(200)
-    expect(calls.at(-1)).toMatchObject({ fromClassNames: { BD: ['1LEIC01'] } })
-  })
-
   const invalidQueries: [string, string][] = [
     ['a missing type', ''],
     ['a type other than MARKETPLACE', 'type=DIRECT'],
@@ -98,7 +91,8 @@ describe('marketplace routes', () => {
     ['a limit above 100', 'type=MARKETPLACE&limit=101'],
     ['non-numeric course unit ids', 'type=MARKETPLACE&courseUnitNameFilter=BD,COMP'],
     ['a classesFilter that is not base64 JSON', 'type=MARKETPLACE&classesFilter=not-json'],
-    ['a classesFilter with the wrong shape', `type=MARKETPLACE&classesFilter=${base64({ BD: '1LEIC01' })}`],
+    ['a classesFilter with the wrong shape', `type=MARKETPLACE&classesFilter=${base64([['BD', '1LEIC01']])}`],
+    ['a classesFilter sent as an object', `type=MARKETPLACE&classesFilter=${base64({ BD: ['1LEIC01'] })}`],
   ]
 
   for (const [label, query] of invalidQueries) {

@@ -789,8 +789,8 @@ offers are always left out, as in the legacy marketplace.
   kept for the frontend); an offer is kept when its occurrence is in the list.
   Empty means no filter. Since #966 an offer has exactly one move, so the list is
   matched with OR, not legacy's "every listed unit".
-- `classesFilter` — base64 of a JSON list of `[acronym, classNames]` pairs (an
-  object of the same pairs is accepted too). An offer whose course unit has a
+- `classesFilter` — base64 of a JSON list of `[acronym, classNames]` pairs, the
+  encoding the marketplace screen sends. An offer whose course unit has a
   listed acronym is kept only when its `fromClass` name is in that acronym's
   list; offers of other acronyms are unaffected. Base64 of `[]` means no filter.
 - `page` — positive page number (default `1`)
