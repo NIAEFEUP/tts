@@ -2,61 +2,53 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { Button } from '../ui/new/button'
-import useAdminExchangeCoursePeriods from '../../hooks/admin/useAdminExchangeCoursePeriods'
-import useAdminCourses from '../../hooks/admin/useAdminCourses'
-import exchangeRequestService from '../../api/services/exchangeRequestService'
+import { Spinner } from '../ui/new/spinner'
+import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
+import useAdminCourses from '../../hooks/admin/useAdminCourses'
+import useCoursePeriods from '../../hooks/admin/useCoursePeriods'
+import exchangeRequestService from '../../api/services/exchangeRequestService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
 import { ExchangePeriodForm } from './AdminExchangePeriodForm'
-import { ExchangePeriodTable, ExchangePeriod } from './AdminExchangePeriodTable'
-import { useEffect, useState } from 'react'
-import { Spinner } from '../ui/new/spinner'
-import { cn } from '../../lib/utils'
+import { ExchangePeriodTable } from './AdminExchangePeriodTable'
 
 export const AdminExchangeCourseSettings = () => {
-  const { exchangeCoursePeriods, mutate } = useAdminExchangeCoursePeriods()
-  const [selectedGroup, setSelectedGroup] = useState<number>(0)
-  const [selectedCourse, setSelectedCourse] = useState<number | null>(null)
+  const { courses, error: coursesError, loading: coursesLoading, mutate: retryCourses } = useAdminCourses()
+  const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
+  const selectedCourse = courses.find((course) => course.id === selectedCourseId)?.id ?? courses[0]?.id ?? null
+  const {
+    data: periods = [],
+    error: periodsError,
+    isLoading: periodsLoading,
+    mutate,
+  } = useCoursePeriods(selectedCourse)
+
   const [addingPeriod, setAddingPeriod] = useState<boolean>(false)
   const [startDate, setStartDate] = useState<Date>()
   const [endDate, setEndDate] = useState<Date>()
   const [isLoading, setIsLoading] = useState<boolean>(false)
 
-  const [editingPeriodId, setEditingPeriodId] = useState<number | null>(null)
+  const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null)
   const [editingStartDate, setEditingStartDate] = useState<Date | undefined>(undefined)
   const [editingEndDate, setEditingEndDate] = useState<Date | undefined>(undefined)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
-  const [periodToDelete, setPeriodToDelete] = useState<number | null>(null)
+  const [periodToDelete, setPeriodToDelete] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  // The picker comes from the admin scope, so a course the admin manages is
-  // offered even before it has any exchange period configured.
-  const { courses, loading: coursesLoading, error: coursesError } = useAdminCourses()
 
   useEffect(() => {
     // An in-flight or failed request is not an empty scope: keep the current
     // selection until a successful response tells us what is actually in scope.
-    if (coursesLoading || coursesError) return
+    if (coursesLoading || coursesError || courses.length > 0) return
 
-    if (courses.length === 0) {
-      setSelectedGroup(0)
-      setSelectedCourse(null)
-      setAddingPeriod(false)
-      setStartDate(undefined)
-      setEndDate(undefined)
-      setEditingPeriodId(null)
-      setEditingStartDate(undefined)
-      setEditingEndDate(undefined)
-      setPeriodToDelete(null)
-      setDeleteDialogOpen(false)
-      return
-    }
-
-    if (selectedCourse === null || !courses.some((course) => course.id === selectedCourse)) {
-      setSelectedGroup(0)
-      setSelectedCourse(courses[0].id)
-    }
-  }, [courses, coursesError, coursesLoading, selectedCourse])
+    setAddingPeriod(false)
+    setStartDate(undefined)
+    setEndDate(undefined)
+    setEditingPeriodId(null)
+    setEditingStartDate(undefined)
+    setEditingEndDate(undefined)
+    setPeriodToDelete(null)
+    setDeleteDialogOpen(false)
+  }, [courses.length, coursesError, coursesLoading])
 
   useEffect(() => {
     if (!addingPeriod && editingPeriodId === null) {
@@ -117,14 +109,16 @@ export const AdminExchangeCourseSettings = () => {
     }
   }
 
-  const handleDeletePeriod = async (periodId: number) => {
+  const handleDeletePeriod = async (periodId: string) => {
     if (!selectedCourse) return
     try {
       setIsLoading(true)
-      await exchangeRequestService.deleteCourseExchangePeriod(selectedCourse, periodId)
+      const response = await exchangeRequestService.deleteCourseExchangePeriod(selectedCourse, periodId)
+      if (!response.ok) setErrorMessage('Erro ao remover período.')
       mutate()
     } catch (error) {
       console.error('Failed to delete exchange period:', error)
+      setErrorMessage('Erro de rede ao remover o período.')
     } finally {
       setIsLoading(false)
     }
@@ -138,16 +132,7 @@ export const AdminExchangeCourseSettings = () => {
     setDeleteDialogOpen(false)
   }
 
-  const getCurrentCoursePeriods = (): ExchangePeriod[] => {
-    // Only surface periods for a course that is still in the current scope.
-    if (!selectedCourse || !courses.some((course) => course.id === selectedCourse)) return []
-    if (!exchangeCoursePeriods?.courses) return []
-
-    const course = exchangeCoursePeriods.courses.find((c) => c.courseId === selectedCourse)
-    return course?.exchangePeriods || []
-  }
-
-  const onEditChange = (periodId: number, newStartDate: Date, newEndDate: Date) => {
+  const onEditChange = (periodId: string, newStartDate: Date, newEndDate: Date) => {
     if (editingPeriodId === null) {
       setEditingPeriodId(periodId)
     }
@@ -162,7 +147,7 @@ export const AdminExchangeCourseSettings = () => {
     setErrorMessage(null)
   }
 
-  const onDelete = (periodId: number) => {
+  const onDelete = (periodId: string) => {
     setPeriodToDelete(periodId)
     setDeleteDialogOpen(true)
   }
@@ -213,11 +198,16 @@ export const AdminExchangeCourseSettings = () => {
               />
             )}
             <ExchangePeriodTable
-              periods={getCurrentCoursePeriods()}
+              periods={periods}
               editingPeriodId={editingPeriodId}
               editingStartDate={editingStartDate}
               editingEndDate={editingEndDate}
               isLoading={isLoading}
+              isLoadingPeriods={coursesLoading || periodsLoading}
+              loadError={
+                coursesError ? 'Erro ao carregar os cursos.' : periodsError ? 'Erro ao carregar os períodos.' : null
+              }
+              onRetry={() => (coursesError ? retryCourses() : mutate())}
               onEditChange={onEditChange}
               onEditSubmit={handleEditPeriod}
               onCancelEdit={onCancelEdit}
@@ -240,15 +230,12 @@ export const AdminExchangeCourseSettings = () => {
             {!coursesLoading && !coursesError && courses.length === 0 && (
               <p className="text-sm text-muted-foreground">Nenhum curso disponível.</p>
             )}
-            {courses.map((course, idx) => (
+            {courses.map((course) => (
               <Button
                 key={course.id}
-                variant={selectedGroup === idx ? 'primary' : 'ghost'}
-                className={cn('w-full justify-start', selectedGroup === idx)}
-                onClick={() => {
-                  setSelectedGroup(idx)
-                  setSelectedCourse(course.id)
-                }}
+                variant={selectedCourse === course.id ? 'primary' : 'ghost'}
+                className="w-full justify-start"
+                onClick={() => setSelectedCourseId(course.id)}
               >
                 {course.name}
               </Button>
