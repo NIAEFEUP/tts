@@ -864,8 +864,8 @@ request carries a justification), so they are read through
 [`GET /users/me/exchanges`](#get-usersmeexchanges--query-params). As in the legacy
 marketplace, the caller's own offers are always left out, and an offer is listed
 only when the caller is enrolled in its `toClassId`, since only a student of that
-class can take the swap. Outside `NODE_ENV=production` that second rule is off and
-every offer is listed, as legacy did under `DEBUG`.
+class can take the swap. Admins (`ADMIN`/`SUPERUSER`) skip that second rule and see
+every offer.
 
 - `type` — **required**, must be `MARKETPLACE`
 - `status` — offer lifecycle: `OPEN` | `MATCHED` | `CANCELLED` | `EXPIRED` (default `OPEN`)

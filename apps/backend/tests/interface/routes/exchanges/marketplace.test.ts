@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 
+import type { AuthUser } from '@/core/auth/user'
 import type { MarketplaceFilters, MarketplaceOffer } from '@/domain/ports/exchange.repository'
 
-import { TEST_USER } from '../support/auth-test-utils'
+import { ADMIN, TEST_USER } from '../support/auth-test-utils'
 import { VALIDATION_ERROR_BODY, registerCatalogAuthGuard } from '../support/catalog-test-utils'
 import { createUsersApp } from '../support/user-test-utils'
 
@@ -18,14 +19,19 @@ const offer: MarketplaceOffer = {
 }
 
 /** An app whose marketplace returns one page with `offer`, recording the filters it was asked for. */
-function createMarketplaceApp() {
+function createMarketplaceApp(sessionUser: AuthUser = TEST_USER) {
   const calls: MarketplaceFilters[] = []
-  const { app, get } = createUsersApp(undefined, undefined, {
-    findMarketplace: async (filters) => {
-      calls.push(filters)
-      return { current: filters.page, hasNext: true, hasPrevious: filters.page > 1, data: [offer] }
+  const { app, get } = createUsersApp(
+    undefined,
+    undefined,
+    {
+      findMarketplace: async (filters) => {
+        calls.push(filters)
+        return { current: filters.page, hasNext: true, hasPrevious: filters.page > 1, data: [offer] }
+      },
     },
-  })
+    sessionUser,
+  )
   return { app, get, calls }
 }
 
@@ -47,8 +53,7 @@ describe('marketplace routes', () => {
     })
     expect(calls.at(-1)).toEqual({
       viewerId: TEST_USER.id,
-      // Tests do not run with NODE_ENV=production, so the dev bypass is on.
-      onlyTakeable: false,
+      onlyTakeable: true,
       status: 'OPEN',
       occurrenceId: undefined,
       occurrenceIds: [],
@@ -68,7 +73,7 @@ describe('marketplace routes', () => {
     expect(body).toMatchObject({ page: { current: 2, has_next: true, has_previous: true } })
     expect(calls.at(-1)).toEqual({
       viewerId: TEST_USER.id,
-      onlyTakeable: false,
+      onlyTakeable: true,
       status: 'MATCHED',
       occurrenceId: 587177,
       occurrenceIds: [587177, 587179],
@@ -76,6 +81,15 @@ describe('marketplace routes', () => {
       page: 2,
       limit: 5,
     })
+  })
+
+  it('lists every offer for an admin, not only the ones they can take', async () => {
+    const admin = createMarketplaceApp(ADMIN)
+
+    const { status } = await admin.get('/v1/exchanges?type=MARKETPLACE')
+
+    expect(status).toBe(200)
+    expect(admin.calls.at(-1)).toMatchObject({ viewerId: ADMIN.id, onlyTakeable: false })
   })
 
   it('treats the empty filters the marketplace screen sends as no filter', async () => {

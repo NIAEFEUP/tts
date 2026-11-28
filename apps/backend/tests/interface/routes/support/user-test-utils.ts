@@ -4,7 +4,9 @@ import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 
-import { createFakeSessions } from './auth-test-utils'
+import type { AuthUser } from '@/core/auth/user'
+
+import { TEST_USER, createFakeSessions } from './auth-test-utils'
 import { request } from './http-test-utils'
 import type { ApiResponse, RequestOptions } from './http-test-utils'
 
@@ -30,6 +32,7 @@ export function createUsersApp(
   },
   eligibleOccurrenceRepository: Partial<EligibleOccurrenceRepository> = { findByUserId: async () => [] },
   exchangeRepository: Partial<ExchangeRepository> = {},
+  sessionUser: AuthUser = TEST_USER,
 ) {
   const app = createApp({
     repositories: {
@@ -47,7 +50,7 @@ export function createUsersApp(
         findMarketplace: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
         ...exchangeRepository,
       },
-      sessionRepository: createFakeSessions(),
+      sessionRepository: createFakeSessions(sessionUser),
     },
   })
 

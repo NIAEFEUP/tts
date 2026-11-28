@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
-import { ENV } from 'varlock/env'
 
+import { isAdmin } from '@/core/auth/user'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { ErrorCode, HttpError, VALIDATION_ERROR_MESSAGE, httpError } from '@/interface/errors/errors'
@@ -99,8 +99,8 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
 
         const result = await repositories.exchangeRepository.findMarketplace({
           viewerId: user.id,
-          // Dev sees every offer, as legacy did under DEBUG.
-          onlyTakeable: ENV.NODE_ENV === 'production',
+          // Admins see every offer, without being enrolled in its destination class.
+          onlyTakeable: !isAdmin(user),
           status: query.status ?? 'OPEN',
           occurrenceId: query.occurrence,
           occurrenceIds: query.courseUnitNameFilter ?? [],
