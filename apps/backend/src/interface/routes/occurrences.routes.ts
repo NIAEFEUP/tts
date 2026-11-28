@@ -22,8 +22,8 @@ import { createCreateExchangeOccurrencePeriod } from '@/application/use-cases/ex
 import { createUpdateExchangeOccurrencePeriod } from '@/application/use-cases/exchange/update-exchange-occurrence-period'
 import { createDeleteOccurrencePeriod } from '@/application/use-cases/exchange/delete-exchange-occurrence-period'
 import type { OccurrencePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
+import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-exchange-metadata'
 
-import { selectRelevantPeriod } from '@/domain/services/select-relevant-period'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
 import {
@@ -381,19 +381,18 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
     .get(
       '/:id/exchange-metadata',
       async ({ repositories, params, query }) => {
-        const occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
-        if (!occurrence) throw occurrenceNotFound(params.id)
-
-        const [classes, periods] = await Promise.all([
-          repositories.classRepository.findByOccurrence(params.id, query.year),
-          repositories.exchangePeriodsRepository.findByOccurrence(params.id, query.year),
-        ])
-        const period = selectRelevantPeriod(periods, Date.now())
+        const getExchangeMetadata = createGetExchangeMetadata({
+          occurrences: repositories.occurrenceRepository,
+          classes: repositories.classRepository,
+          periods: repositories.exchangePeriodsRepository,
+        })
+        const metadata = await getExchangeMetadata(params.id, query.year)
+        if (!metadata) throw occurrenceNotFound(params.id)
 
         return {
-          ...occurrence,
-          classes: classes.map(toClassResponse),
-          period: period ? presentPeriod(period) : null,
+          ...metadata.occurrence,
+          classes: metadata.classes.map(toClassResponse),
+          period: metadata.period ? presentPeriod(metadata.period) : null,
         }
       },
       {
