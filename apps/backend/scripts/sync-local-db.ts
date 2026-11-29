@@ -11,8 +11,8 @@
 //
 // Run from the repo root or from apps/backend:
 //   bun run db:sync
-//   bun run db:sync -- --dry-run
-//   bun run db:sync -- --reseed   # also rebuild the demo data (destructive)
+//   bun run db:sync -- --dry-run   # emit the contract, apply nothing
+//   bun run db:sync -- --reseed    # also rebuild the demo data (destructive)
 
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -65,6 +65,8 @@ type Migration = {
   name: string
   status: 'pending' | 'applied' | 'unreachable' | null
   operationCount: number
+  fromContract: string | null
+  toContract: string
 }
 
 type MigrationSpace = {
@@ -283,6 +285,24 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
   return `${count} ${count === 1 ? singular : pluralForm}`
 }
 
+// `migration status` only tags the migration that produced the marker, so walk
+// the on-disk graph back from the marker's contract to learn what the database
+// has actually applied.
+function appliedHistory(space: MigrationSpace): Migration[] {
+  const byTarget = new Map(space.migrations.map((migration) => [migration.toContract, migration]))
+  const history: Migration[] = []
+  let contract = space.currentContract
+
+  while (contract !== null) {
+    const migration = byTarget.get(contract)
+    if (!migration || history.includes(migration)) break
+    history.push(migration)
+    contract = migration.fromContract
+  }
+
+  return history
+}
+
 function printPending(pending: Array<Migration & { space: string }>, spaces: MigrationSpace[]): void {
   console.log(`${yellow('●')} ${plural(pending.length, 'new migration')}:`)
   console.log()
@@ -337,6 +357,10 @@ function main(): void {
     console.error('    bun run db:seed:demo')
     console.error()
     console.error('  Then run `bun run db:sync` after pulling new migrations.')
+    if (RESEED) {
+      console.error()
+      console.error('  `--reseed` was skipped: the setup above already seeds the demo data.')
+    }
     // Not a script failure: a fresh database needs a one-time manual setup.
     return
   }
@@ -360,6 +384,26 @@ function main(): void {
     console.error('  Inspect the graph and the drift:')
     console.error('    cd apps/backend && bun run migration:status')
     console.error('    cd apps/backend && bun run db:verify')
+    process.exit(1)
+  }
+
+  // A marker that no on-disk migration produced, or a contract the graph cannot
+  // reach, leaves every migration "applied" or unknown and nothing pending, so
+  // the per-migration statuses alone would report success. When nothing is
+  // pending, compare the marker's contract with the target instead.
+  const diverged = spaces.filter(
+    (space) => space.currentContract !== null && space.currentContract !== space.targetContract,
+  )
+
+  if (pending.length === 0 && diverged.length > 0) {
+    console.error(`${red('✗')} ${result.summary}`)
+    console.error()
+    console.error('  The local database is not on a migration path to the current contract.')
+    console.error('  The marker may have been written outside the migration system.')
+    console.error()
+    console.error('  Inspect the drift, then re-sign the marker once it matches:')
+    console.error('    cd apps/backend && bun run db:verify')
+    console.error('    cd apps/backend && bun run db:sign')
     process.exit(1)
   }
 
@@ -398,13 +442,22 @@ function main(): void {
     }
   }
 
-  const needsCatalogYears = applied.some((migration) => migration.dirName.startsWith(CATALOG_YEARS_MIGRATION))
+  // The repair matters whenever the backfill migration is in the database's
+  // history, not only when this run applied it — a database that went through
+  // the old `migrate` / `db:update` flows can still carry the placeholder
+  // years. `db:verify` does not catch that, so gate on history plus this run's
+  // batch. The seed below already writes the real years, so skip it when
+  // reseeding. Empty/partial catalogs make this script refuse to guess, so a
+  // failure is a warning rather than a failed sync. Run it before verification
+  // so a later schema-drift failure cannot skip the repair.
+  const needsCatalogYears =
+    !RESEED &&
+    (applied.some((migration) => migration.dirName.startsWith(CATALOG_YEARS_MIGRATION)) ||
+      spaces.some((space) =>
+        appliedHistory(space).some((migration) => migration.name.startsWith(CATALOG_YEARS_MIGRATION)),
+      ))
 
-  // The seed below already writes the real years, so only repair them when we
-  // are not reseeding. Empty/partial catalogs make this script refuse to
-  // guess, so a failure is a warning rather than a failed sync. Run it before
-  // verification so a later schema-drift failure cannot skip the repair.
-  if (needsCatalogYears && !RESEED) {
+  if (needsCatalogYears) {
     console.log(`${dim('›')} Syncing course-unit years  ${dim('…')}`)
     const sync = runBunScript('catalog:sync-years')
     if (sync.code === 0) {

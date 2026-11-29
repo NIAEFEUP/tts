@@ -184,12 +184,18 @@ bun run db:sync
 
 It re-emits the contract, lists the pending migrations, applies them, advances the local `db`
 ref (which plain `migrate` leaves behind), verifies the schema against the contract, and repairs
-the catalog's course-unit years when the historical backfill migration is in the batch. It only
-connects to a loopback `DATABASE_URL` and refuses anything else. Preview with
-`bun run db:sync -- --dry-run`.
+the catalog's course-unit years whenever the historical backfill migration is in the database's
+history. It only connects to a loopback `DATABASE_URL` and refuses anything else. It also fails
+instead of reporting success when the marker is not on the migration graph, which is what a
+migration applied from another branch leaves behind.
+
+Preview with `bun run db:sync -- --dry-run`; it still re-emits the git-ignored contract (needed for
+an accurate pending list) but applies nothing.
 
 When a PR that adds a migration is merged, this is the command to announce. If the PR also changes
-the demo fixtures and asks for a reset, append `-- --reseed` (it truncates every table first).
+the demo fixtures and asks for a reset, append `-- --reseed` (it truncates every table first). On a
+database with no marker yet, `db:sync` prints the one-time `db:init` + `db:seed:demo` steps and
+skips `--reseed`.
 
 ### Seeding
 
