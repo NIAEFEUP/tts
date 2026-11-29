@@ -297,6 +297,7 @@ bun run db:seed:demo     # seed catalog + demo data (makes ADMIN_UP an admin)
 bun run db:studio        # open Prisma Studio
 bun run migration:plan -- --name <slug>  # plan a migration
 bun run migrate          # apply migrations
+bun run db:sync          # emit contract + apply/verify pending local migrations
 
 # frontend (apps/frontend)
 bun run dev              # start Vite dev server

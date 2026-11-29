@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "prepare": "husky",
+    "db:sync": "bun run --cwd apps/backend db:sync",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
     "format": "oxfmt .",
