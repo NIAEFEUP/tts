@@ -92,7 +92,14 @@ describe('create exchange routes', () => {
     ['an urgent offer without a message', urgentBody({ message: undefined })],
     ['a marketplace offer with a message', marketplaceBody({ message: 'not allowed' })],
     ['a message over 2048 characters', urgentBody({ message: 'x'.repeat(2049) })],
+    ['an occurrence id below int4', marketplaceBody({ items: [move({ occurrenceId: -2147483649 })] })],
     ['an occurrence id above int4', marketplaceBody({ items: [move({ occurrenceId: 2147483648 })] })],
+    ['an occurrence year below int4', marketplaceBody({ items: [move({ occurrenceYear: -2147483649 })] })],
+    ['an occurrence year above int4', marketplaceBody({ items: [move({ occurrenceYear: 2147483648 })] })],
+    ['a from class id below int4', marketplaceBody({ items: [move({ fromClassId: -2147483649 })] })],
+    ['a from class id above int4', marketplaceBody({ items: [move({ fromClassId: 2147483648 })] })],
+    ['a to class id below int4', marketplaceBody({ items: [move({ toClassId: -2147483649 })] })],
+    ['a to class id above int4', marketplaceBody({ items: [move({ toClassId: 2147483648 })] })],
   ]
 
   for (const [label, body] of invalidBodies) {

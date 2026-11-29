@@ -13,7 +13,8 @@ import { ErrorCode, HttpError, VALIDATION_ERROR_MESSAGE, httpError } from '@/int
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
 import {
-  MAX_OCCURRENCE_ID,
+  MAX_INT4,
+  MIN_INT4,
   createExchangeBodySchema,
   exchangeOfferSchema,
   marketplaceTypeSchema,
@@ -82,7 +83,7 @@ const occurrenceIdsSchema = t
   .Decode((ids) => {
     if (ids === '') return []
     const parsed = ids.split(',').map(Number)
-    if (parsed.some((id) => id > MAX_OCCURRENCE_ID)) throw invalidQuery()
+    if (parsed.some((id) => id > MAX_INT4)) throw invalidQuery()
     return parsed
   })
   .Encode((ids) => ids.join(','))
@@ -166,7 +167,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         query: t.Object({
           type: marketplaceTypeSchema,
           status: t.Optional(offerStatusSchema),
-          occurrence: t.Optional(t.Integer({ maximum: MAX_OCCURRENCE_ID })),
+          occurrence: t.Optional(t.Integer({ minimum: MIN_INT4, maximum: MAX_INT4 })),
           courseUnitNameFilter: t.Optional(occurrenceIdsSchema),
           classesFilter: t.Optional(classesFilterSchema),
           ...pageQuerySchema,

@@ -36,18 +36,19 @@ export const pageQuerySchema = {
   limit: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 10 })),
 }
 
-/** Occurrence.id is a Postgres int4. */
-export const MAX_OCCURRENCE_ID = 2147483647
+/** Postgres `integer` range. Every id/year in a move is stored in an int4 column. */
+export const MIN_INT4 = -2147483648
+export const MAX_INT4 = 2147483647
 
 /** The move a marketplace or urgent offer proposes, as `POST /exchanges` receives it. */
 const exchangeMoveSchema = t.Object({
   // Optional for symmetry with direct exchanges; when present it must be the
   // session user, which the use case checks.
   userId: t.Optional(t.String({ minLength: 1 })),
-  occurrenceId: t.Integer({ maximum: MAX_OCCURRENCE_ID }),
-  occurrenceYear: t.Integer(),
-  fromClassId: t.Integer(),
-  toClassId: t.Integer(),
+  occurrenceId: t.Integer({ minimum: MIN_INT4, maximum: MAX_INT4 }),
+  occurrenceYear: t.Integer({ minimum: MIN_INT4, maximum: MAX_INT4 }),
+  fromClassId: t.Integer({ minimum: MIN_INT4, maximum: MAX_INT4 }),
+  toClassId: t.Integer({ minimum: MIN_INT4, maximum: MAX_INT4 }),
 })
 
 /**
