@@ -1,0 +1,98 @@
+import type {
+  ExchangeCycle,
+  ExchangeOfferStatus,
+  ExchangeRepository,
+  ExchangeType,
+  MaterialiseCycleRequest,
+} from '@/domain/ports/exchange.repository'
+import type { ExchangePermutationViolation } from '@/domain/services/exchange-permutation'
+import { findExchangePermutationViolation } from '@/domain/services/exchange-permutation'
+
+/**
+ * Why an offer could not be turned into a cycle. Consumers map
+ * `offer-not-found` to `404`, `offer-not-open` and `already-materialised` to
+ * `409`, and the remaining kinds to `400`.
+ */
+export type MaterialiseCycleFailure =
+  | { kind: 'offer-not-found' }
+  | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
+  | { kind: 'already-materialised' }
+  | { kind: 'origin-mismatch'; offerType: ExchangeType }
+  | { kind: 'self-participant' }
+  | { kind: 'invalid-permutation'; violation: ExchangePermutationViolation }
+
+/** The cycle a claim or assignment produced, still awaiting admin review. */
+export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | MaterialiseCycleFailure
+
+/**
+ * Turns a claimed marketplace offer or an assigned urgent offer into the cycle
+ * the admin reviews. The offer holds the creator's move; the second participant
+ * supplies only the fact that they join, and their move is the offer's reverse.
+ * On success the offer is linked to the cycle, marked `MATCHED`, and its
+ * `targetUserId` is set to the second participant.
+ *
+ * The preflight checks below give consumers clear failures. The repository
+ * repeats the state checks inside its write transaction, because only that
+ * transaction can enforce one live cycle per offer against a concurrent claim:
+ * a second call answers `already-materialised` and writes nothing.
+ *
+ * The resulting items are validated as a closed permutation with the same
+ * domain rule direct exchange creation uses (#867): the classes given up by one
+ * side are exactly the classes taken by the other, with no duplicate moves.
+ *
+ * Consumers: the claim route (#868, `MARKETPLACE`) and the admin assign route
+ * (#874, `URGENT`). This use case has no HTTP route of its own.
+ */
+export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository }) {
+  return async function materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleResult> {
+    const offer = await deps.exchanges.findById(input.offerId)
+    if (!offer) return { kind: 'offer-not-found' }
+
+    if (offer.type !== input.origin) return { kind: 'origin-mismatch', offerType: offer.type }
+    if (offer.creatorId === input.secondParticipantId) return { kind: 'self-participant' }
+
+    // A matched offer, or one whose live cycle survived a status reset, has
+    // already been materialised. A cancelled cycle does not block a re-claim.
+    if (offer.status === 'MATCHED' || (offer.cycle !== null && offer.cycle.status !== 'CANCELLED')) {
+      return { kind: 'already-materialised' }
+    }
+    if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+    const violation = findExchangePermutationViolation([
+      {
+        participantId: offer.creatorId,
+        occurrenceId: offer.occurrenceId,
+        occurrenceYear: offer.occurrenceYear,
+        fromClassId: offer.fromClassId,
+        toClassId: offer.toClassId,
+      },
+      {
+        participantId: input.secondParticipantId,
+        occurrenceId: offer.occurrenceId,
+        occurrenceYear: offer.occurrenceYear,
+        fromClassId: offer.toClassId,
+        toClassId: offer.fromClassId,
+      },
+    ])
+    if (violation) return { kind: 'invalid-permutation', violation }
+
+    const outcome = await deps.exchanges.materialiseCycle({
+      offerId: input.offerId,
+      secondParticipantId: input.secondParticipantId,
+      origin: input.origin,
+    })
+
+    switch (outcome.kind) {
+      case 'created':
+        return { kind: 'ok', cycle: outcome.cycle }
+      case 'offer-not-found':
+        return { kind: 'offer-not-found' }
+      case 'cycle-already-exists':
+        return { kind: 'already-materialised' }
+      case 'offer-not-open':
+        return outcome.status === 'MATCHED'
+          ? { kind: 'already-materialised' }
+          : { kind: 'offer-not-open', status: outcome.status }
+    }
+  }
+}
