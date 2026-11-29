@@ -843,6 +843,10 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
+All paths in this section are relative to `/v1`. In production the service is
+mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
+`/api/v1/exchanges`; locally it is `/v1/exchanges`.
+
 | Method   | Path                        | Auth   | Purpose                                        |
 | -------- | --------------------------- | ------ | ---------------------------------------------- |
 | `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
