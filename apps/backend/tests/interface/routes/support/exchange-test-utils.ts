@@ -116,6 +116,9 @@ export function createExchangesApp({
       store.set(offer.id, offer)
       return { kind: 'created', offer }
     },
+    async materialiseCycle() {
+      throw new Error('materialiseCycle is not implemented by this fake')
+    },
   }
 
   const enrollmentRepository: EnrollmentRepository = {

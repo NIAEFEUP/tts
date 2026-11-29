@@ -53,6 +53,9 @@ export function createUsersApp(
         createOffer: async () => {
           throw new Error('createOffer is not implemented by this fake')
         },
+        materialiseCycle: async () => {
+          throw new Error('materialiseCycle is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),

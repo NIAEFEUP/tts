@@ -87,6 +87,7 @@ function createDeps({
       writes.push(input)
       return createOffer(input)
     },
+    materialiseCycle: fail,
   }
 
   const enrollments: EnrollmentRepository = {
