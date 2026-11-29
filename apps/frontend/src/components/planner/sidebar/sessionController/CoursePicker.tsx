@@ -36,6 +36,7 @@ const CoursePicker = ({ allowedAcronyms }: Props) => {
     courseUnits,
     loading: loadingCourseUnits,
     error: courseUnitsError,
+    isValidating: retryingCourseUnits,
     mutate: retryCourseUnits,
   } = useCourseUnits(selectedMajor ? selectedMajor.id : null)
   const showContent = selectedMajor || coursesStorage.length > 0
@@ -98,8 +99,8 @@ const CoursePicker = ({ allowedAcronyms }: Props) => {
                         Não foi possível carregar as unidades curriculares deste curso.
                       </AlertDescription>
                     </Alert>
-                    <Button variant="outline" onClick={() => void retryCourseUnits()}>
-                      Tentar novamente
+                    <Button variant="outline" disabled={retryingCourseUnits} onClick={() => void retryCourseUnits()}>
+                      {retryingCourseUnits ? 'A tentar...' : 'Tentar novamente'}
                     </Button>
                   </div>
                 ) : !loadingCourseUnits ? (

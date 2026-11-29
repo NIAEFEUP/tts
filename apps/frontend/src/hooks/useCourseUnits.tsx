@@ -12,7 +12,7 @@ export default (courseId: number | null) => {
   const semester = Number(ENV.VITE_APP_SEMESTER) || getSemester()
   const key = signedIn && courseId ? ['v1/courses', courseId, 'occurrences', year, semester] : null
 
-  const { data, error, mutate } = useSWR(
+  const { data, error, mutate, isValidating } = useSWR(
     key,
     ([, id, , requestYear, requestSemester]: [string, number, string, number, number]) =>
       catalogService.getCourseOccurrences({ courseId: id, year: requestYear, semester: requestSemester }),
@@ -23,6 +23,7 @@ export default (courseId: number | null) => {
     courseUnits: data ?? null,
     error: error ?? null,
     loading: isSessionLoading || Boolean(key && !data && !error),
+    isValidating,
     mutate,
   }
 }
