@@ -24,6 +24,7 @@ const enrollments: EnrollmentRepository = {
   findByUserId: async () => [],
   sharesOccurrence: async () => false,
   isEnrolledInOccurrence: async () => false,
+  isEnrolledInClass: async () => false,
 }
 
 const occurrences: OccurrenceRepository = {
@@ -71,7 +72,12 @@ describe('create enrollment request use case', () => {
         create: fail,
         withdraw: fail,
       },
-      enrollments: { findByUserId: fail, sharesOccurrence: fail, isEnrolledInOccurrence: fail },
+      enrollments: {
+        findByUserId: fail,
+        sharesOccurrence: fail,
+        isEnrolledInOccurrence: fail,
+        isEnrolledInClass: fail,
+      },
       occurrences: { findByCourseUnit: fail, findByCourse: fail, findById: fail },
       periods: {
         findById: fail,

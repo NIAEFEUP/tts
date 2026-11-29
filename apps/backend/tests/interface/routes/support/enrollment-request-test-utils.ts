@@ -201,6 +201,8 @@ export function createFakeEnrollmentRepository(
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async (userId, occurrenceId, occurrenceYear) =>
       keys.has(`${userId}:${occurrenceId}:${occurrenceYear}`),
+    // This harness tracks occurrences, not classes; no exchange test uses it.
+    isEnrolledInClass: async () => false,
   }
 }
 

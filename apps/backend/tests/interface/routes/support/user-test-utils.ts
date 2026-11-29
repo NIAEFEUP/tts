@@ -39,6 +39,7 @@ export function createUsersApp(
       enrollmentRepository: {
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
+        isEnrolledInClass: async () => false,
         ...enrollmentRepository,
       },
       eligibleOccurrenceRepository: {

@@ -57,6 +57,8 @@ export function createFakeEnrollments(byUser: Record<string, StudentEnrollment[]
     },
     isEnrolledInOccurrence: async (userId, occurrenceId, occurrenceYear) =>
       keys(userId).includes(`${occurrenceId}:${occurrenceYear}`),
+    isEnrolledInClass: async (userId, classId) =>
+      (byUser[userId] ?? []).some((enrollment) => enrollment.class.id === classId),
   }
 
   return { repository, sharesOccurrenceCalls }

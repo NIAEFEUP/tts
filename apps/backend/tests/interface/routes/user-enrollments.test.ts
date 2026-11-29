@@ -53,6 +53,7 @@ const enrollmentRepository: EnrollmentRepository = {
   },
   sharesOccurrence: async () => false,
   isEnrolledInOccurrence: async () => false,
+  isEnrolledInClass: async () => false,
 }
 
 const sessionRepository: SessionRepository = {
@@ -90,6 +91,7 @@ it('GET /users/me/enrollments returns an empty list when the student has no enro
         findByUserId: async () => [],
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
+        isEnrolledInClass: async () => false,
       },
       sessionRepository,
     },
