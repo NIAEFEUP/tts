@@ -36,6 +36,55 @@ export const pageQuerySchema = {
   limit: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 10 })),
 }
 
+/** Occurrence.id is a Postgres int4. */
+export const MAX_OCCURRENCE_ID = 2147483647
+
+/** The move a marketplace or urgent offer proposes, as `POST /exchanges` receives it. */
+const exchangeMoveSchema = t.Object({
+  // Optional for symmetry with direct exchanges; when present it must be the
+  // session user, which the use case checks.
+  userId: t.Optional(t.String({ minLength: 1 })),
+  occurrenceId: t.Integer({ maximum: MAX_OCCURRENCE_ID }),
+  occurrenceYear: t.Integer(),
+  fromClassId: t.Integer(),
+  toClassId: t.Integer(),
+})
+
+/**
+ * Body of `POST /exchanges`. Both supported types carry exactly one move and
+ * flatten it onto the offer. `DIRECT` is accepted by the schema only so the
+ * route can answer `400 type-not-supported` instead of a schema-shaped 422; it
+ * is never written here (#867 owns direct exchanges).
+ */
+export const createExchangeBodySchema = t.Union([
+  t.Object({
+    type: t.Literal('MARKETPLACE'),
+    message: t.Optional(t.Null()),
+    items: t.Array(exchangeMoveSchema, { minItems: 1, maxItems: 1 }),
+  }),
+  t.Object({
+    type: t.Literal('URGENT'),
+    message: t.String({ minLength: 1, maxLength: 2048 }),
+    items: t.Array(exchangeMoveSchema, { minItems: 1, maxItems: 1 }),
+  }),
+  t.Object({ type: t.Literal('DIRECT') }),
+])
+
+/** The flat offer returned by creation and detail reads: no items, no adminState. */
+export const exchangeOfferSchema = t.Object({
+  id: t.String(),
+  type: exchangeTypeSchema,
+  status: offerStatusSchema,
+  message: t.Union([t.String(), t.Null()]),
+  occurrenceId: t.Number(),
+  occurrenceYear: t.Number(),
+  fromClassId: t.Number(),
+  toClassId: t.Number(),
+  // ISO string, not t.Date(): JSON carries strings and t.Date() would make
+  // Eden type it as a Date.
+  createdAt: t.String({ format: 'date-time' }),
+})
+
 /** The `{ page, data }` envelope of the exchange list endpoints. */
 export const pageSchema = <T extends TSchema>(item: T) =>
   t.Object({
