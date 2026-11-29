@@ -49,6 +49,10 @@ export function createUsersApp(
       exchangeRepository: {
         findForUser: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
         findMarketplace: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
+        findById: async () => null,
+        createOffer: async () => {
+          throw new Error('createOffer is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),
