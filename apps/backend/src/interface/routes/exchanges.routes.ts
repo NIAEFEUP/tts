@@ -2,6 +2,7 @@ import { Elysia, status, t } from 'elysia'
 
 import { createCreateExchange } from '@/application/use-cases/exchange/create-exchange'
 import type { CreateExchangeFailure } from '@/application/use-cases/exchange/create-exchange'
+import { createGetExchange } from '@/application/use-cases/exchange/get-exchange'
 import { isAdmin } from '@/core/auth/user'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
@@ -214,5 +215,28 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           422: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Create a marketplace or urgent offer' },
+      },
+    )
+    .get(
+      '/:id',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const getExchange = createGetExchange({ exchanges: repositories.exchangeRepository })
+        const result = await getExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
+
+        switch (result.kind) {
+          case 'ok':
+            return serializeOffer(result.offer)
+          case 'not-found':
+            throw httpError.notFound(`Exchange offer ${params.id} not found`)
+          case 'forbidden':
+            throw httpError.forbidden()
+        }
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: { 200: exchangeOfferSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
+        detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
       },
     )
