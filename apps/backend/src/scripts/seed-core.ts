@@ -93,16 +93,17 @@ async function reset(tx: Tx): Promise<void> {
   // One TRUNCATE clears every table in the contract and, with RESTART IDENTITY,
   // resets the autoincrement sequences so a re-seed always yields the same ids
   // (CourseUnit / Class starting at 1) instead of ever-growing ones. CASCADE
-  // covers the FK graph without ordering.
+  // covers the FK graph without ordering. Keep the list in sync with the
+  // contract: a table that references none of the listed ones survives it.
   const truncate = db.raw.sql`
     TRUNCATE TABLE
       "AdminCourse", "AdminOccurrence", "Class", "Course", "CourseUnit",
       "Enrollment", "EnrollmentRequest", "EnrollmentRequestOption",
-      "ExchangeCycle", "ExchangeCycleSource", "ExchangeItem",
-      "ExchangeParticipant", "ExchangePeriod", "ExchangeRequest", "Faculty",
-      "FacultyCourse", "Occurrence", "PlannerState", "Professor",
-      "ScheduleSlot", "Session", "SlotClass", "SlotProfessor",
-      "StudentCourseMetadata", "User"
+      "ExchangeCycle", "ExchangeCycleAdminAction", "ExchangeCycleSource",
+      "ExchangeItem", "ExchangeParticipant", "ExchangePeriod",
+      "ExchangeRequest", "Faculty", "FacultyCourse", "Occurrence",
+      "PlannerState", "Professor", "ScheduleSlot", "Session", "SlotClass",
+      "SlotProfessor", "StudentCourseMetadata", "User"
     RESTART IDENTITY CASCADE
   `
     .affectedCount()
