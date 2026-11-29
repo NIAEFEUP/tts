@@ -148,6 +148,28 @@ describe('exchange routes', () => {
     expect(mapped.cycle).toBeNull()
   })
 
+  it('prefers the live cycle when an offer also cites a cancelled one', () => {
+    const timestamp = { epochMilliseconds: Date.parse('2025-01-02T00:00:00.000Z') }
+    const cycle = (id: string, status: 'CANCELLED' | 'PENDING') => ({
+      id,
+      status,
+      adminState: 'UNTREATED' as const,
+      origin: 'MARKETPLACE' as const,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      items: [],
+    })
+
+    const mapped = mapExchangeRequest({
+      ...openRequest,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      cycles: [{ cycle: cycle('cycle-cancelled', 'CANCELLED') }, { cycle: cycle('cycle-live', 'PENDING') }],
+    })
+
+    expect(mapped.cycle?.id).toBe('cycle-live')
+  })
+
   it('lists the authenticated user exchanges with all filters and pagination', async () => {
     let receivedUserId = ''
     let receivedFilters: unknown

@@ -81,7 +81,10 @@ export function mapExchangeCycle(row: ExchangeCycleRow): ExchangeCycle {
 }
 
 export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
-  const cycle = row.cycles.find((source) => source.cycle !== null)?.cycle ?? null
+  // An offer can cite an older cancelled cycle and a newer live one after a
+  // re-claim. Prefer the live cycle so reads show the swap that matters.
+  const cycles = row.cycles.flatMap((source) => (source.cycle === null ? [] : [source.cycle]))
+  const cycle = cycles.find((candidate) => candidate.status !== 'CANCELLED') ?? cycles[0] ?? null
 
   return {
     id: row.id,
