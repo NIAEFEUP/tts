@@ -45,4 +45,10 @@ export type EnrollmentRepository = {
    * occurrence the student already holds.
    */
   isEnrolledInOccurrence(userId: string, occurrenceId: number, occurrenceYear: number): Promise<boolean>
+
+  /**
+   * Whether the student is enrolled in this exact class. Exchange offers
+   * require the creator to hold the class they propose to leave.
+   */
+  isEnrolledInClass(userId: string, classId: number): Promise<boolean>
 }

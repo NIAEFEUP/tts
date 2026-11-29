@@ -1,13 +1,17 @@
-import { or } from '@prisma/orm-postgres/orm-client'
+import { and, or } from '@prisma/orm-postgres/orm-client'
 
 import type {
+  CreateExchangeOfferOutcome,
   ExchangeCycle,
   ExchangeItem,
   ExchangeRepository,
   ExchangeRequest,
   ExchangeRequestFilters,
+  NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
+
+type OrmClient = { orm: Db['orm'] }
 
 type InstantLike = { epochMilliseconds: number }
 
@@ -94,6 +98,24 @@ export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
     updatedAt: toDate(row.updatedAt),
     cycle: cycle ? mapExchangeCycle(cycle) : null,
   }
+}
+
+/**
+ * Loads one offer with its cycle (when present). Extracted so creation and
+ * detail reads hydrate through the same mapper as the list endpoints.
+ */
+async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest | null> {
+  const row = await client.orm.public.ExchangeRequest.where({ id })
+    .include('cycles', (sources) =>
+      sources.include('cycle', (cycle) =>
+        cycle.include('items', (items) =>
+          items.select('userId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId', 'status', 'acceptedAt'),
+        ),
+      ),
+    )
+    .first()
+
+  return row ? mapExchangeRequest(row) : null
 }
 
 /**
@@ -200,6 +222,63 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           createdAt: toDate(row.createdAt),
         })),
       }
+    },
+
+    findById(id) {
+      return loadOffer(db, id)
+    },
+
+    async createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome> {
+      return db.transaction(async (tx): Promise<CreateExchangeOfferOutcome> => {
+        // Serialize submissions for the same student, exactly as enrollment
+        // requests do, so two concurrent duplicates cannot both pass.
+        const user = await tx.orm.public.User.where({ id: input.creatorId }).forNoKeyUpdate().select('id').first()
+        if (!user) throw new Error(`User ${input.creatorId} not found`)
+
+        // Both classes must belong to the offer's occurrence. The composite
+        // FKs would reject a mismatch too, but as a driver error; answering
+        // `invalid-class` keeps the client's mistake a 400.
+        const classes = await tx.orm.public.Class.where((classRow) =>
+          and(
+            classRow.id.in([input.fromClassId, input.toClassId]),
+            classRow.occurrenceId.eq(input.occurrenceId),
+            classRow.occurrenceYear.eq(input.occurrenceYear),
+          ),
+        )
+          .select('id')
+          .all()
+        if (new Set(classes.map((classRow) => classRow.id)).size !== 2) return { kind: 'invalid-class' }
+
+        const pending = tx.orm.public.ExchangeRequest.where({
+          creatorId: input.creatorId,
+          occurrenceId: input.occurrenceId,
+          occurrenceYear: input.occurrenceYear,
+          fromClassId: input.fromClassId,
+          toClassId: input.toClassId,
+          status: 'OPEN',
+        })
+
+        if (input.replace) await pending.updateAndCount({ status: 'CANCELLED' })
+        else if ((await pending.select('id').first()) !== null) return { kind: 'duplicate' }
+
+        const created = await tx.orm.public.ExchangeRequest.select('id').create({
+          creatorId: input.creatorId,
+          type: input.type,
+          status: 'OPEN',
+          message: input.message,
+          occurrenceId: input.occurrenceId,
+          occurrenceYear: input.occurrenceYear,
+          fromClassId: input.fromClassId,
+          toClassId: input.toClassId,
+        })
+
+        // Hydrate before committing: a failed read rolls the offer back and
+        // the student can retry safely.
+        const offer = await loadOffer(tx, created.id)
+        if (!offer) throw new Error(`Exchange offer ${created.id} not found after creation`)
+
+        return { kind: 'created', offer }
+      })
     },
   }
 }

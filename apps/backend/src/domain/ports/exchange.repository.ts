@@ -105,8 +105,35 @@ export type MarketplaceOffer = {
   createdAt: Date
 }
 
+/** A marketplace or urgent offer to create: one move, stored flat on the offer. */
+export type NewExchangeOffer = {
+  creatorId: string
+  type: Extract<ExchangeType, 'MARKETPLACE' | 'URGENT'>
+  message: string | null
+  occurrenceId: number
+  occurrenceYear: number
+  fromClassId: number
+  toClassId: number
+  /** Cancel an identical open offer instead of answering `duplicate`. */
+  replace: boolean
+}
+
+export type CreateExchangeOfferOutcome =
+  | { kind: 'created'; offer: ExchangeRequest }
+  | { kind: 'duplicate' }
+  | { kind: 'invalid-class' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
   findMarketplace(filters: MarketplaceFilters): Promise<Page<MarketplaceOffer>>
+  /** One offer by id, with its cycle when it has been claimed or assigned. */
+  findById(id: string): Promise<ExchangeRequest | null>
+  /**
+   * Creates the offer in one transaction, after cancelling an identical open
+   * offer when `replace` is set. The caller must already have checked the
+   * period and enrollment; this writes the offer and nothing else — no item,
+   * no cycle.
+   */
+  createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome>
 }

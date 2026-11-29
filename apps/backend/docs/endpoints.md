@@ -838,16 +838,20 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > A `ExchangeCycle` is created only when the offer is claimed or assigned
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
-> admin decision (`adminState`). The routes below are still the planned shapes
-> and are finalised by #865–#874.
+> admin decision (`adminState`). Browse (#865), create and detail (#866) are
+> implemented; the remaining routes are finalised by #867–#874.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
+
+All paths in this section are relative to `/v1`. In production the service is
+mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
+`/api/v1/exchanges`; locally it is `/v1/exchanges`.
 
 | Method   | Path                        | Auth   | Purpose                                        |
 | -------- | --------------------------- | ------ | ---------------------------------------------- |
 | `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
-| `POST`   | `/exchanges`                | `?`    | Create a new exchange request                  |
-| `GET`    | `/exchanges/:id`            | `?`    | Single exchange request                        |
+| `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
+| `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
 | `DELETE` | `/exchanges/:id`            | `?`    | Cancel / withdraw the request                  |
 | `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
 | `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a direct exchange            |
@@ -911,30 +915,103 @@ unit through [`GET /occurrences/:id/exchange-metadata`](#get-occurrencesidexchan
 
 ### `POST /exchanges` — body
 
+Creates one offer of type `MARKETPLACE` or `URGENT`. The creator is always the
+session user; `userId` is never trusted from the body. Both types carry exactly
+**one** proposed move in `items`, which is flattened onto the offer. No
+`ExchangeItem` and no `ExchangeCycle` is created — those appear only when the
+offer is claimed or assigned (#1002).
+
+Marketplace offer:
+
 ```json
 {
-  "type": "DIRECT",
-  "message": "", // only for URGENT
+  "type": "MARKETPLACE",
   "items": [
     {
-      "userId": "202301234",
-      "occurrenceId": 123,
-      "occurrenceYear": 2025,
-      "fromClassId": 456,
-      "toClassId": 457
-    },
-    {
-      "userId": "202301235",
-      "occurrenceId": 123,
-      "occurrenceYear": 2025,
-      "fromClassId": 457,
-      "toClassId": 456
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5
     }
   ]
 }
 ```
 
-For `MARKETPLACE`, `items` has one row (the issuer). For `URGENT`, `message` is required and `items` has one row.
+Urgent request, with its justification:
+
+```json
+{
+  "type": "URGENT",
+  "message": "Overlapping mandatory lab",
+  "items": [
+    {
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5
+    }
+  ]
+}
+```
+
+- `type` — **required**, `MARKETPLACE` or `URGENT`. `DIRECT` is answered with
+  `400 type-not-supported`; direct exchanges are handled by #867.
+- `items` — **required**, exactly one move.
+  - `occurrenceId` / `occurrenceYear` — the occurrence the move belongs to.
+  - `fromClassId` / `toClassId` — the classes the creator leaves and joins.
+    They must differ and both must belong to the occurrence.
+  - `userId` — optional, for symmetry with direct exchanges. When present it
+    must equal the session user; anything else is `403 forbidden`.
+- `message` — required for `URGENT` (1–2048 characters); omitted or `null` for
+  `MARKETPLACE`.
+- `replace` (query, `?replace=true`) — cancel an identical open offer before
+  creating the new one. Without it, a duplicate is `409 duplicate-request`.
+
+Creation also requires the occurrence to exist, an `ExchangePeriod` covering
+`now`, and the creator to be enrolled in `fromClassId`. The new offer has
+`status = OPEN`.
+
+### `POST /exchanges` — response
+
+`201` with the flat offer. The move lives on the offer, so there is no `items`
+array, no cycle, and no `adminState`:
+
+```json
+{
+  "id": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+  "type": "URGENT",
+  "status": "OPEN",
+  "message": "Overlapping mandatory lab",
+  "createdAt": "2026-11-23T16:06:41.910Z",
+  "occurrenceId": 586982,
+  "occurrenceYear": 2026,
+  "fromClassId": 6,
+  "toClassId": 5
+}
+```
+
+Errors use the standard `{ error, code }` body:
+
+| Status | Code(s)                                                                         |
+| ------ | ------------------------------------------------------------------------------- |
+| `400`  | `type-not-supported`, `invalid-class`, `exchange-period-closed`, `not-enrolled` |
+| `401`  | `unauthorized`                                                                  |
+| `403`  | `forbidden` (a body `userId` other than the session user)                       |
+| `404`  | `not-found` (unknown occurrence)                                                |
+| `409`  | `duplicate-request`                                                             |
+| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules)      |
+
+### `GET /exchanges/:id`
+
+Returns the same flat offer representation, whether it was created as
+`MARKETPLACE` or `URGENT`. Authentication is required.
+
+- The creator, the target user (`targetUserId`), and admins (`ADMIN`/`SUPERUSER`)
+  may read it.
+- Any other signed-in caller gets `403 forbidden`, even when the offer is a
+  marketplace offer they can browse from `GET /exchanges`.
+- An unknown id returns `404 not-found`; an anonymous caller returns
+  `401 unauthorized`.
 
 ### `PUT /exchanges/:id/message` — body
 

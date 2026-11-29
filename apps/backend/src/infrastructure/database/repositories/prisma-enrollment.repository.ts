@@ -24,6 +24,11 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
       return rows.length > 0
     },
 
+    async isEnrolledInClass(userId, classId) {
+      const enrollment = await db.orm.public.Enrollment.where({ userId, classId }).select('classId').first()
+      return enrollment !== null
+    },
+
     // Enrollment rows point at classes; the class carries the occurrence
     // `(id, year)` pair. Two steps keep the key semantics explicit and avoid
     // comparing a reused Sigarra id across academic years.
