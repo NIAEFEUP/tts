@@ -22,6 +22,7 @@
     "catalog:sync-years": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/sync-course-unit-years.ts",
     "db:seed": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/seed.ts",
     "db:seed:demo": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/seed-demo.ts",
+    "db:sync": "varlock run -- bun scripts/sync-local-db.ts",
     "db:init": "varlock run -- prisma db init",
     "db:update": "varlock run -- prisma db update",
     "db:verify": "varlock run -- prisma db verify",

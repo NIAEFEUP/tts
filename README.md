@@ -172,6 +172,31 @@ The project uses **Prisma 8** (contract-first, `@prisma/orm-postgres`) — do **
 rationale and client usage, and [`apps/backend/docs/database.md`](./apps/backend/docs/database.md)
 for the migration model, data transforms and recovery paths.
 
+### Applying migrations after a pull
+
+New migrations are committed under `apps/backend/migrations/`, but `contract.json` is regenerated
+locally and goes stale after a pull — a plain `bun run migrate` can miss a migration that just
+landed. From the repo root (or `apps/backend`):
+
+```bash
+bun run db:sync
+```
+
+It re-emits the contract, lists the pending migrations, applies them, advances the local `db`
+ref (which plain `migrate` leaves behind), verifies the schema against the contract, and repairs
+the catalog's course-unit years whenever the historical backfill migration is in the database's
+history. It only connects to a loopback `DATABASE_URL` and refuses anything else. It also fails
+instead of reporting success when the marker is not on the migration graph, which is what a
+migration applied from another branch leaves behind.
+
+Preview with `bun run db:sync -- --dry-run`; it still re-emits the git-ignored contract (needed for
+an accurate pending list) but applies nothing.
+
+When a PR that adds a migration is merged, this is the command to announce. If the PR also changes
+the demo fixtures and asks for a reset, append `-- --reseed` (it truncates every table first). On a
+database with no marker yet, `db:sync` prints the one-time `db:init` + `db:seed:demo` steps and
+skips `--reseed`.
+
 ### Seeding
 
 Both seed scripts **truncate every table first** and produce deterministic ids, so they are safe to
@@ -329,6 +354,7 @@ bun run lint                # lint both apps (oxlint)
 bun run lint:fix            # lint + auto-fix
 bun run format              # format both apps (oxfmt)
 bun run format:check        # check formatting
+bun run db:sync             # apply pending migrations to the local DB
 
 # ── backend (apps/backend) ──────────────────────────────────────────────────
 bun run dev                 # dev server + hot reload (http://localhost:3000)
@@ -345,6 +371,7 @@ bun run db:init             # create tables on an empty DB + write the marker
 bun run db:update           # quick dev-only schema sync (no migration history)
 bun run db:seed             # seed catalog only (truncates)
 bun run db:seed:demo        # seed catalog + demo data (truncates; makes ADMIN_UP admin)
+bun run db:sync             # emit contract, apply + verify pending migrations (local only)
 bun run db:verify           # verify live DB matches the contract
 bun run db:schema           # print live DB schema as a tree
 bun run db:sign             # re-sign the marker after a manual DB fix
