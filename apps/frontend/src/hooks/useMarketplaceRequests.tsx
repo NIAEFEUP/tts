@@ -1,19 +1,10 @@
 import useSWRInfinite from 'swr/infinite'
 import { MarketplaceRequest } from '../@types'
 import api from '../api/backend'
-import exchangeRequestService from '../api/services/exchangeRequestService'
-import { useEffect, useState } from 'react'
+import exchangeService from '../api/services/exchangeService'
+import useMyExchanges from './useMyExchanges'
 
-const getUrl = (requestType: string) => {
-  switch (requestType) {
-    case 'all':
-      return `exchange/marketplace`
-    case 'mine':
-      return `student/exchange/sent`
-    case 'received':
-      return `student/exchange/received`
-  }
-}
+const LIMIT = 10
 
 /**
  * Hook to get the marketplace requests
@@ -23,39 +14,44 @@ const getUrl = (requestType: string) => {
  *
  */
 export default (courseUnitNameFilter: Set<number>, requestType: string, classesFilter: Map<string, Set<string>>) => {
-  const [hasNext, setHasNext] = useState<boolean>(true)
-
+  const isMarketplace = requestType === 'all'
+  const myExchanges = useMyExchanges(requestType === 'mine' ? 'sent' : requestType === 'received' ? 'received' : null)
   const classesFilterArray = Array.from(classesFilter, ([key, value]) => [key, Array.from(value)])
   const classesFilterBase64 = btoa(JSON.stringify(classesFilterArray))
   const filters = `courseUnitNameFilter=${Array.from(courseUnitNameFilter).join(',')}&classesFilter=${classesFilterBase64}`
 
-  const getKey = (pageIndex: number) => {
-    if (pageIndex === 0) return `${api.BACKEND_URL}/${getUrl(requestType)}/?limit=10&${filters}`
-
-    return `${api.BACKEND_URL}/${getUrl(requestType)}/?page=${pageIndex + 1}&limit=10&${filters}`
+  const getMarketplaceKey = (
+    pageIndex: number,
+    previousPage: Awaited<ReturnType<typeof exchangeService.getMarketplace>> | null,
+  ) => {
+    if (!isMarketplace || (previousPage && !previousPage.page.has_next)) return null
+    const page = pageIndex === 0 ? '' : `page=${pageIndex + 1}&`
+    return `${api.BACKEND_URL}/exchange/marketplace/?${page}limit=${LIMIT}&${filters}`
   }
 
-  const { data, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite<Promise<MarketplaceRequest[]>>(
-    getKey,
-    exchangeRequestService.retrieveMarketplaceRequest,
+  const {
+    data: marketplacePages,
+    size: marketplaceSize,
+    setSize: setMarketplaceSize,
+    isLoading: isMarketplaceLoading,
+    isValidating: isMarketplaceValidating,
+  } = useSWRInfinite<Awaited<ReturnType<typeof exchangeService.getMarketplace>>, Error>(
+    getMarketplaceKey,
+    exchangeService.getMarketplace,
   )
 
-  const requests = data ? [].concat(...data.map((el) => el['data'])) : []
+  const requests: Array<MarketplaceRequest | (typeof myExchanges.requests)[number]> = isMarketplace
+    ? (marketplacePages?.flatMap(({ data }) => data) ?? [])
+    : myExchanges.requests
 
-  useEffect(() => {
-    if (data) {
-      const page = data[data.length - 1]['page']
-      if (page) setHasNext(page['has_next'])
-    }
-  }, [data])
+  const lastMarketplacePage = marketplacePages?.[marketplacePages.length - 1]
 
   return {
     requests,
-    hasNext,
-    isLoading,
-    size,
-    isValidating,
-    setSize,
-    mutate,
+    hasNext: isMarketplace ? (lastMarketplacePage?.page.has_next ?? true) : myExchanges.hasNext,
+    isLoading: isMarketplace ? isMarketplaceLoading : myExchanges.isLoading,
+    size: isMarketplace ? marketplaceSize : myExchanges.size,
+    isValidating: isMarketplace ? isMarketplaceValidating : myExchanges.isValidating,
+    setSize: isMarketplace ? setMarketplaceSize : myExchanges.setSize,
   }
 }

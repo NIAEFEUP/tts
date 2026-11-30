@@ -1,5 +1,5 @@
 import { Key } from 'swr'
-import { AdminRequestType, CreateRequestData, MarketplaceRequest } from '../../@types'
+import { AdminRequestType, CreateRequestData } from '../../@types'
 import api from '../backend'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
@@ -62,18 +62,6 @@ const submitExchangeRequest = async (
     console.error(error)
     throw new Error('Network error')
   }
-}
-
-const retrieveMarketplaceRequest = async (url: string): Promise<MarketplaceRequest[]> => {
-  return fetch(url, { credentials: 'include' })
-    .then(async (res) => {
-      const json = await res.json()
-      return json
-    })
-    .catch((e) => {
-      console.error(e)
-      return []
-    })
 }
 
 const retrieveRequestCardMetadata = async (courseUnitId: Key) => {
@@ -260,7 +248,6 @@ const revalidateExchangeRequest = async (exchangeRequestId: number) => {
 
 const exchangeRequestService = {
   submitExchangeRequest,
-  retrieveMarketplaceRequest,
   retrieveRequestCardMetadata,
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,

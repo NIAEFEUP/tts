@@ -1,15 +1,15 @@
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { Dispatch, SetStateAction, useContext, useRef, useState } from 'react'
-import { DirectExchangeRequest, MarketplaceRequest } from '../../../../@types'
+import { MarketplaceRequest } from '../../../../@types'
 import ScheduleContext from '../../../../contexts/ScheduleContext'
 import useMarketplaceRequests from '../../../../hooks/useMarketplaceRequests'
+import type { MyExchange } from '../../../../api/services/exchangeService'
 import { Desert } from '../../../svgs'
 import { Button } from '../../../ui/new/button'
 import { Skeleton } from '../../../ui/skeleton'
 import { Tabs } from '../../../ui/new/tabs'
 import { CommonRequestCard } from './cards/CommonRequestCard'
-import { MineRequestCard } from './cards/MineRequestCard'
-import { ReceivedRequestCard } from './cards/ReceivedRequestCard'
+import { MyExchangeCard } from './cards/MyExchangeCard'
 import { RequestCard } from './cards/RequestCard'
 import { ViewRequestsFilters } from './ViewRequestsFilters'
 import { ExchangeSidebarStatus } from '../../../../pages/Exchange'
@@ -21,7 +21,12 @@ type Props = {
 
 const requestTypeFilters = ['all', 'mine', 'received']
 
-const isRequestVisible = (request: MarketplaceRequest | DirectExchangeRequest, filter: string) => {
+type RequestWithStatus = {
+  accepted: boolean
+  canceled: boolean
+}
+
+const isRequestVisible = (request: RequestWithStatus, filter: string) => {
   if (filter === 'all') return true
   if (filter === 'accepted') return request.accepted && !request.canceled
   if (filter === 'canceled') return request.canceled
@@ -32,7 +37,7 @@ const EmptyRequestGuard = ({
   requests,
   children,
 }: {
-  requests: Array<MarketplaceRequest | DirectExchangeRequest>
+  requests: Array<MarketplaceRequest | MyExchange>
   children: React.ReactNode
 }) => {
   return (
@@ -48,6 +53,8 @@ const EmptyRequestGuard = ({
     </>
   )
 }
+
+const isMyExchange = (request: MarketplaceRequest | MyExchange): request is MyExchange => typeof request.id === 'string'
 
 const RequestCardSkeletons = () => {
   const skeletons = Array.from({ length: 3 }, (_, i) => (
@@ -106,7 +113,7 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
   const [requestStateFilter, setRequestStateFilter] = useState<string>('all')
   const [chosenRequest, setChosenRequest] = useState<MarketplaceRequest | null>(null)
 
-  const { requests, size, setSize, isLoading, hasNext, isValidating, mutate } = useMarketplaceRequests(
+  const { requests, size, setSize, isLoading, hasNext, isValidating } = useMarketplaceRequests(
     filterCourseUnitNames,
     requestTypeFilters[currentRequestTypeFilter],
     classesFilter,
@@ -154,8 +161,8 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
                   {
                     <EmptyRequestGuard requests={requests}>
                       {requests
-                        ?.filter((request) => request !== undefined)
-                        .map((request: MarketplaceRequest) => (
+                        ?.filter((request): request is MarketplaceRequest => !isMyExchange(request))
+                        .map((request) => (
                           <CommonRequestCard
                             key={request?.id}
                             request={request}
@@ -190,19 +197,10 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               ) : (
                 <EmptyRequestGuard requests={requests}>
                   {requests
-                    ?.filter((request) => request !== undefined && isRequestVisible(request, requestStateFilter))
-                    .map((request: MarketplaceRequest) => (
-                      <CommonRequestCard
-                        key={request.id}
-                        request={request}
-                        hiddenRequests={hiddenRequests}
-                        setHiddenRequests={setHiddenRequests}
-                        setChosenRequest={setChosenRequest}
-                        chosenRequest={chosenRequest}
-                        type={request.type}
-                      >
-                        <MineRequestCard request={request} mutate={mutate} />
-                      </CommonRequestCard>
+                    ?.filter(isMyExchange)
+                    .filter((request) => isRequestVisible(request, requestStateFilter))
+                    .map((request) => (
+                      <MyExchangeCard key={request.id} exchange={request} />
                     ))}
                   <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
                 </EmptyRequestGuard>
@@ -224,19 +222,10 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               ) : (
                 <EmptyRequestGuard requests={requests}>
                   {requests
-                    ?.filter((request) => isRequestVisible(request, requestStateFilter))
+                    ?.filter(isMyExchange)
+                    .filter((request) => isRequestVisible(request, requestStateFilter))
                     .map((request) => (
-                      <CommonRequestCard
-                        key={request?.id}
-                        request={request}
-                        hiddenRequests={hiddenRequests}
-                        setHiddenRequests={setHiddenRequests}
-                        setChosenRequest={setChosenRequest}
-                        chosenRequest={chosenRequest}
-                        type={request?.type}
-                      >
-                        <ReceivedRequestCard request={request} />
-                      </CommonRequestCard>
+                      <MyExchangeCard key={request.id} exchange={request} />
                     ))}
                   <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
                 </EmptyRequestGuard>
