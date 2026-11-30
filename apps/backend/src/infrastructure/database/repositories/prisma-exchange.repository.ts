@@ -7,6 +7,8 @@ import type {
   ExchangeRepository,
   ExchangeRequest,
   ExchangeRequestFilters,
+  MaterialiseCycleOutcome,
+  MaterialiseCycleRequest,
   NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
@@ -48,9 +50,23 @@ type ExchangeRequestRow = {
   toClassId: number
   createdAt: InstantLike
   updatedAt: InstantLike
-  /** The offer may have produced at most one cycle in the current model. */
+  /**
+   * Cycles this offer produced. A re-claim can leave an older cancelled one
+   * beside a newer live one; the mapper prefers the live cycle.
+   */
   cycles: { cycle: ExchangeCycleRow | null }[]
 }
+
+/** The item columns every read exposes, shared by offers, cycles and lists. */
+const EXCHANGE_ITEM_COLUMNS = [
+  'userId',
+  'occurrenceId',
+  'occurrenceYear',
+  'fromClassId',
+  'toClassId',
+  'status',
+  'acceptedAt',
+] as const
 
 const toDate = (instant: InstantLike) => new Date(instant.epochMilliseconds)
 
@@ -81,7 +97,10 @@ export function mapExchangeCycle(row: ExchangeCycleRow): ExchangeCycle {
 }
 
 export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
-  const cycle = row.cycles.find((source) => source.cycle !== null)?.cycle ?? null
+  // An offer can cite an older cancelled cycle and a newer live one after a
+  // re-claim. Prefer the live cycle so reads show the swap that matters.
+  const cycles = row.cycles.flatMap((source) => (source.cycle === null ? [] : [source.cycle]))
+  const cycle = cycles.find((candidate) => candidate.status !== 'CANCELLED') ?? cycles[0] ?? null
 
   return {
     id: row.id,
@@ -107,15 +126,29 @@ export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
 async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest | null> {
   const row = await client.orm.public.ExchangeRequest.where({ id })
     .include('cycles', (sources) =>
-      sources.include('cycle', (cycle) =>
-        cycle.include('items', (items) =>
-          items.select('userId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId', 'status', 'acceptedAt'),
-        ),
-      ),
+      sources.include('cycle', (cycle) => cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))),
     )
     .first()
 
   return row ? mapExchangeRequest(row) : null
+}
+
+/** Loads one cycle with the items the API exposes. */
+async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle | null> {
+  const row = await client.orm.public.ExchangeCycle.where({ id })
+    .include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))
+    .first()
+
+  return row ? mapExchangeCycle(row) : null
+}
+
+/** Whether a live (non-cancelled) cycle already cites this offer. */
+async function hasLiveCycle(client: OrmClient, requestId: string) {
+  const sources = await client.orm.public.ExchangeCycleSource.where({ requestId })
+    .include('cycle', (cycle) => cycle.select('id', 'status'))
+    .all()
+
+  return sources.some((source) => source.cycle !== null && source.cycle.status !== 'CANCELLED')
 }
 
 /**
@@ -146,17 +179,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         .offset((filters.page - 1) * filters.limit)
         .include('cycles', (sources) =>
           sources.include('cycle', (cycle) =>
-            cycle.include('items', (items) =>
-              items.select(
-                'userId',
-                'occurrenceId',
-                'occurrenceYear',
-                'fromClassId',
-                'toClassId',
-                'status',
-                'acceptedAt',
-              ),
-            ),
+            cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS)),
           ),
         )
         .all()
@@ -226,6 +249,81 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
     findById(id) {
       return loadOffer(db, id)
+    },
+
+    async materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome> {
+      return db.transaction(async (tx): Promise<MaterialiseCycleOutcome> => {
+        // Lock the offer for the whole transaction. Two claims racing here are
+        // serialized: the loser re-reads a non-OPEN offer (or its live cycle)
+        // and leaves without writing anything.
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
+          .forNoKeyUpdate()
+          .select('id', 'creatorId', 'status', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
+          .first()
+
+        if (!offer) return { kind: 'offer-not-found' }
+
+        // The source link catches the ordinary second claim, and also the
+        // inconsistent case where the offer was flipped back to OPEN while a
+        // live cycle still cites it; the status check covers an offer that is
+        // no longer claimable for any other reason.
+        if (await hasLiveCycle(tx, offer.id)) return { kind: 'cycle-already-exists' }
+        if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+        // The participant id is caller-supplied (an admin's for URGENT), so it
+        // can be stale or mistyped. Rejecting here keeps the client's mistake
+        // a declared failure instead of an FK driver error surfacing as a 500.
+        const participant = await tx.orm.public.User.where({ id: input.secondParticipantId }).select('id').first()
+        if (!participant) return { kind: 'participant-not-found' }
+
+        // The row lock above makes this check-then-flip atomic.
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({
+          status: 'MATCHED',
+          targetUserId: input.secondParticipantId,
+        })
+
+        const cycle = await tx.orm.public.ExchangeCycle.select('id').create({
+          origin: input.origin,
+          status: 'PENDING',
+          adminState: 'UNTREATED',
+        })
+
+        await tx.orm.public.ExchangeParticipant.createAll([
+          { cycleId: cycle.id, userId: offer.creatorId },
+          { cycleId: cycle.id, userId: input.secondParticipantId },
+        ])
+
+        // The offer holds the creator's move; the second participant takes the
+        // offer's destination class and gives up the one the creator wants. Both
+        // live in the offer's occurrence, so the pair is a closed permutation.
+        await tx.orm.public.ExchangeItem.createAll([
+          {
+            cycleId: cycle.id,
+            userId: offer.creatorId,
+            occurrenceId: offer.occurrenceId,
+            occurrenceYear: offer.occurrenceYear,
+            fromClassId: offer.fromClassId,
+            toClassId: offer.toClassId,
+          },
+          {
+            cycleId: cycle.id,
+            userId: input.secondParticipantId,
+            occurrenceId: offer.occurrenceId,
+            occurrenceYear: offer.occurrenceYear,
+            fromClassId: offer.toClassId,
+            toClassId: offer.fromClassId,
+          },
+        ])
+
+        await tx.orm.public.ExchangeCycleSource.create({ cycleId: cycle.id, requestId: offer.id })
+
+        // Hydrate before committing: a failed read rolls every row back and the
+        // claim can be retried safely.
+        const created = await loadCycle(tx, cycle.id)
+        if (!created) throw new Error(`Exchange cycle ${cycle.id} not found after creation`)
+
+        return { kind: 'created', cycle: created }
+      })
     },
 
     async createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome> {

@@ -1029,7 +1029,7 @@ Only the creator of an `URGENT` request may update the message.
 { "userId": "202301235" }
 ```
 
-Sets `targetUserId` and moves the marketplace offer to `PENDING` / awaiting acceptance.
+Sets `targetUserId`, moves the marketplace offer to `MATCHED`, and creates the `PENDING` exchange cycle an admin reviews.
 
 Legacy mapping:
 

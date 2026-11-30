@@ -123,6 +123,43 @@ export type CreateExchangeOfferOutcome =
   | { kind: 'duplicate' }
   | { kind: 'invalid-class' }
 
+/**
+ * The offer flows that turn into a cycle when a second student joins them.
+ * `DIRECT` creates its cycle at creation (#867) and `AUTO_MATCH` belongs to the
+ * deferred N-way matcher (#993), so neither goes through this write.
+ */
+export type MaterialiseCycleOrigin = Extract<ExchangeCycleOrigin, 'MARKETPLACE' | 'URGENT'>
+
+/**
+ * The offer to materialise and the second student joining it. The offer
+ * supplies the creator's move; the second participant's move is its reverse,
+ * since the claimer/assignee takes the class the offer leaves and gives up the
+ * one it joins.
+ */
+export type MaterialiseCycleRequest = {
+  offerId: string
+  secondParticipantId: string
+  origin: MaterialiseCycleOrigin
+}
+
+/** What the write transaction produced, or why it left every row untouched. */
+export type MaterialiseCycleOutcome =
+  | { kind: 'created'; cycle: ExchangeCycle }
+  | { kind: 'offer-not-found' }
+  | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
+  /**
+   * A live (non-cancelled) cycle already cites the offer. This is the
+   * single-claim invariant: a retried or concurrent claim must not create a
+   * second one.
+   */
+  | { kind: 'cycle-already-exists' }
+  /**
+   * The second participant has no row. Their id is caller-supplied (an admin's
+   * for `URGENT`), so it can be stale or mistyped; answering explicitly keeps
+   * the client's mistake a 4xx instead of an FK driver error.
+   */
+  | { kind: 'participant-not-found' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
@@ -136,4 +173,16 @@ export type ExchangeRepository = {
    * no cycle.
    */
   createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome>
+  /**
+   * Builds the cycle a claimed or assigned offer produces, in one transaction:
+   * the cycle itself (`PENDING`, `UNTREATED`, `origin`), one participant per
+   * student, both moves, the source link, and the offer flipped to `MATCHED`
+   * with `targetUserId` set. The offer must still be `OPEN`; a live cycle for
+   * it answers `cycle-already-exists` and writes nothing. The caller must
+   * have checked both sides' enrollments — the creator still holds
+   * `fromClassId`, the second participant holds `toClassId` — exactly as
+   * `createOffer` trusts the creator's enrollment check; a missing participant
+   * row answers `participant-not-found`.
+   */
+  materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome>
 }
