@@ -6,14 +6,15 @@ import type {
   ExchangeType,
   MaterialiseCycleRequest,
 } from '@/domain/ports/exchange.repository'
+import type { UserRepository } from '@/domain/ports/user.repository'
 import type { ExchangePermutationViolation } from '@/domain/services/exchange-permutation'
 import { findExchangePermutationViolation } from '@/domain/services/exchange-permutation'
 
 /**
  * Why an offer could not be turned into a cycle. Consumers map
  * `offer-not-found` and `second-participant-not-found` to `404`,
- * `offer-not-open` and `already-materialised` to `409`, and the remaining
- * kinds to `400`.
+ * `offer-not-open`, `already-materialised` and `creator-not-enrolled` to
+ * `409`, and the remaining kinds to `400`.
  */
 export type MaterialiseCycleFailure =
   | { kind: 'offer-not-found' }
@@ -21,6 +22,7 @@ export type MaterialiseCycleFailure =
   | { kind: 'already-materialised' }
   | { kind: 'origin-mismatch'; offerType: ExchangeType }
   | { kind: 'self-participant' }
+  | { kind: 'creator-not-enrolled' }
   | { kind: 'second-participant-not-found' }
   | { kind: 'second-participant-not-enrolled' }
   | { kind: 'invalid-permutation'; violation: ExchangePermutationViolation }
@@ -40,12 +42,17 @@ export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | Mate
  * transaction can enforce one live cycle per offer against a concurrent claim:
  * a second call answers `already-materialised` and writes nothing.
  *
- * The second participant must be enrolled in the class they give up
- * (`offer.toClassId`). The marketplace listing filters to offers the viewer can
- * take, but that is a listing concern, not authorization: a claim request may
- * name any offer, and an admin assigns `URGENT` offers to any student. Checking
- * here covers both consumers, mirroring the creator's `not-enrolled` rule in
- * `createCreateExchange`.
+ * Both sides are validated at materialisation time. The creator must still
+ * hold the class they offered to leave: their enrollment was checked at
+ * creation, but approving a later enrollment request can move them out of it.
+ * The second participant must exist and be enrolled in the class they give up
+ * (`offer.toClassId`). The marketplace listing filters to offers the viewer
+ * can take, but that is a listing concern, not authorization: a claim request
+ * may name any offer, and an admin assigns `URGENT` offers to any student.
+ * Checking here covers both consumers, mirroring the `not-enrolled` rule in
+ * `createCreateExchange`. These checks narrow the staleness window; the
+ * approval-gate revalidation stays with #981, the on-demand endpoint with
+ * #869.
  *
  * A cancelled cycle does not block a later re-claim, but only after the
  * cancellation flow (#1018) resets the offer's status back to `OPEN`: a
@@ -59,7 +66,11 @@ export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | Mate
  * Consumers: the claim route (#868, `MARKETPLACE`) and the admin assign route
  * (#874, `URGENT`). This use case has no HTTP route of its own.
  */
-export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository; enrollments: EnrollmentRepository }) {
+export function createMaterialiseCycle(deps: {
+  exchanges: ExchangeRepository
+  enrollments: EnrollmentRepository
+  users: UserRepository
+}) {
   return async function materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleResult> {
     const offer = await deps.exchanges.findById(input.offerId)
     if (!offer) return { kind: 'offer-not-found' }
@@ -74,6 +85,20 @@ export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository; en
       return { kind: 'already-materialised' }
     }
     if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+    // The offer must still be honourable: the creator's enrollment was checked
+    // at creation, but approving a later enrollment request can have moved
+    // them out of the class they offer to leave.
+    if (!(await deps.enrollments.isEnrolledInClass(offer.creatorId, offer.fromClassId))) {
+      return { kind: 'creator-not-enrolled' }
+    }
+
+    // The participant id is caller-supplied (an admin's for URGENT), so it can
+    // be stale or mistyped. Answering here distinguishes an unknown user from
+    // one who is merely not enrolled; the repository repeats the check for the
+    // deletion race and for direct calls.
+    const participant = await deps.users.findById(input.secondParticipantId)
+    if (!participant) return { kind: 'second-participant-not-found' }
 
     // The reverse move gives up the offer's destination class; the second
     // participant must actually hold it.

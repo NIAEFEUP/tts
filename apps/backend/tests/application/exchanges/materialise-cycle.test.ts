@@ -8,6 +8,7 @@ import type {
   ExchangeRequest,
   MaterialiseCycleRequest,
 } from '@/domain/ports/exchange.repository'
+import type { UserRepository } from '@/domain/ports/user.repository'
 
 const CREATOR_ID = 'up202000001'
 const SECOND_ID = 'up202000002'
@@ -63,11 +64,13 @@ const INPUT: MaterialiseCycleRequest = {
 function createDeps({
   offer = makeOffer(),
   materialise,
-  enrolledInClass = true,
+  enrolledUserIds = [CREATOR_ID, SECOND_ID],
+  participantExists = true,
 }: {
   offer?: ExchangeRequest | null
   materialise?: ExchangeRepository['materialiseCycle']
-  enrolledInClass?: boolean
+  enrolledUserIds?: string[]
+  participantExists?: boolean
 } = {}) {
   const calls: MaterialiseCycleRequest[] = []
 
@@ -86,12 +89,17 @@ function createDeps({
     findByUserId: fail,
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
-    isEnrolledInClass: async () => enrolledInClass,
+    isEnrolledInClass: async (userId) => enrolledUserIds.includes(userId),
+  }
+
+  const users: UserRepository = {
+    upsertFromClaims: fail,
+    findById: async (id) => (participantExists ? { id, name: 'Second Participant', email: null, role: 'USER' } : null),
   }
 
   return {
     calls,
-    materialiseCycle: createMaterialiseCycle({ exchanges, enrollments }),
+    materialiseCycle: createMaterialiseCycle({ exchanges, enrollments, users }),
   }
 }
 
@@ -184,11 +192,34 @@ describe('materialise exchange cycle use case', () => {
   })
 
   it('rejects a second participant who does not hold the class they give up', async () => {
-    const { calls, materialiseCycle } = createDeps({ enrolledInClass: false })
+    const { calls, materialiseCycle } = createDeps({ enrolledUserIds: [CREATOR_ID] })
 
     const result = await materialiseCycle(INPUT)
 
     expect(result).toEqual({ kind: 'second-participant-not-enrolled' })
+    expect(calls).toEqual([])
+  })
+
+  it('rejects a claim when the creator no longer holds the class they offer to leave', async () => {
+    const { calls, materialiseCycle } = createDeps({ enrolledUserIds: [SECOND_ID] })
+
+    const result = await materialiseCycle(INPUT)
+
+    expect(result).toEqual({ kind: 'creator-not-enrolled' })
+    expect(calls).toEqual([])
+  })
+
+  it('answers an unknown second participant before the enrollment check', async () => {
+    // The second participant is not enrolled either, so an existence check
+    // run after the enrollment check would answer not-enrolled instead.
+    const { calls, materialiseCycle } = createDeps({
+      enrolledUserIds: [CREATOR_ID],
+      participantExists: false,
+    })
+
+    const result = await materialiseCycle(INPUT)
+
+    expect(result).toEqual({ kind: 'second-participant-not-found' })
     expect(calls).toEqual([])
   })
 

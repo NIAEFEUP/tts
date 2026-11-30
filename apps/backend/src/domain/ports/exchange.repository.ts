@@ -178,10 +178,11 @@ export type ExchangeRepository = {
    * the cycle itself (`PENDING`, `UNTREATED`, `origin`), one participant per
    * student, both moves, the source link, and the offer flipped to `MATCHED`
    * with `targetUserId` set. The offer must still be `OPEN`; a live cycle for
-   * it answers `cycle-already-exists` and writes nothing. The caller must have
-   * checked the second participant's enrollment in the class they give up,
-   * exactly as `createOffer` trusts the creator's enrollment check; a missing
-   * participant row answers `participant-not-found`.
+   * it answers `cycle-already-exists` and writes nothing. The caller must
+   * have checked both sides' enrollments — the creator still holds
+   * `fromClassId`, the second participant holds `toClassId` — exactly as
+   * `createOffer` trusts the creator's enrollment check; a missing participant
+   * row answers `participant-not-found`.
    */
   materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome>
 }
