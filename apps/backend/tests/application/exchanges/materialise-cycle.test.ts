@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
 import { createMaterialiseCycle } from '@/application/use-cases/exchange/materialise-cycle'
+import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type {
   ExchangeCycle,
   ExchangeRepository,
@@ -62,9 +63,11 @@ const INPUT: MaterialiseCycleRequest = {
 function createDeps({
   offer = makeOffer(),
   materialise,
+  enrolledInClass = true,
 }: {
   offer?: ExchangeRequest | null
   materialise?: ExchangeRepository['materialiseCycle']
+  enrolledInClass?: boolean
 } = {}) {
   const calls: MaterialiseCycleRequest[] = []
 
@@ -79,9 +82,16 @@ function createDeps({
     },
   }
 
+  const enrollments: EnrollmentRepository = {
+    findByUserId: fail,
+    sharesOccurrence: fail,
+    isEnrolledInOccurrence: fail,
+    isEnrolledInClass: async () => enrolledInClass,
+  }
+
   return {
     calls,
-    materialiseCycle: createMaterialiseCycle({ exchanges }),
+    materialiseCycle: createMaterialiseCycle({ exchanges, enrollments }),
   }
 }
 
@@ -173,6 +183,15 @@ describe('materialise exchange cycle use case', () => {
     expect(calls).toEqual([])
   })
 
+  it('rejects a second participant who does not hold the class they give up', async () => {
+    const { calls, materialiseCycle } = createDeps({ enrolledInClass: false })
+
+    const result = await materialiseCycle(INPUT)
+
+    expect(result).toEqual({ kind: 'second-participant-not-enrolled' })
+    expect(calls).toEqual([])
+  })
+
   it('rejects a cycle origin that does not match the offer type', async () => {
     const { calls, materialiseCycle } = createDeps({ offer: makeOffer({ type: 'URGENT' }) })
 
@@ -226,5 +245,13 @@ describe('materialise exchange cycle use case', () => {
     })
 
     expect(await materialiseCycle(INPUT)).toEqual({ kind: 'offer-not-found' })
+  })
+
+  it('maps an unknown second participant found during the write', async () => {
+    const { materialiseCycle } = createDeps({
+      materialise: async () => ({ kind: 'participant-not-found' }),
+    })
+
+    expect(await materialiseCycle(INPUT)).toEqual({ kind: 'second-participant-not-found' })
   })
 })

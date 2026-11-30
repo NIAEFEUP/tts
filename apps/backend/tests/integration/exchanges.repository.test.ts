@@ -418,4 +418,24 @@ describeDb('exchange repository against the database', () => {
 
     expect(outcome).toEqual({ kind: 'offer-not-found' })
   })
+
+  it('answers participant-not-found for an unknown second participant and writes nothing', async () => {
+    const offer = await createTestOffer('MARKETPLACE')
+    const before = await exchangeTableCounts()
+
+    const outcome = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      // The admin assign flow (#874) can submit a stale or mistyped id.
+      secondParticipantId: '900000099',
+      origin: 'MARKETPLACE',
+    })
+
+    expect(outcome).toEqual({ kind: 'participant-not-found' })
+    expect(await exchangeTableCounts()).toEqual(before)
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'OPEN',
+      targetUserId: null,
+      cycle: null,
+    })
+  })
 })

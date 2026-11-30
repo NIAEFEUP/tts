@@ -153,6 +153,12 @@ export type MaterialiseCycleOutcome =
    * second one.
    */
   | { kind: 'cycle-already-exists' }
+  /**
+   * The second participant has no row. Their id is caller-supplied (an admin's
+   * for `URGENT`), so it can be stale or mistyped; answering explicitly keeps
+   * the client's mistake a 4xx instead of an FK driver error.
+   */
+  | { kind: 'participant-not-found' }
 
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
@@ -172,7 +178,10 @@ export type ExchangeRepository = {
    * the cycle itself (`PENDING`, `UNTREATED`, `origin`), one participant per
    * student, both moves, the source link, and the offer flipped to `MATCHED`
    * with `targetUserId` set. The offer must still be `OPEN`; a live cycle for
-   * it answers `cycle-already-exists` and writes nothing.
+   * it answers `cycle-already-exists` and writes nothing. The caller must have
+   * checked the second participant's enrollment in the class they give up,
+   * exactly as `createOffer` trusts the creator's enrollment check; a missing
+   * participant row answers `participant-not-found`.
    */
   materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome>
 }

@@ -50,7 +50,10 @@ type ExchangeRequestRow = {
   toClassId: number
   createdAt: InstantLike
   updatedAt: InstantLike
-  /** The offer may have produced at most one cycle in the current model. */
+  /**
+   * Cycles this offer produced. A re-claim can leave an older cancelled one
+   * beside a newer live one; the mapper prefers the live cycle.
+   */
   cycles: { cycle: ExchangeCycleRow | null }[]
 }
 
@@ -266,6 +269,12 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // no longer claimable for any other reason.
         if (await hasLiveCycle(tx, offer.id)) return { kind: 'cycle-already-exists' }
         if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+        // The participant id is caller-supplied (an admin's for URGENT), so it
+        // can be stale or mistyped. Rejecting here keeps the client's mistake
+        // a declared failure instead of an FK driver error surfacing as a 500.
+        const participant = await tx.orm.public.User.where({ id: input.secondParticipantId }).select('id').first()
+        if (!participant) return { kind: 'participant-not-found' }
 
         // The row lock above makes this check-then-flip atomic.
         await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({

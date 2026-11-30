@@ -1,3 +1,4 @@
+import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type {
   ExchangeCycle,
   ExchangeOfferStatus,
@@ -10,8 +11,9 @@ import { findExchangePermutationViolation } from '@/domain/services/exchange-per
 
 /**
  * Why an offer could not be turned into a cycle. Consumers map
- * `offer-not-found` to `404`, `offer-not-open` and `already-materialised` to
- * `409`, and the remaining kinds to `400`.
+ * `offer-not-found` and `second-participant-not-found` to `404`,
+ * `offer-not-open` and `already-materialised` to `409`, and the remaining
+ * kinds to `400`.
  */
 export type MaterialiseCycleFailure =
   | { kind: 'offer-not-found' }
@@ -19,6 +21,8 @@ export type MaterialiseCycleFailure =
   | { kind: 'already-materialised' }
   | { kind: 'origin-mismatch'; offerType: ExchangeType }
   | { kind: 'self-participant' }
+  | { kind: 'second-participant-not-found' }
+  | { kind: 'second-participant-not-enrolled' }
   | { kind: 'invalid-permutation'; violation: ExchangePermutationViolation }
 
 /** The cycle a claim or assignment produced, still awaiting admin review. */
@@ -36,6 +40,18 @@ export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | Mate
  * transaction can enforce one live cycle per offer against a concurrent claim:
  * a second call answers `already-materialised` and writes nothing.
  *
+ * The second participant must be enrolled in the class they give up
+ * (`offer.toClassId`). The marketplace listing filters to offers the viewer can
+ * take, but that is a listing concern, not authorization: a claim request may
+ * name any offer, and an admin assigns `URGENT` offers to any student. Checking
+ * here covers both consumers, mirroring the creator's `not-enrolled` rule in
+ * `createCreateExchange`.
+ *
+ * A cancelled cycle does not block a later re-claim, but only after the
+ * cancellation flow (#1018) resets the offer's status back to `OPEN`: a
+ * `MATCHED` offer is treated as materialised regardless of its cycles, so the
+ * reset is that flow's obligation, not this one's.
+ *
  * The resulting items are validated as a closed permutation with the same
  * domain rule direct exchange creation uses (#867): the classes given up by one
  * side are exactly the classes taken by the other, with no duplicate moves.
@@ -43,7 +59,7 @@ export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | Mate
  * Consumers: the claim route (#868, `MARKETPLACE`) and the admin assign route
  * (#874, `URGENT`). This use case has no HTTP route of its own.
  */
-export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository }) {
+export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository; enrollments: EnrollmentRepository }) {
   return async function materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleResult> {
     const offer = await deps.exchanges.findById(input.offerId)
     if (!offer) return { kind: 'offer-not-found' }
@@ -52,11 +68,18 @@ export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository }) 
     if (offer.creatorId === input.secondParticipantId) return { kind: 'self-participant' }
 
     // A matched offer, or one whose live cycle survived a status reset, has
-    // already been materialised. A cancelled cycle does not block a re-claim.
+    // already been materialised. A cancelled cycle does not block a re-claim,
+    // but only once #1018 has reset the offer's status back to OPEN.
     if (offer.status === 'MATCHED' || (offer.cycle !== null && offer.cycle.status !== 'CANCELLED')) {
       return { kind: 'already-materialised' }
     }
     if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+    // The reverse move gives up the offer's destination class; the second
+    // participant must actually hold it.
+    if (!(await deps.enrollments.isEnrolledInClass(input.secondParticipantId, offer.toClassId))) {
+      return { kind: 'second-participant-not-enrolled' }
+    }
 
     const violation = findExchangePermutationViolation([
       {
@@ -93,6 +116,8 @@ export function createMaterialiseCycle(deps: { exchanges: ExchangeRepository }) 
         return outcome.status === 'MATCHED'
           ? { kind: 'already-materialised' }
           : { kind: 'offer-not-open', status: outcome.status }
+      case 'participant-not-found':
+        return { kind: 'second-participant-not-found' }
     }
   }
 }
