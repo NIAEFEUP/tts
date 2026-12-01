@@ -4,7 +4,7 @@ import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type { ExchangeRepository, ExchangeRequest, NewExchangeOffer } from '@/domain/ports/exchange.repository'
 import { createApp } from '@/main'
 
-import { TEST_USER, createFakeSessions } from './auth-test-utils'
+import { TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
 import { OCCURRENCES, createFakeExchangePeriodsRepository, createFakeOccurrenceRepository } from './catalog-test-utils'
 import { createRequester } from './http-test-utils'
 
@@ -55,6 +55,34 @@ function makeOffer(input: NewExchangeOffer, id: string): ExchangeRequest {
     createdAt: now,
     updatedAt: now,
     cycle: null,
+  }
+}
+
+/** A second student, for flows where someone other than the creator acts on an offer. */
+export const CLAIMER: AuthUser = {
+  id: 'up202099998',
+  name: 'Bruno Costa',
+  email: 'up202099998@up.pt',
+  role: 'USER',
+}
+
+/** An open marketplace offer by `TEST_USER`, from `FROM_CLASS_ID` to `TO_CLASS_ID`. */
+export function buildOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRequest {
+  return {
+    ...makeOffer(
+      {
+        creatorId: TEST_USER.id,
+        type: 'MARKETPLACE',
+        message: null,
+        occurrenceId: 587177,
+        occurrenceYear: 2025,
+        fromClassId: FROM_CLASS_ID,
+        toClassId: TO_CLASS_ID,
+        replace: false,
+      },
+      'offer-1',
+    ),
+    ...overrides,
   }
 }
 
@@ -116,8 +144,44 @@ export function createExchangesApp({
       store.set(offer.id, offer)
       return { kind: 'created', offer }
     },
-    async materialiseCycle() {
-      throw new Error('materialiseCycle is not implemented by this fake')
+    // Only the write: the use case already rejects a non-OPEN or claimed offer
+    // before calling this. Flips the offer to MATCHED and attaches a PENDING
+    // cycle with the creator's move and its reverse.
+    async materialiseCycle(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+
+      const now = new Date('2026-11-30T10:00:00.000Z')
+      const move = { occurrenceId: offer.occurrenceId, occurrenceYear: offer.occurrenceYear }
+      offer.status = 'MATCHED'
+      offer.targetUserId = input.secondParticipantId
+      offer.cycle = {
+        id: `cycle-${offer.id}`,
+        status: 'PENDING',
+        adminState: 'UNTREATED',
+        origin: input.origin,
+        createdAt: now,
+        updatedAt: now,
+        items: [
+          {
+            ...move,
+            userId: offer.creatorId,
+            fromClassId: offer.fromClassId,
+            toClassId: offer.toClassId,
+            status: 'PENDING',
+            acceptedAt: null,
+          },
+          {
+            ...move,
+            userId: input.secondParticipantId,
+            fromClassId: offer.toClassId,
+            toClassId: offer.fromClassId,
+            status: 'PENDING',
+            acceptedAt: null,
+          },
+        ],
+      }
+      return { kind: 'created', cycle: offer.cycle }
     },
   }
 
@@ -135,6 +199,7 @@ export function createExchangesApp({
       occurrenceRepository: createFakeOccurrenceRepository(),
       exchangePeriodsRepository: createFakeExchangePeriodsRepository({ exchangePeriods }),
       sessionRepository: createFakeSessions(sessionUser),
+      userRepository: createFakeUsers(sessionUser),
     },
   })
 

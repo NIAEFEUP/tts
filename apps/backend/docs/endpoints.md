@@ -1023,13 +1023,61 @@ Returns the same flat offer representation, whether it was created as
 
 Only the creator of an `URGENT` request may update the message.
 
-### `POST /exchanges/:id/claim` — body
+### `POST /exchanges/:id/claim`
+
+Claims an open `MARKETPLACE` offer for the session user. There is no body: the
+claimer is always the session user, and their move is the reverse of the
+offer's (they leave `toClassId` and join `fromClassId`).
+
+On success the offer gets `targetUserId` = the claimer and `status = MATCHED`,
+and a `PENDING` exchange cycle is created for an admin to review. It holds both
+participants and both moves, and its `items` start as `PENDING`. Claiming
+requires an `ExchangePeriod` covering `now` for the offer's occurrence, the creator to still be enrolled in `fromClassId` and the claimer to
+be enrolled in `toClassId`.
+
+### `POST /exchanges/:id/claim` — response
+
+`201` with the new cycle:
 
 ```json
-{ "userId": "202301235" }
+{
+  "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+  "status": "PENDING",
+  "adminState": "UNTREATED",
+  "origin": "MARKETPLACE",
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "updatedAt": "2026-11-30T10:00:00.000Z",
+  "items": [
+    {
+      "userId": "up202301234",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "status": "PENDING",
+      "acceptedAt": null
+    },
+    {
+      "userId": "up202301235",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 5,
+      "toClassId": 6,
+      "status": "PENDING",
+      "acceptedAt": null
+    }
+  ]
+}
 ```
 
-Sets `targetUserId`, moves the marketplace offer to `MATCHED`, and creates the `PENDING` exchange cycle an admin reviews.
+Errors use the standard `{ error, code }` body:
+
+| Status | Code(s)                                                                                                   |
+| ------ | --------------------------------------------------------------------------------------------------------- |
+| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`), `invalid-permutation` |
+| `401`  | `unauthorized`                                                                                            |
+| `404`  | `not-found` (unknown offer, or one that is not a marketplace offer)                                       |
+| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`                                               |
 
 Legacy mapping:
 
