@@ -28,6 +28,7 @@
     "db:verify": "varlock run -- prisma db verify",
     "db:schema": "varlock run -- prisma db schema",
     "db:sign": "varlock run -- prisma db sign",
+    "db:deploy": "bun scripts/migrate.ts",
     "migrate": "varlock run -- prisma db migrate",
     "migrate:show": "varlock run -- prisma db migrate --show",
     "migration:plan": "prisma migration plan",

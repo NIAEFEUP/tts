@@ -1,0 +1,37 @@
+// Applies pending migrations on deploy (run by the init container before the app starts).
+//
+// Uses the migration engine that `@prisma/orm-postgres` already ships in the production
+// image, so the ~1 GB Prisma CLI stays a devDependency. Same behaviour as `prisma db migrate`:
+// each migration runs in its own transaction and a re-run resumes after a failure.
+//
+//   bun run db:deploy   # needs DATABASE_URL and an emitted contract.json
+
+import { resolve } from 'node:path'
+
+import { createPostgresControlClient } from '@prisma/orm-postgres/control'
+
+import contract from '../src/infrastructure/database/contract.json' with { type: 'json' }
+
+const connection = process.env.DATABASE_URL
+if (!connection) {
+  console.error('DATABASE_URL is not set')
+  process.exit(1)
+}
+
+const client = createPostgresControlClient({ connection })
+try {
+  const result = await client.migrate({
+    contract,
+    migrationsDir: resolve(import.meta.dir, '../migrations'),
+  })
+  if (!result.ok) {
+    console.error(`Migration failed (${result.failure.code}): ${result.failure.summary}`)
+    if (result.failure.why) console.error(result.failure.why)
+    process.exitCode = 1
+  } else {
+    console.log(result.value.summary)
+    for (const m of result.value.applied) console.log(`  applied ${m.dirName}`)
+  }
+} finally {
+  await client.close()
+}
