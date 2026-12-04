@@ -128,3 +128,70 @@ jobs:
       - name: Run database tests
         working-directory: apps/backend
         run: bun run test:db
+
+  # Deploys apply `migrations/` with `bun run db:deploy` (the init container), so
+  # replay the whole committed chain on an empty database the same way and check
+  # the result matches the contract. Also fails when the contract changed but no
+  # migration was planned for it.
+  migrations:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    name: Database migrations
+    env:
+      DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tts
+          POSTGRES_PASSWORD: tts
+          POSTGRES_DB: tts
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tts -d tts"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Emit Prisma contract
+        working-directory: apps/backend
+        run: bun run contract:emit
+
+      - name: Check every contract change has a planned migration
+        working-directory: apps/backend
+        run: |
+          hash=$(bun -e "console.log(require('./src/infrastructure/database/contract.json').storage.storageHash)")
+          if ! grep -qF "\"to\": \"$hash\"" migrations/app/*/migration.json; then
+            echo "::error::contract.prisma changed but no migration targets storage hash $hash. Run 'bun run migration:plan' and commit the result."
+            exit 1
+          fi
+
+      - name: Apply migrations to an empty database
+        working-directory: apps/backend
+        run: bun run db:deploy
+
+      - name: Verify the database matches the contract
+        working-directory: apps/backend
+        run: bun run db:verify
