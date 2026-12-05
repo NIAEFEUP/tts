@@ -1,7 +1,12 @@
 import type { AuthUser } from '@/core/auth/user'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
-import type { ExchangeRepository, ExchangeRequest, NewExchangeOffer } from '@/domain/ports/exchange.repository'
+import type {
+  ExchangeCycle,
+  ExchangeRepository,
+  ExchangeRequest,
+  NewExchangeOffer,
+} from '@/domain/ports/exchange.repository'
 import { createApp } from '@/main'
 
 import { TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
@@ -66,6 +71,17 @@ export const CLAIMER: AuthUser = {
   role: 'USER',
 }
 
+/** A student who is neither the creator nor the claimer of any offer. */
+export const STRANGER: AuthUser = {
+  id: 'up202099997',
+  name: 'Carla Dias',
+  email: 'up202099997@up.pt',
+  role: 'USER',
+}
+
+/** An admin who is not part of any offer (`ADMIN` is the creator with admin rights). */
+export const OTHER_ADMIN: AuthUser = { ...STRANGER, role: 'ADMIN' }
+
 /** An open marketplace offer by `TEST_USER`, from `FROM_CLASS_ID` to `TO_CLASS_ID`. */
 export function buildOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRequest {
   return {
@@ -86,6 +102,51 @@ export function buildOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRe
   }
 }
 
+/** The instant the fake `acceptCycle` stamps on accepted items. */
+export const ACCEPTED_AT = new Date('2026-12-01T10:00:00.000Z')
+
+/** The PENDING cycle a claim of `offer` by `secondParticipantId` produces. */
+function buildCycle(
+  offer: ExchangeRequest,
+  secondParticipantId: string,
+  origin: ExchangeCycle['origin'],
+): ExchangeCycle {
+  const now = new Date('2026-11-30T10:00:00.000Z')
+  const move = { occurrenceId: offer.occurrenceId, occurrenceYear: offer.occurrenceYear }
+  return {
+    id: `cycle-${offer.id}`,
+    status: 'PENDING',
+    adminState: 'UNTREATED',
+    origin,
+    createdAt: now,
+    updatedAt: now,
+    items: [
+      {
+        ...move,
+        userId: offer.creatorId,
+        fromClassId: offer.fromClassId,
+        toClassId: offer.toClassId,
+        status: 'PENDING',
+        acceptedAt: null,
+      },
+      {
+        ...move,
+        userId: secondParticipantId,
+        fromClassId: offer.toClassId,
+        toClassId: offer.fromClassId,
+        status: 'PENDING',
+        acceptedAt: null,
+      },
+    ],
+  }
+}
+
+/** `buildOffer()` already claimed by `CLAIMER`: `MATCHED`, with a `PENDING` cycle. */
+export function buildClaimedOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRequest {
+  const offer = buildOffer({ status: 'MATCHED', targetUserId: CLAIMER.id, ...overrides })
+  return { ...offer, cycle: buildCycle(offer, CLAIMER.id, 'MARKETPLACE'), ...overrides }
+}
+
 export type ExchangesAppOptions = {
   sessionUser?: AuthUser
   offers?: ExchangeRequest[]
@@ -102,6 +163,9 @@ export function createExchangesApp({
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   let nextId = store.size + 1
+  // The ExchangeItem.statusReason the fake cancel wrote, by cycle id; the
+  // domain `ExchangeItem` does not expose it.
+  const cancelReasons = new Map<string, string>()
 
   const exchangeRepository: ExchangeRepository = {
     async findForUser(userId) {
@@ -151,37 +215,41 @@ export function createExchangesApp({
       const offer = store.get(input.offerId)
       if (!offer) return { kind: 'offer-not-found' }
 
-      const now = new Date('2026-11-30T10:00:00.000Z')
-      const move = { occurrenceId: offer.occurrenceId, occurrenceYear: offer.occurrenceYear }
       offer.status = 'MATCHED'
       offer.targetUserId = input.secondParticipantId
-      offer.cycle = {
-        id: `cycle-${offer.id}`,
-        status: 'PENDING',
-        adminState: 'UNTREATED',
-        origin: input.origin,
-        createdAt: now,
-        updatedAt: now,
-        items: [
-          {
-            ...move,
-            userId: offer.creatorId,
-            fromClassId: offer.fromClassId,
-            toClassId: offer.toClassId,
-            status: 'PENDING',
-            acceptedAt: null,
-          },
-          {
-            ...move,
-            userId: input.secondParticipantId,
-            fromClassId: offer.toClassId,
-            toClassId: offer.fromClassId,
-            status: 'PENDING',
-            acceptedAt: null,
-          },
-        ],
-      }
+      offer.cycle = buildCycle(offer, input.secondParticipantId, input.origin)
       return { kind: 'created', cycle: offer.cycle }
+    },
+    // Mirrors the repository's state checks, which the cancel route relies on.
+    async cancelOffer(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+      if (offer.status === 'CANCELLED' || offer.status === 'EXPIRED') {
+        return { kind: 'offer-closed', status: offer.status }
+      }
+
+      const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
+      if (cycle?.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+      if (cycle) cancelReasons.set(cycle.id, input.reason)
+      offer.status = 'CANCELLED'
+      return { kind: 'cancelled', offer: structuredClone(offer) }
+    },
+    async acceptCycle(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+
+      const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
+      if (!cycle) return { kind: 'no-live-cycle' }
+
+      const own = cycle.items.filter((item) => item.userId === input.userId)
+      if (own.length === 0) return { kind: 'not-participant' }
+
+      for (const item of own) {
+        item.status = 'ACCEPTED'
+        item.acceptedAt = ACCEPTED_AT
+      }
+      return { kind: 'accepted', cycle: structuredClone(cycle) }
     },
   }
 
@@ -203,5 +271,5 @@ export function createExchangesApp({
     },
   })
 
-  return { app, store, ...createRequester(app) }
+  return { app, store, cancelReasons, ...createRequester(app) }
 }

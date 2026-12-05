@@ -12,11 +12,10 @@ export type ClaimOfferFailure = MaterialiseCycleFailure | { kind: 'exchange-peri
 export type ClaimOfferResult = MaterialiseCycleResult | { kind: 'exchange-period-closed' }
 
 /**
- * A student claims an open marketplace offer. Same rule as creating one: the
- * offer's occurrence must have an exchange period open now, so an offer posted
- * inside the window cannot be claimed after it closes. The period gate lives
- * here, not in `materialiseCycle`, because the admin assign flow (#874) is not
- * bound by the student window.
+ * A student claims an open marketplace offer. The offer's occurrence must have
+ * an exchange period open now, so an offer posted inside the window cannot be
+ * claimed after it closes. The period is checked before the offer's state, so
+ * once the window closes every claim answers `exchange-period-closed`.
  */
 export function createClaimOffer(deps: {
   exchanges: ExchangeRepository
@@ -29,8 +28,8 @@ export function createClaimOffer(deps: {
   return async function claimOffer(offerId: string, claimerId: string): Promise<ClaimOfferResult> {
     const offer = await deps.exchanges.findById(offerId)
 
-    // Unknown or non-marketplace offers fall through so materialiseCycle answers
-    // them; checking their period first would reveal a private URGENT request.
+    // Unknown and non-marketplace offers skip the period check and answer
+    // not-found from materialiseCycle.
     if (offer?.type === 'MARKETPLACE') {
       const periods = await deps.periods.findByOccurrence(offer.occurrenceId, offer.occurrenceYear)
       if (!isPeriodOpen(periods, Date.now())) return { kind: 'exchange-period-closed' }

@@ -112,7 +112,7 @@ export const exchangeItemSchema = t.Object({
   acceptedAt: t.Union([t.String({ format: 'date-time' }), t.Null()]),
 })
 
-/** A materialised swap: returned on its own by the claim route and nested in an offer by `/users/me/exchanges`. */
+/** A materialised swap: returned by the claim and accept routes and nested in an offer by `/users/me/exchanges`. */
 export const exchangeCycleSchema = t.Object({
   id: t.String(),
   status: t.Union([t.Literal('PENDING'), t.Literal('ACCEPTED'), t.Literal('CANCELLED')]),

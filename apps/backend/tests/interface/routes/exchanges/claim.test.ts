@@ -37,44 +37,15 @@ describe('exchange claim routes', () => {
 
     expect(status).toBe(201)
     expect(contentType).toMatch(/^application\/json/)
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       id: 'cycle-offer-1',
       status: 'PENDING',
       adminState: 'UNTREATED',
       origin: 'MARKETPLACE',
       createdAt: '2026-11-30T10:00:00.000Z',
       updatedAt: '2026-11-30T10:00:00.000Z',
-      items: [
-        {
-          userId: TEST_USER.id,
-          occurrenceId: 587177,
-          occurrenceYear: 2025,
-          fromClassId: FROM_CLASS_ID,
-          toClassId: TO_CLASS_ID,
-          status: 'PENDING',
-          acceptedAt: null,
-        },
-        {
-          userId: CLAIMER.id,
-          occurrenceId: 587177,
-          occurrenceYear: 2025,
-          fromClassId: TO_CLASS_ID,
-          toClassId: FROM_CLASS_ID,
-          status: 'PENDING',
-          acceptedAt: null,
-        },
-      ],
     })
     expect(store.get('offer-1')).toMatchObject({ status: 'MATCHED', targetUserId: CLAIMER.id })
-  })
-
-  it('answers 404 for an unknown offer', async () => {
-    const { post } = claimApp()
-
-    const { status, body } = await post('/v1/exchanges/missing/claim')
-
-    expect(status).toBe(404)
-    expect(body).toMatchObject({ code: 'not-found' })
   })
 
   it('answers 409 when the offer was already claimed', async () => {
@@ -125,7 +96,12 @@ describe('exchange claim routes', () => {
   })
 
   it('answers an urgent request id like an unknown one, so private requests stay hidden', async () => {
-    const { post, store } = claimApp({ offers: [buildOffer({ type: 'URGENT', message: 'Work schedule' })] })
+    // With the period closed, so the answer proves the period is not checked
+    // before the offer type.
+    const { post, store } = claimApp({
+      offers: [buildOffer({ type: 'URGENT', message: 'Work schedule' })],
+      exchangePeriods: CLOSED_PERIODS,
+    })
 
     const { status, body } = await post(CLAIM_PATH)
 

@@ -160,6 +160,32 @@ export type MaterialiseCycleOutcome =
    */
   | { kind: 'participant-not-found' }
 
+/** Cancels an offer and its live cycle; `reason` lands on every cancelled item's `statusReason`. */
+export type CancelOfferRequest = {
+  offerId: string
+  reason: string
+}
+
+export type CancelOfferOutcome =
+  | { kind: 'cancelled'; offer: ExchangeRequest }
+  | { kind: 'offer-not-found' }
+  | { kind: 'offer-closed'; status: Extract<ExchangeOfferStatus, 'CANCELLED' | 'EXPIRED'> }
+  /** Every participant already accepted, so the swap can no longer be cancelled. */
+  | { kind: 'cycle-accepted' }
+
+/** A participant accepting their side of the offer's live cycle. */
+export type AcceptCycleRequest = {
+  offerId: string
+  userId: string
+}
+
+export type AcceptCycleOutcome =
+  /** Also returned, unchanged, when the caller had already accepted. */
+  | { kind: 'accepted'; cycle: ExchangeCycle }
+  | { kind: 'offer-not-found' }
+  | { kind: 'no-live-cycle' }
+  | { kind: 'not-participant' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
@@ -185,4 +211,18 @@ export type ExchangeRepository = {
    * row answers `participant-not-found`.
    */
   materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome>
+  /**
+   * In one transaction, under the same offer lock as `materialiseCycle`: sets
+   * the live `PENDING` cycle (if any) and every one of its items to
+   * `CANCELLED` with `reason`, then the offer to `CANCELLED`. No row is
+   * deleted. The caller has already checked who may cancel.
+   */
+  cancelOffer(input: CancelOfferRequest): Promise<CancelOfferOutcome>
+  /**
+   * In one transaction, under the offer lock: sets the caller's `PENDING`
+   * items to `ACCEPTED`, mirrors their `acceptedAt` on the caller's
+   * `ExchangeParticipant` row, and marks the cycle `ACCEPTED` once every item
+   * is. A repeat accept writes nothing.
+   */
+  acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
 }

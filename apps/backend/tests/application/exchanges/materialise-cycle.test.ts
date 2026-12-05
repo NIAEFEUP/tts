@@ -83,6 +83,8 @@ function createDeps({
       calls.push(input)
       return materialise ? materialise(input) : { kind: 'created', cycle: makeCycle() }
     },
+    cancelOffer: fail,
+    acceptCycle: fail,
   }
 
   const enrollments: EnrollmentRepository = {
