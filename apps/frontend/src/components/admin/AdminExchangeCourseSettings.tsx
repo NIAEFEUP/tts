@@ -96,11 +96,7 @@ export const AdminExchangeCourseSettings = () => {
           </CardHeader>
 
           <CardContent>
-            {errorMessage && (
-              <div className="text-sm text-red-600 px-2 py-1 rounded-md bg-red-100 border border-red-300 mb-4">
-                {errorMessage}
-              </div>
-            )}
+            {errorMessage && <div className="text-sm text-red-600 px-2 py-1 mb-4">{errorMessage}</div>}
             {addingPeriod && (
               <ExchangePeriodForm
                 startDate={startDate}
