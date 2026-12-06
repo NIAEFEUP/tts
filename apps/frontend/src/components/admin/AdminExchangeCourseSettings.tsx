@@ -14,7 +14,8 @@ import { ExchangePeriodTable } from './AdminExchangePeriodTable'
 export const AdminExchangeCourseSettings = () => {
   const { courses, error: coursesError, loading: coursesLoading, mutate: retryCourses } = useAdminCourses()
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
-  const selectedCourse = courses.find((course) => course.id === selectedCourseId)?.id ?? courses[0]?.id ?? null
+  const selectedCourseDetails = courses.find((course) => course.id === selectedCourseId) ?? courses[0] ?? null
+  const selectedCourse = selectedCourseDetails?.id ?? null
   const {
     data: periods = [],
     error: periodsError,
@@ -73,7 +74,10 @@ export const AdminExchangeCourseSettings = () => {
         <Card className="col-span-2 rounded-2xl shadow-md">
           <CardHeader>
             <div className="flex flex-row justify-between items-center">
-              <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
+              <div>
+                <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
+                {selectedCourseDetails && <p className="text-sm text-muted-foreground">{selectedCourseDetails.name}</p>}
+              </div>
               <Button
                 onClick={() => {
                   setAddingPeriod((prev) => {
@@ -141,7 +145,7 @@ export const AdminExchangeCourseSettings = () => {
                 title={course.name}
                 onClick={() => setSelectedCourseId(course.id)}
               >
-                <span className="truncate">{course.name}</span>
+                <span className="truncate">{course.acronym}</span>
               </Button>
             ))}
           </CardContent>

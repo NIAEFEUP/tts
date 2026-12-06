@@ -6,6 +6,7 @@ import { Spinner } from '../ui/new/spinner'
 import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
+import useAdminCourses from '../../hooks/admin/useAdminCourses'
 import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
 import adminService from '../../api/services/adminService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
@@ -19,6 +20,10 @@ export const AdminExchangeCourseUnitSettings = () => {
     loading: occurrencesLoading,
     mutate: retryOccurrences,
   } = useAdminOccurrences()
+  const { courses } = useAdminCourses()
+  const courseAcronymById = new Map(courses.map((course) => [course.id, course.acronym]))
+  const occurrenceLabel = (occurrence: { acronym: string; courseId: number; year: number }) =>
+    `${occurrence.acronym} · ${courseAcronymById.get(occurrence.courseId) ?? occurrence.courseId} · ${occurrence.year}`
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const keyOf = (o: { id: number; year: number }) => `${o.id}:${o.year}`
   const selectedOccurrence = occurrences.find((o) => keyOf(o) === selectedKey) ?? occurrences[0] ?? null
@@ -161,11 +166,7 @@ export const AdminExchangeCourseUnitSettings = () => {
             <div className="flex flex-row justify-between items-center">
               <div>
                 <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
-                {selectedOccurrence && (
-                  <p className="text-sm text-muted-foreground">
-                    {selectedOccurrence.name} ({selectedOccurrence.acronym}) · {selectedOccurrence.year}
-                  </p>
-                )}
+                {selectedOccurrence && <p className="text-sm text-muted-foreground">{selectedOccurrence.name}</p>}
               </div>
               <Button
                 onClick={() => {
@@ -237,13 +238,13 @@ export const AdminExchangeCourseUnitSettings = () => {
               <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
             )}
             {occurrences.map((occurrence) => {
-              const label = `${occurrence.name} · ${occurrence.year}`
+              const label = occurrenceLabel(occurrence)
               return (
                 <Button
                   key={keyOf(occurrence)}
                   variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
                   className="w-full min-w-0 justify-start overflow-hidden"
-                  title={label}
+                  title={occurrence.name}
                   onClick={() => setSelectedKey(keyOf(occurrence))}
                 >
                   <span className="truncate">{label}</span>
