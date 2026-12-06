@@ -7,8 +7,7 @@ import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import useAdminCourses from '../../hooks/admin/useAdminCourses'
 import useCoursePeriods from '../../hooks/admin/useCoursePeriods'
-import exchangeRequestService from '../../api/services/exchangeRequestService'
-import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
+import adminService from '../../api/services/adminService'
 import { ExchangePeriodForm } from './AdminExchangePeriodForm'
 import { ExchangePeriodTable } from './AdminExchangePeriodTable'
 
@@ -27,12 +26,6 @@ export const AdminExchangeCourseSettings = () => {
   const [startDate, setStartDate] = useState<Date>()
   const [endDate, setEndDate] = useState<Date>()
   const [isLoading, setIsLoading] = useState<boolean>(false)
-
-  const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null)
-  const [editingStartDate, setEditingStartDate] = useState<Date | undefined>(undefined)
-  const [editingEndDate, setEditingEndDate] = useState<Date | undefined>(undefined)
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
-  const [periodToDelete, setPeriodToDelete] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   useEffect(() => {
@@ -43,18 +36,13 @@ export const AdminExchangeCourseSettings = () => {
     setAddingPeriod(false)
     setStartDate(undefined)
     setEndDate(undefined)
-    setEditingPeriodId(null)
-    setEditingStartDate(undefined)
-    setEditingEndDate(undefined)
-    setPeriodToDelete(null)
-    setDeleteDialogOpen(false)
   }, [courses.length, coursesError, coursesLoading])
 
   useEffect(() => {
-    if (!addingPeriod && editingPeriodId === null) {
+    if (!addingPeriod) {
       setErrorMessage(null)
     }
-  }, [addingPeriod, editingPeriodId])
+  }, [addingPeriod])
 
   const handleAddPeriod = async (e) => {
     e.preventDefault()
@@ -62,94 +50,17 @@ export const AdminExchangeCourseSettings = () => {
     try {
       setIsLoading(true)
       setErrorMessage(null)
-      const response = await exchangeRequestService.addCourseExchangePeriod(startDate, endDate, selectedCourse)
-      if (!response.ok) {
-        const data = await response.json()
-        setErrorMessage(data.error || 'Erro ao adicionar período.')
-        return
-      }
+      await adminService.createCoursePeriod(selectedCourse, { startsAt: startDate, endsAt: endDate })
       setAddingPeriod(false)
       setStartDate(undefined)
       setEndDate(undefined)
       mutate()
     } catch (error) {
       console.error('Failed to add exchange period:', error)
-      setErrorMessage('Erro de rede ao adicionar o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao adicionar o período.')
     } finally {
       setIsLoading(false)
     }
-  }
-
-  const handleEditPeriod = async (e) => {
-    e.preventDefault()
-    if (!editingStartDate || !editingEndDate || !selectedCourse || editingPeriodId === null) return
-    try {
-      setIsLoading(true)
-      setErrorMessage(null)
-      const response = await exchangeRequestService.editCourseExchangePeriod(
-        editingStartDate,
-        editingEndDate,
-        selectedCourse,
-        editingPeriodId,
-      )
-      if (!response.ok) {
-        const data = await response.json()
-        setErrorMessage(data.error || 'Erro ao atualizar período.')
-        return
-      }
-      setEditingPeriodId(null)
-      setEditingStartDate(undefined)
-      setEditingEndDate(undefined)
-      mutate()
-    } catch (error) {
-      console.error('Failed to update exchange period:', error)
-      setErrorMessage('Erro de rede ao atualizar o período.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleDeletePeriod = async (periodId: string) => {
-    if (!selectedCourse) return
-    try {
-      setIsLoading(true)
-      const response = await exchangeRequestService.deleteCourseExchangePeriod(selectedCourse, periodId)
-      if (!response.ok) setErrorMessage('Erro ao remover período.')
-      mutate()
-    } catch (error) {
-      console.error('Failed to delete exchange period:', error)
-      setErrorMessage('Erro de rede ao remover o período.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const confirmDelete = async () => {
-    if (periodToDelete !== null) {
-      await handleDeletePeriod(periodToDelete)
-      setPeriodToDelete(null)
-    }
-    setDeleteDialogOpen(false)
-  }
-
-  const onEditChange = (periodId: string, newStartDate: Date, newEndDate: Date) => {
-    if (editingPeriodId === null) {
-      setEditingPeriodId(periodId)
-    }
-    setEditingStartDate(newStartDate)
-    setEditingEndDate(newEndDate)
-  }
-
-  const onCancelEdit = () => {
-    setEditingPeriodId(null)
-    setEditingStartDate(undefined)
-    setEditingEndDate(undefined)
-    setErrorMessage(null)
-  }
-
-  const onDelete = (periodId: string) => {
-    setPeriodToDelete(periodId)
-    setDeleteDialogOpen(true)
   }
 
   return (
@@ -169,7 +80,6 @@ export const AdminExchangeCourseSettings = () => {
                     if (prev) setErrorMessage(null)
                     return !prev
                   })
-                  setEditingPeriodId(null)
                 }}
                 disabled={selectedCourse === null}
                 size="md"
@@ -199,19 +109,12 @@ export const AdminExchangeCourseSettings = () => {
             )}
             <ExchangePeriodTable
               periods={periods}
-              editingPeriodId={editingPeriodId}
-              editingStartDate={editingStartDate}
-              editingEndDate={editingEndDate}
               isLoading={isLoading}
               isLoadingPeriods={coursesLoading || periodsLoading}
               loadError={
                 coursesError ? 'Erro ao carregar os cursos.' : periodsError ? 'Erro ao carregar os períodos.' : null
               }
               onRetry={() => (coursesError ? retryCourses() : mutate())}
-              onEditChange={onEditChange}
-              onEditSubmit={handleEditPeriod}
-              onCancelEdit={onCancelEdit}
-              onDelete={onDelete}
             />
           </CardContent>
         </Card>
@@ -243,12 +146,6 @@ export const AdminExchangeCourseSettings = () => {
           </CardContent>
         </Card>
       </div>
-
-      <AdminExchangePeriodDeleteConfirmation
-        open={deleteDialogOpen}
-        onOpenChange={setDeleteDialogOpen}
-        onConfirm={confirmDelete}
-      />
     </div>
   )
 }
