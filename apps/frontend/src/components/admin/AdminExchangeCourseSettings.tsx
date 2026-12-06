@@ -119,11 +119,11 @@ export const AdminExchangeCourseSettings = () => {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl shadow-md">
+        <Card className="min-w-0 rounded-2xl shadow-md">
           <CardHeader>
             <CardTitle className="text-lg">Cursos responsáveis</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-2">
+          <CardContent className="flex min-w-0 flex-col gap-2">
             {coursesLoading && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner size="sm" /> A carregar cursos…
@@ -137,10 +137,11 @@ export const AdminExchangeCourseSettings = () => {
               <Button
                 key={course.id}
                 variant={selectedCourse === course.id ? 'primary' : 'ghost'}
-                className="w-full justify-start"
+                className="w-full min-w-0 justify-start overflow-hidden"
+                title={course.name}
                 onClick={() => setSelectedCourseId(course.id)}
               >
-                {course.name}
+                <span className="truncate">{course.name}</span>
               </Button>
             ))}
           </CardContent>

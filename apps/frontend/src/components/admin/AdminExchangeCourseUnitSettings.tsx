@@ -222,11 +222,11 @@ export const AdminExchangeCourseUnitSettings = () => {
             />
           </CardContent>
         </Card>
-        <Card className="rounded-2xl shadow-md">
+        <Card className="min-w-0 rounded-2xl shadow-md">
           <CardHeader>
             <CardTitle className="text-lg">Cadeiras responsáveis</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-2">
+          <CardContent className="flex min-w-0 flex-col gap-2">
             {occurrencesLoading && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner size="sm" /> A carregar cadeiras…
@@ -236,16 +236,20 @@ export const AdminExchangeCourseUnitSettings = () => {
             {!occurrencesLoading && !occurrencesError && occurrences.length === 0 && (
               <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
             )}
-            {occurrences.map((occurrence) => (
-              <Button
-                key={keyOf(occurrence)}
-                variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
-                className="justify-start"
-                onClick={() => setSelectedKey(keyOf(occurrence))}
-              >
-                {occurrence.name} · {occurrence.year}
-              </Button>
-            ))}
+            {occurrences.map((occurrence) => {
+              const label = `${occurrence.name} · ${occurrence.year}`
+              return (
+                <Button
+                  key={keyOf(occurrence)}
+                  variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
+                  className="w-full min-w-0 justify-start overflow-hidden"
+                  title={label}
+                  onClick={() => setSelectedKey(keyOf(occurrence))}
+                >
+                  <span className="truncate">{label}</span>
+                </Button>
+              )
+            })}
           </CardContent>
         </Card>
       </div>
