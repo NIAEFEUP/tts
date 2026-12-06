@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
 import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
-import exchangeRequestService from '../../api/services/exchangeRequestService'
+import adminService from '../../api/services/adminService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
 import { ExchangePeriodForm } from './AdminExchangePeriodForm'
 import { ExchangePeriodTable } from './AdminExchangePeriodTable'
@@ -28,8 +28,6 @@ export const AdminExchangeCourseUnitSettings = () => {
     isLoading: periodsLoading,
     mutate,
   } = useOccurrencePeriods(selectedOccurrence)
-  // shortcut: the legacy write calls below still take this id, replaced by /v1/occurrences/:id/periods in #954
-  const selectedCourseUnit = selectedOccurrence?.id ?? null
 
   const [addingPeriod, setAddingPeriod] = useState<boolean>(false)
   const [startDate, setStartDate] = useState<Date>()
@@ -68,23 +66,18 @@ export const AdminExchangeCourseUnitSettings = () => {
 
   const handleAddPeriod = async (e) => {
     e.preventDefault()
-    if (!startDate || !endDate || !selectedCourseUnit) return
+    if (!startDate || !endDate || !selectedOccurrence) return
     try {
       setIsLoading(true)
       setErrorMessage(null)
-      const response = await exchangeRequestService.addCourseUnitExchangePeriod(startDate, endDate, selectedCourseUnit)
-      if (!response.ok) {
-        const data = await response.json()
-        setErrorMessage(data.error || 'Erro ao adicionar período.')
-        return
-      }
+      await adminService.createPeriod(selectedOccurrence, { startsAt: startDate, endsAt: endDate })
       setAddingPeriod(false)
       setStartDate(undefined)
       setEndDate(undefined)
       mutate()
     } catch (error) {
       console.error('Failed to add exchange period:', error)
-      setErrorMessage('Erro de rede ao adicionar o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao adicionar o período.')
     } finally {
       setIsLoading(false)
     }
@@ -92,43 +85,38 @@ export const AdminExchangeCourseUnitSettings = () => {
 
   const handleEditPeriod = async (e) => {
     e.preventDefault()
-    if (!editingStartDate || !editingEndDate || !selectedCourseUnit || editingPeriodId === null) return
+    if (!editingStartDate || !editingEndDate || editingPeriodId === null) return
+    const period = periods.find((candidate) => candidate.id === editingPeriodId)
+    if (!period) return
     try {
       setIsLoading(true)
       setErrorMessage(null)
-      const response = await exchangeRequestService.editCourseUnitExchangePeriod(
-        editingStartDate,
-        editingEndDate,
-        selectedCourseUnit,
-        editingPeriodId,
-      )
-      if (!response.ok) {
-        const data = await response.json()
-        setErrorMessage(data.error || 'Erro ao atualizar período.')
-        return
-      }
+      await adminService.updatePeriod(period.occurrenceId, period.id, {
+        startsAt: editingStartDate,
+        endsAt: editingEndDate,
+      })
       setEditingPeriodId(null)
       setEditingStartDate(undefined)
       setEditingEndDate(undefined)
       mutate()
     } catch (error) {
       console.error('Failed to update exchange period:', error)
-      setErrorMessage('Erro de rede ao atualizar o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao atualizar o período.')
     } finally {
       setIsLoading(false)
     }
   }
 
   const handleDeletePeriod = async (periodId: string) => {
-    if (!selectedCourseUnit) return
+    const period = periods.find((candidate) => candidate.id === periodId)
+    if (!period) return
     try {
       setIsLoading(true)
-      const response = await exchangeRequestService.deleteCourseUnitExchangePeriod(selectedCourseUnit, periodId)
-      if (!response.ok) setErrorMessage('Erro ao remover período.')
+      await adminService.deletePeriod(period.occurrenceId, period.id)
       mutate()
     } catch (error) {
       console.error('Failed to delete exchange period:', error)
-      setErrorMessage('Erro de rede ao remover o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao remover o período.')
     } finally {
       setIsLoading(false)
     }
@@ -171,7 +159,14 @@ export const AdminExchangeCourseUnitSettings = () => {
         <Card className="col-span-2 rounded-2xl shadow-md">
           <CardHeader>
             <div className="flex flex-row justify-between items-center">
-              <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
+              <div>
+                <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
+                {selectedOccurrence && (
+                  <p className="text-sm text-muted-foreground">
+                    {selectedOccurrence.name} ({selectedOccurrence.acronym}) · {selectedOccurrence.year}
+                  </p>
+                )}
+              </div>
               <Button
                 onClick={() => {
                   setAddingPeriod((prev) => {
@@ -180,7 +175,7 @@ export const AdminExchangeCourseUnitSettings = () => {
                   })
                   setEditingPeriodId(null)
                 }}
-                disabled={selectedCourseUnit === null}
+                disabled={selectedOccurrence === null}
                 size="md"
                 square
                 className="hover:bg-accent/90"
@@ -248,7 +243,7 @@ export const AdminExchangeCourseUnitSettings = () => {
                 className="justify-start"
                 onClick={() => setSelectedKey(keyOf(occurrence))}
               >
-                {occurrence.name}
+                {occurrence.name} · {occurrence.year}
               </Button>
             ))}
           </CardContent>
