@@ -223,11 +223,11 @@ export const AdminExchangeCourseUnitSettings = () => {
             />
           </CardContent>
         </Card>
-        <Card className="min-w-0 rounded-2xl shadow-md">
-          <CardHeader>
+        <Card className="flex h-[40rem] min-w-0 flex-col rounded-2xl shadow-md">
+          <CardHeader className="shrink-0">
             <CardTitle className="text-lg">Cadeiras responsáveis</CardTitle>
           </CardHeader>
-          <CardContent className="flex min-w-0 flex-col gap-2">
+          <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto">
             {occurrencesLoading && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner size="sm" /> A carregar cadeiras…
