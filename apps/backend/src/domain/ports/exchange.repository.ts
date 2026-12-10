@@ -178,11 +178,13 @@ export type WithdrawClaimRequest = {
   offerId: string
   reason: string
   /**
-   * The claimer the caller was authorised against, as read before the lock.
-   * If the offer's claimer is no longer this one once the lock is taken, the
-   * withdrawal is refused with `claim-changed`.
+   * The live cycle the caller was authorised against, as read before the
+   * lock. If the offer's live cycle is no longer this one once the lock is
+   * taken, the withdrawal is refused with `claim-changed`: a cycle pins both
+   * the claimer and the claim, so a claimer who withdrew and claimed again
+   * counts as a new claim too.
    */
-  targetUserId: string | null
+  cycleId: string | null
 }
 
 export type WithdrawClaimOutcome =

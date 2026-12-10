@@ -509,7 +509,7 @@ describeDb('exchange repository against the database', () => {
     const outcome = await exchanges.withdrawClaim({
       offerId: offer.id,
       reason: 'Claim withdrawn by the claimer',
-      targetUserId: SECOND_USER_ID,
+      cycleId: cycle.id,
     })
 
     expect(outcome).toMatchObject({ kind: 'withdrawn', offer: { status: 'OPEN', targetUserId: null } })
@@ -531,36 +531,43 @@ describeDb('exchange repository against the database', () => {
   })
 
   it('refuses to withdraw from an unclaimed offer or an accepted cycle', async () => {
-    const { offer } = await createClaimedOffer()
+    const { offer, cycle } = await createClaimedOffer()
     await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
     await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
     const open = await createTestOffer('URGENT')
 
-    expect(await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', targetUserId: SECOND_USER_ID })).toEqual({
+    expect(await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', cycleId: cycle.id })).toEqual({
       kind: 'cycle-accepted',
     })
-    expect(await exchanges.withdrawClaim({ offerId: open.id, reason: 'test', targetUserId: null })).toEqual({
+    expect(await exchanges.withdrawClaim({ offerId: open.id, reason: 'test', cycleId: null })).toEqual({
       kind: 'no-live-cycle',
     })
   })
 
-  it('refuses a withdrawal authorised against a claimer who was replaced, keeping the new claim', async () => {
-    // The request read the offer while an earlier claimer held it; by the time
-    // it takes the lock, SECOND_USER_ID has claimed it instead.
-    const { offer, cycle } = await createClaimedOffer()
+  it('refuses a withdrawal authorised against a claim that was replaced, keeping the new claim', async () => {
+    // The request read the offer while the first claim held it; by the time it
+    // takes the lock, the same claimer has withdrawn and claimed it again.
+    const { offer, cycle: first } = await createClaimedOffer()
+    await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', cycleId: first.id })
+    const reclaimed = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    if (reclaimed.kind !== 'created') throw new Error(`Could not reclaim offer: ${reclaimed.kind}`)
     const before = await exchangeTableCounts()
 
     const outcome = await exchanges.withdrawClaim({
       offerId: offer.id,
       reason: 'Claim withdrawn by the claimer',
-      targetUserId: 'earlier-claimer',
+      cycleId: first.id,
     })
 
     expect(outcome).toEqual({ kind: 'claim-changed' })
     expect(await exchanges.findById(offer.id)).toMatchObject({
       status: 'MATCHED',
       targetUserId: SECOND_USER_ID,
-      cycle: { id: cycle.id, status: 'PENDING' },
+      cycle: { id: reclaimed.cycle.id, status: 'PENDING' },
     })
     expect(await exchangeTableCounts()).toEqual(before)
   })

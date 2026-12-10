@@ -373,17 +373,17 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // with a claim, a cancel or an accept on the same offer.
         const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
           .forNoKeyUpdate()
-          .select('id', 'status', 'targetUserId')
+          .select('id', 'status')
           .first()
         if (!offer) return { kind: 'offer-not-found' }
 
-        // The caller authorised against the claimer it read before the lock.
-        // If that claim was withdrawn or replaced since, this request must not
-        // cancel the new one.
-        if (offer.targetUserId !== input.targetUserId) return { kind: 'claim-changed' }
-
         // Only a matched offer goes back to OPEN; a closed one stays closed.
         const cycle = offer.status === 'MATCHED' ? await findLiveCycle(tx, offer.id) : null
+
+        // The caller authorised against the claim it read before the lock.
+        // If that claim was withdrawn or replaced since, this request must not
+        // cancel the new one.
+        if ((cycle?.id ?? null) !== input.cycleId) return { kind: 'claim-changed' }
         if (cycle === null) return { kind: 'no-live-cycle' }
         if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
 
