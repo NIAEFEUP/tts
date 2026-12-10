@@ -3,12 +3,21 @@ import { Elysia, status, t } from 'elysia'
 import { createCreateExchange } from '@/application/use-cases/exchange/create-exchange'
 import type { CreateExchangeFailure } from '@/application/use-cases/exchange/create-exchange'
 import { createGetExchange } from '@/application/use-cases/exchange/get-exchange'
+import { createClaimOffer } from '@/application/use-cases/exchange/claim-offer'
+import type { ClaimOfferFailure } from '@/application/use-cases/exchange/claim-offer'
+import { createCancelExchange } from '@/application/use-cases/exchange/cancel-exchange'
+import type { CancelExchangeFailure } from '@/application/use-cases/exchange/cancel-exchange'
+import { createAcceptExchange } from '@/application/use-cases/exchange/accept-exchange'
+import type { AcceptExchangeFailure } from '@/application/use-cases/exchange/accept-exchange'
+import { createWithdrawClaim } from '@/application/use-cases/exchange/withdraw-claim'
+import type { WithdrawClaimFailure } from '@/application/use-cases/exchange/withdraw-claim'
 import { isAdmin } from '@/core/auth/user'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
 import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchange.repository'
 import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
+import type { UserRepository } from '@/domain/ports/user.repository'
 import { ErrorCode, HttpError, VALIDATION_ERROR_MESSAGE, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
@@ -16,11 +25,13 @@ import {
   MAX_INT4,
   MIN_INT4,
   createExchangeBodySchema,
+  exchangeCycleSchema,
   exchangeOfferSchema,
   marketplaceTypeSchema,
   offerStatusSchema,
   pageQuerySchema,
   pageSchema,
+  serializeCycle,
   toPageResponse,
 } from './exchange.schemas'
 
@@ -95,6 +106,7 @@ type ExchangesRoutesDeps = {
       enrollmentRepository: EnrollmentRepository
       occurrenceRepository: OccurrenceRepository
       exchangePeriodsRepository: ExchangePeriodsRepository
+      userRepository: UserRepository
     }
   }
   store: {}
@@ -137,6 +149,74 @@ function toCreateHttpError(failure: CreateExchangeFailure): HttpError {
       return new HttpError('not-enrolled', 'You are not enrolled in the class you propose to leave', 400)
     case 'duplicate':
       return new HttpError('duplicate-request', 'An identical exchange offer is already open', 409)
+  }
+}
+
+/** Turns a claim (cycle materialisation) failure into the matching HTTP error. */
+function toClaimHttpError(failure: ClaimOfferFailure): HttpError {
+  switch (failure.kind) {
+    // A non-marketplace id answers like an unknown one.
+    case 'offer-not-found':
+    case 'origin-mismatch':
+      return httpError.notFound('The exchange offer was not found')
+    case 'exchange-period-closed':
+      return new HttpError('exchange-period-closed', 'The exchange period is closed for this occurrence', 400)
+    case 'second-participant-not-found':
+      return httpError.notFound('The claiming user was not found')
+    case 'offer-not-open':
+      return new HttpError('offer-not-open', `The offer is ${failure.status} and can no longer be claimed`, 409)
+    case 'already-materialised':
+      return new HttpError('already-claimed', 'The offer has already been claimed', 409)
+    case 'creator-not-enrolled':
+      return new HttpError('creator-not-enrolled', 'The offer creator no longer holds the class they offered', 409)
+    case 'self-participant':
+      return new HttpError('own-offer', 'You cannot claim your own offer', 400)
+    case 'second-participant-not-enrolled':
+      return new HttpError('not-enrolled', 'You are not enrolled in the class the offer asks for', 400)
+    case 'invalid-permutation':
+      return new HttpError('invalid-permutation', 'The claimed swap is not a valid exchange', 400)
+  }
+}
+
+/** Turns a cancel failure into the matching HTTP error. */
+function toCancelHttpError(failure: CancelExchangeFailure, id: string): HttpError {
+  switch (failure.kind) {
+    case 'not-found':
+      return httpError.notFound(`Exchange offer ${id} not found`)
+    case 'forbidden':
+      return httpError.forbidden()
+    case 'offer-closed':
+      return new HttpError('offer-closed', `The offer is ${failure.status} and can no longer be cancelled`, 409)
+    case 'cycle-accepted':
+      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+  }
+}
+
+/** Turns a withdraw-claim failure into the matching HTTP error. */
+function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): HttpError {
+  switch (failure.kind) {
+    case 'not-found':
+      return httpError.notFound(`Exchange offer ${id} not found`)
+    case 'forbidden':
+      return httpError.forbidden()
+    case 'claim-changed':
+      return new HttpError('claim-changed', 'The claim on this offer changed; reload it and try again', 409)
+    case 'no-pending-cycle':
+      return new HttpError('no-pending-cycle', 'The offer has no pending exchange to withdraw', 409)
+    case 'cycle-accepted':
+      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+  }
+}
+
+/** Turns an accept failure into the matching HTTP error. */
+function toAcceptHttpError(failure: AcceptExchangeFailure, id: string): HttpError {
+  switch (failure.kind) {
+    case 'not-found':
+      return httpError.notFound(`Exchange offer ${id} not found`)
+    case 'forbidden':
+      return httpError.forbidden()
+    case 'no-pending-cycle':
+      return new HttpError('no-pending-cycle', 'The offer has no pending exchange to accept', 409)
   }
 }
 
@@ -239,5 +319,107 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         params: t.Object({ id: t.String({ minLength: 1 }) }),
         response: { 200: exchangeOfferSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
         detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
+      },
+    )
+    .post(
+      '/:id/claim',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const claimOffer = createClaimOffer({
+          exchanges: repositories.exchangeRepository,
+          enrollments: repositories.enrollmentRepository,
+          users: repositories.userRepository,
+          periods: repositories.exchangePeriodsRepository,
+        })
+
+        const result = await claimOffer(params.id, user.id)
+        if (result.kind !== 'ok') throw toClaimHttpError(result)
+
+        return status(201, serializeCycle(result.cycle))
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: {
+          201: exchangeCycleSchema,
+          400: 'ApiError',
+          401: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Claim a marketplace offer' },
+      },
+    )
+    .delete(
+      '/:id',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const cancelExchange = createCancelExchange({ exchanges: repositories.exchangeRepository })
+        const result = await cancelExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
+        if (result.kind !== 'ok') throw toCancelHttpError(result, params.id)
+
+        return serializeOffer(result.offer)
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: {
+          200: exchangeOfferSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Cancel an exchange offer' },
+      },
+    )
+    .delete(
+      '/:id/claim',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const withdrawClaim = createWithdrawClaim({ exchanges: repositories.exchangeRepository })
+        const result = await withdrawClaim(params.id, { id: user.id, isAdmin: isAdmin(user) })
+        if (result.kind !== 'ok') throw toWithdrawClaimHttpError(result, params.id)
+
+        return serializeOffer(result.offer)
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: {
+          200: exchangeOfferSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Withdraw the claim on an exchange offer' },
+      },
+    )
+    .post(
+      '/:id/accept',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const acceptExchange = createAcceptExchange({ exchanges: repositories.exchangeRepository })
+        const result = await acceptExchange(params.id, user.id)
+        if (result.kind !== 'ok') throw toAcceptHttpError(result, params.id)
+
+        return serializeCycle(result.cycle)
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: {
+          200: exchangeCycleSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Accept my side of a claimed exchange' },
       },
     )

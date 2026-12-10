@@ -160,6 +160,55 @@ export type MaterialiseCycleOutcome =
    */
   | { kind: 'participant-not-found' }
 
+/** Cancels an offer and its live cycle; `reason` lands on every cancelled item's `statusReason`. */
+export type CancelOfferRequest = {
+  offerId: string
+  reason: string
+}
+
+export type CancelOfferOutcome =
+  | { kind: 'cancelled'; offer: ExchangeRequest }
+  | { kind: 'offer-not-found' }
+  | { kind: 'offer-closed'; status: Extract<ExchangeOfferStatus, 'CANCELLED' | 'EXPIRED'> }
+  /** Every participant already accepted, so the swap can no longer be cancelled. */
+  | { kind: 'cycle-accepted' }
+
+/** Cancels the offer's live cycle only; `reason` lands on every cancelled item's `statusReason`. */
+export type WithdrawClaimRequest = {
+  offerId: string
+  reason: string
+  /**
+   * The live cycle the caller was authorised against, as read before the
+   * lock. If the offer's live cycle is no longer this one once the lock is
+   * taken, the withdrawal is refused with `claim-changed`: a cycle pins both
+   * the claimer and the claim, so a claimer who withdrew and claimed again
+   * counts as a new claim too.
+   */
+  cycleId: string | null
+}
+
+export type WithdrawClaimOutcome =
+  | { kind: 'withdrawn'; offer: ExchangeRequest }
+  | { kind: 'offer-not-found' }
+  /** The claim was withdrawn or replaced since the caller read the offer. */
+  | { kind: 'claim-changed' }
+  | { kind: 'no-live-cycle' }
+  /** Every participant already accepted, so the swap can no longer be withdrawn. */
+  | { kind: 'cycle-accepted' }
+
+/** A participant accepting their side of the offer's live cycle. */
+export type AcceptCycleRequest = {
+  offerId: string
+  userId: string
+}
+
+export type AcceptCycleOutcome =
+  /** Also returned, unchanged, when the caller had already accepted. */
+  | { kind: 'accepted'; cycle: ExchangeCycle }
+  | { kind: 'offer-not-found' }
+  | { kind: 'no-live-cycle' }
+  | { kind: 'not-participant' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
@@ -185,4 +234,26 @@ export type ExchangeRepository = {
    * row answers `participant-not-found`.
    */
   materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome>
+  /**
+   * In one transaction, under the same offer lock as `materialiseCycle`: sets
+   * the live `PENDING` cycle (if any) and every one of its items to
+   * `CANCELLED` with `reason`, then the offer to `CANCELLED`. No row is
+   * deleted. The caller has already checked who may cancel.
+   */
+  cancelOffer(input: CancelOfferRequest): Promise<CancelOfferOutcome>
+  /**
+   * In one transaction, under the same offer lock as `materialiseCycle`: sets
+   * the live `PENDING` cycle and every one of its items to `CANCELLED` with
+   * `reason`, then reopens the offer (`OPEN`, `targetUserId` cleared) so it can
+   * be claimed again. No row is deleted. The caller has already checked who
+   * may withdraw, against `cycleId`, which is re-checked under the lock.
+   */
+  withdrawClaim(input: WithdrawClaimRequest): Promise<WithdrawClaimOutcome>
+  /**
+   * In one transaction, under the offer lock: sets the caller's `PENDING`
+   * items to `ACCEPTED`, mirrors their `acceptedAt` on the caller's
+   * `ExchangeParticipant` row, and marks the cycle `ACCEPTED` once every item
+   * is. A repeat accept writes nothing.
+   */
+  acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
 }

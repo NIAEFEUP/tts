@@ -1,6 +1,6 @@
 import { t, type TSchema } from 'elysia'
 
-import type { ExchangeOfferStatus, ExchangeType, Page } from '@/domain/ports/exchange.repository'
+import type { ExchangeCycle, ExchangeOfferStatus, ExchangeType, Page } from '@/domain/ports/exchange.repository'
 
 // Wire schemas shared by `/v1/exchanges` and `/v1/users/me/exchanges`. The
 // unions are declared with `satisfies Record<..., TSchema>` so a value added to
@@ -101,3 +101,43 @@ export const toPageResponse = <T, R>(page: Page<T>, serialize: (item: T) => R) =
   page: { current: page.current, has_next: page.hasNext, has_previous: page.hasPrevious },
   data: page.data.map(serialize),
 })
+
+export const exchangeItemSchema = t.Object({
+  userId: t.String(),
+  occurrenceId: t.Number(),
+  occurrenceYear: t.Number(),
+  fromClassId: t.Number(),
+  toClassId: t.Number(),
+  status: t.Union([t.Literal('PENDING'), t.Literal('ACCEPTED'), t.Literal('CANCELLED'), t.Literal('INVALID')]),
+  acceptedAt: t.Union([t.String({ format: 'date-time' }), t.Null()]),
+})
+
+/** A materialised swap: returned by the claim and accept routes and nested in an offer by `/users/me/exchanges`. */
+export const exchangeCycleSchema = t.Object({
+  id: t.String(),
+  status: t.Union([t.Literal('PENDING'), t.Literal('ACCEPTED'), t.Literal('CANCELLED')]),
+  adminState: t.Union([
+    t.Literal('UNTREATED'),
+    t.Literal('TREATED'),
+    t.Literal('REJECTED'),
+    t.Literal('AWAITING_INFORMATION'),
+  ]),
+  origin: t.Union([t.Literal('DIRECT'), t.Literal('MARKETPLACE'), t.Literal('URGENT'), t.Literal('AUTO_MATCH')]),
+  // ISO strings, not t.Date(): JSON carries strings and t.Date() would make
+  // Eden type them as Date objects.
+  createdAt: t.String({ format: 'date-time' }),
+  updatedAt: t.String({ format: 'date-time' }),
+  items: t.Array(exchangeItemSchema),
+})
+
+export function serializeCycle(cycle: ExchangeCycle) {
+  return {
+    ...cycle,
+    createdAt: cycle.createdAt.toISOString(),
+    updatedAt: cycle.updatedAt.toISOString(),
+    items: cycle.items.map((item) => ({
+      ...item,
+      acceptedAt: item.acceptedAt?.toISOString() ?? null,
+    })),
+  }
+}

@@ -838,8 +838,9 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > A `ExchangeCycle` is created only when the offer is claimed or assigned
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
-> admin decision (`adminState`). Browse (#865), create and detail (#866) are
-> implemented; the remaining routes are finalised by #867–#874.
+> admin decision (`adminState`). Browse (#865), create and detail (#866),
+> claim, cancel and accept (#868) are implemented; the remaining routes are
+> finalised by #867 and #869–#874.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
@@ -852,10 +853,11 @@ mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 | `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
 | `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
 | `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
-| `DELETE` | `/exchanges/:id`            | `?`    | Cancel / withdraw the request                  |
+| `DELETE` | `/exchanges/:id`            | `?`    | Cancel the whole offer                         |
 | `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
-| `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a direct exchange            |
+| `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a claimed exchange           |
 | `POST`   | `/exchanges/:id/claim`      | `?`    | Claim a marketplace offer                      |
+| `DELETE` | `/exchanges/:id/claim`      | `?`    | Withdraw the claim, reopening the offer        |
 | `POST`   | `/exchanges/:id/revalidate` | `?`    | Revalidate request against current enrollments |
 | `GET`    | `/exchanges/:id/related`    | `?`    | Related conflicts or compatible offers         |
 | `POST`   | `/exchanges/verify/:token`  | public | Verify a request from an email link            |
@@ -1023,13 +1025,195 @@ Returns the same flat offer representation, whether it was created as
 
 Only the creator of an `URGENT` request may update the message.
 
-### `POST /exchanges/:id/claim` — body
+### `POST /exchanges/:id/claim`
+
+Claims an open `MARKETPLACE` offer for the session user. There is no body: the
+claimer is always the session user, and their move is the reverse of the
+offer's (they leave `toClassId` and join `fromClassId`).
+
+On success the offer gets `targetUserId` = the claimer and `status = MATCHED`,
+and a `PENDING` exchange cycle is created for an admin to review. It holds both
+participants and both moves, and its `items` start as `PENDING`. Claiming
+requires an `ExchangePeriod` covering `now` for the offer's occurrence, the
+creator to still be enrolled in `fromClassId` and the claimer to be enrolled
+in `toClassId`. The period is checked first: once it closes, every claim on a
+marketplace offer answers `exchange-period-closed`.
+
+### `POST /exchanges/:id/claim` — response
+
+`201` with the new cycle:
 
 ```json
-{ "userId": "202301235" }
+{
+  "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+  "status": "PENDING",
+  "adminState": "UNTREATED",
+  "origin": "MARKETPLACE",
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "updatedAt": "2026-11-30T10:00:00.000Z",
+  "items": [
+    {
+      "userId": "up202301234",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "status": "PENDING",
+      "acceptedAt": null
+    },
+    {
+      "userId": "up202301235",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 5,
+      "toClassId": 6,
+      "status": "PENDING",
+      "acceptedAt": null
+    }
+  ]
+}
 ```
 
-Sets `targetUserId`, moves the marketplace offer to `MATCHED`, and creates the `PENDING` exchange cycle an admin reviews.
+Errors use the standard `{ error, code }` body:
+
+| Status | Code(s)                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`)                            |
+| `401`  | `unauthorized`                                                                                                |
+| `404`  | `not-found` (unknown offer, one that is not a marketplace offer, or a claimer whose account no longer exists) |
+| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`                                                   |
+
+### `DELETE /exchanges/:id`
+
+Cancels an offer and the swap it produced, if any. There is no body. Only the
+creator or an admin may cancel; the claimer/assignee gets `403`. No row is
+deleted: everything ends with a `CANCELLED` status.
+
+| Offer state                 | Result                                                  |
+| --------------------------- | ------------------------------------------------------- |
+| `OPEN`                      | offer → `CANCELLED`                                     |
+| `MATCHED`, cycle `PENDING`  | cycle and every item → `CANCELLED`; offer → `CANCELLED` |
+| `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
+| `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
+
+Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
+`Cancelled by an admin`.
+
+### `DELETE /exchanges/:id` — response
+
+`200` with the offer, in the same shape as `GET /exchanges/:id`:
+
+```json
+{
+  "id": "6f1c2a4e-1b7d-4d2a-9f0e-2c5b8a7d3e11",
+  "type": "MARKETPLACE",
+  "status": "CANCELLED",
+  "message": null,
+  "occurrenceId": 586982,
+  "occurrenceYear": 2026,
+  "fromClassId": 6,
+  "toClassId": 5,
+  "createdAt": "2026-11-29T10:00:00.000Z"
+}
+```
+
+| Status | Code(s)                                   |
+| ------ | ----------------------------------------- |
+| `401`  | `unauthorized`                            |
+| `403`  | `forbidden` (not the creator or an admin) |
+| `404`  | `not-found`                               |
+| `409`  | `offer-closed`, `cycle-accepted`          |
+
+### `DELETE /exchanges/:id/claim`
+
+Withdraws the claim (or assignment) on an offer: the swap it produced is
+cancelled and the offer goes back to `OPEN` with `targetUserId = null`, so it
+can be claimed again while its exchange period is open. There is no body. The
+claimer, the creator or an admin may withdraw; anyone else gets `403`. No row
+is deleted: the old cycle and its items stay as `CANCELLED`. To cancel the
+offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
+
+| Offer state                      | Result                                             |
+| -------------------------------- | -------------------------------------------------- |
+| `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
+| `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
+| `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
+
+`no-pending-cycle` is checked before who is asking, so a claimer who withdraws
+twice gets `409` the second time, not `403`.
+
+Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
+`Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
+
+If the claim is withdrawn or replaced by another request while this one runs,
+it answers `409 claim-changed` and changes nothing, so a claimer who was just
+replaced cannot cancel the new claimer's swap.
+
+### `DELETE /exchanges/:id/claim` — response
+
+`200` with the offer, in the same shape as `GET /exchanges/:id`, now `OPEN`.
+
+| Status | Code(s)                                                |
+| ------ | ------------------------------------------------------ |
+| `401`  | `unauthorized`                                         |
+| `403`  | `forbidden` (not the claimer, the creator or an admin) |
+| `404`  | `not-found`                                            |
+| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`  |
+
+### `POST /exchanges/:id/accept`
+
+Accepts the caller's side of the swap the offer produced. There is no body.
+Only the creator or the claimer/assignee may accept; admins cannot accept on a
+student's behalf.
+
+One acceptance covers all of the caller's moves: it sets `acceptedAt` on their
+`ExchangeParticipant` row and sets their items to `ACCEPTED` with the same
+timestamp. The cycle's status is then derived from its items: it becomes
+`ACCEPTED` only once every item is `ACCEPTED` and stays `PENDING` until then.
+Accepting again answers `200` with the cycle unchanged.
+
+### `POST /exchanges/:id/accept` — response
+
+`200` with the cycle, in the same shape as the claim response. After the first
+of two participants accepts:
+
+```json
+{
+  "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+  "status": "PENDING",
+  "adminState": "UNTREATED",
+  "origin": "MARKETPLACE",
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "updatedAt": "2026-11-30T10:00:00.000Z",
+  "items": [
+    {
+      "userId": "up202301234",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "status": "ACCEPTED",
+      "acceptedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "userId": "up202301235",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 5,
+      "toClassId": 6,
+      "status": "PENDING",
+      "acceptedAt": null
+    }
+  ]
+}
+```
+
+| Status | Code(s)                                                                     |
+| ------ | --------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                              |
+| `403`  | `forbidden` (not a participant)                                             |
+| `404`  | `not-found`                                                                 |
+| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
 
 Legacy mapping:
 
@@ -1441,7 +1625,7 @@ These are called by the current frontend but should be removed once the frontend
 2. **Catalog read-only**: `GET /faculties`, `GET /courses`, `GET /courses/:id/occurrences`, `GET /occurrences/:id/classes`, `GET /occurrences/hashes`
 3. **Student state**: `GET /users/me/schedule`, `PUT /users/me/schedule/refresh`, `GET /users/me/enrollments`, `GET /users/me/eligible-occurrences`, `GET /users/me/exchange-eligible-occurrences`
 4. **Planner state**: `GET /users/me/planner-state/:year`, `PUT /users/me/planner-state/:year`
-5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`
+5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`, `DELETE /exchanges/:id/claim`
 6. **Admin**: `GET /admin/exchanges`, `POST /admin/exchanges/:id/accept|reject|awaiting-information`, `GET /admin/exchanges/statistics`
 7. **Enrollment requests**: `POST /enrollment-requests`, `GET /admin/enrollment-requests`, admin accept/reject
 8. **Period management**: `POST /occurrences/:id/periods`, `POST /courses/:id/periods`

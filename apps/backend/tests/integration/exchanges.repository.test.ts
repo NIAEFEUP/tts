@@ -438,4 +438,189 @@ describeDb('exchange repository against the database', () => {
       cycle: null,
     })
   })
+
+  /** Creates a marketplace offer and claims it for `SECOND_USER_ID`. */
+  async function createClaimedOffer() {
+    const offer = await createTestOffer('MARKETPLACE')
+    const outcome = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    if (outcome.kind !== 'created') throw new Error(`Could not claim offer: ${outcome.kind}`)
+    return { offer, cycle: outcome.cycle }
+  }
+
+  async function itemRows(cycleId: string) {
+    return db.orm.public.ExchangeItem.where({ cycleId }).select('userId', 'status', 'statusReason', 'acceptedAt').all()
+  }
+
+  it('cancels an open offer without touching any cycle', async () => {
+    const offer = await createTestOffer('MARKETPLACE')
+    const before = await exchangeTableCounts()
+
+    const outcome = await exchanges.cancelOffer({ offerId: offer.id, reason: 'test' })
+
+    expect(outcome).toMatchObject({ kind: 'cancelled', offer: { status: 'CANCELLED', cycle: null } })
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
+
+  it('cancels the cycle and every item with the reason, keeping every row', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const before = await exchangeTableCounts()
+
+    const outcome = await exchanges.cancelOffer({
+      offerId: offer.id,
+      reason: 'Cancelled by the offer creator',
+    })
+
+    expect(outcome).toMatchObject({
+      kind: 'cancelled',
+      offer: { status: 'CANCELLED', targetUserId: SECOND_USER_ID, cycle: { id: cycle.id, status: 'CANCELLED' } },
+    })
+    const items = await itemRows(cycle.id)
+    expect(items.map((item) => [item.status, item.statusReason])).toEqual([
+      ['CANCELLED', 'Cancelled by the offer creator'],
+      ['CANCELLED', 'Cancelled by the offer creator'],
+    ])
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
+
+  it('refuses to cancel an accepted cycle or a closed offer', async () => {
+    const { offer } = await createClaimedOffer()
+    await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+
+    expect(await exchanges.cancelOffer({ offerId: offer.id, reason: 'test' })).toEqual({
+      kind: 'cycle-accepted',
+    })
+
+    const closed = await createTestOffer('URGENT')
+    await exchanges.cancelOffer({ offerId: closed.id, reason: 'test' })
+    expect(await exchanges.cancelOffer({ offerId: closed.id, reason: 'test' })).toEqual({
+      kind: 'offer-closed',
+      status: 'CANCELLED',
+    })
+  })
+
+  it('withdraws a claim, reopening the offer so it can be claimed again', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+
+    const outcome = await exchanges.withdrawClaim({
+      offerId: offer.id,
+      reason: 'Claim withdrawn by the claimer',
+      cycleId: cycle.id,
+    })
+
+    expect(outcome).toMatchObject({ kind: 'withdrawn', offer: { status: 'OPEN', targetUserId: null } })
+    const items = await itemRows(cycle.id)
+    expect(items.map((item) => [item.status, item.statusReason])).toEqual([
+      ['CANCELLED', 'Claim withdrawn by the claimer'],
+      ['CANCELLED', 'Claim withdrawn by the claimer'],
+    ])
+
+    const reclaimed = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    expect(reclaimed).toMatchObject({ kind: 'created', cycle: { status: 'PENDING' } })
+    if (reclaimed.kind === 'created') expect(reclaimed.cycle.id).not.toBe(cycle.id)
+    const old = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
+    expect(old?.status).toBe('CANCELLED')
+  })
+
+  it('refuses to withdraw from an unclaimed offer or an accepted cycle', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+    const open = await createTestOffer('URGENT')
+
+    expect(await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', cycleId: cycle.id })).toEqual({
+      kind: 'cycle-accepted',
+    })
+    expect(await exchanges.withdrawClaim({ offerId: open.id, reason: 'test', cycleId: null })).toEqual({
+      kind: 'no-live-cycle',
+    })
+  })
+
+  it('refuses a withdrawal authorised against a claim that was replaced, keeping the new claim', async () => {
+    // The request read the offer while the first claim held it; by the time it
+    // takes the lock, the same claimer has withdrawn and claimed it again.
+    const { offer, cycle: first } = await createClaimedOffer()
+    await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', cycleId: first.id })
+    const reclaimed = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    if (reclaimed.kind !== 'created') throw new Error(`Could not reclaim offer: ${reclaimed.kind}`)
+    const before = await exchangeTableCounts()
+
+    const outcome = await exchanges.withdrawClaim({
+      offerId: offer.id,
+      reason: 'Claim withdrawn by the claimer',
+      cycleId: first.id,
+    })
+
+    expect(outcome).toEqual({ kind: 'claim-changed' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'MATCHED',
+      targetUserId: SECOND_USER_ID,
+      cycle: { id: reclaimed.cycle.id, status: 'PENDING' },
+    })
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
+
+  it('accepts one side, mirroring the timestamp on the participant, and keeps the cycle pending', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+
+    const outcome = await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+
+    expect(outcome).toMatchObject({ kind: 'accepted', cycle: { id: cycle.id, status: 'PENDING' } })
+    const items = await itemRows(cycle.id)
+    const own = items.find((item) => item.userId === TEST_USER_ID)
+    const other = items.find((item) => item.userId === SECOND_USER_ID)
+    expect(own?.status).toBe('ACCEPTED')
+    expect(other).toMatchObject({ status: 'PENDING', acceptedAt: null })
+
+    const participant = await db.orm.public.ExchangeParticipant.where({ cycleId: cycle.id, userId: TEST_USER_ID })
+      .select('acceptedAt')
+      .first()
+    expect(participant?.acceptedAt?.epochMilliseconds).toBe(own?.acceptedAt?.epochMilliseconds)
+  })
+
+  it('writes nothing on a repeated accept', async () => {
+    const { offer } = await createClaimedOffer()
+
+    const first = await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    const second = await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+
+    expect(second).toEqual(first)
+  })
+
+  it('ends accepted when both participants accept at the same time', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+
+    const outcomes = await Promise.all([
+      exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID }),
+      exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID }),
+    ])
+
+    // The second accept to commit reports the cycle as accepted.
+    expect(outcomes.map((outcome) => (outcome.kind === 'accepted' ? outcome.cycle.status : null))).toContain('ACCEPTED')
+    const row = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
+    expect(row?.status).toBe('ACCEPTED')
+  })
+
+  it('answers no-live-cycle and not-participant without writing', async () => {
+    // Claimed first: an open offer with the same move would be a duplicate.
+    const { offer } = await createClaimedOffer()
+    const open = await createTestOffer('MARKETPLACE')
+    const before = await exchangeTableCounts()
+
+    expect(await exchanges.acceptCycle({ offerId: offer.id, userId: '900000099' })).toEqual({ kind: 'not-participant' })
+    expect(await exchanges.acceptCycle({ offerId: open.id, userId: TEST_USER_ID })).toEqual({ kind: 'no-live-cycle' })
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
 })

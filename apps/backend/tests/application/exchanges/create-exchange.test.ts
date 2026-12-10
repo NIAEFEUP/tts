@@ -88,6 +88,9 @@ function createDeps({
       return createOffer(input)
     },
     materialiseCycle: fail,
+    cancelOffer: fail,
+    acceptCycle: fail,
+    withdrawClaim: fail,
   }
 
   const enrollments: EnrollmentRepository = {
