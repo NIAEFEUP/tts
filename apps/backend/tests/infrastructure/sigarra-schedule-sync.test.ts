@@ -211,6 +211,21 @@ describe('sigarra schedule sync', () => {
     await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('lesson type')
   })
 
+  it('fails when the lesson type is blank', async () => {
+    const { stub } = createSigarraFetch({
+      schedule: () => ({ horario: [{ ocorrencia_id: 111, turma_sigla: '1LEIC01', tipo: '   ' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('lesson type')
+  })
+
   it('fails before any request when the service account is not configured', async () => {
     const { stub, requests } = createSigarraFetch({ schedule: () => ({ horario: [] }) })
 

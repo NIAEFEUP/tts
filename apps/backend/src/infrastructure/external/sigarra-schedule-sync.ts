@@ -180,11 +180,13 @@ export function createSigarraScheduleSync({
         for (const item of parseWeeklySchedule(await response.json())) {
           // An item without a lesson type cannot be classified. Dropping it
           // silently would let a Sigarra contract change clear enrollments
-          // while the refresh still reports success.
-          if (typeof item.tipo !== 'string') {
+          // while the refresh still reports success. Blank and whitespace-only
+          // values are out of contract too, so they fail the same way.
+          const lessonType = typeof item.tipo === 'string' ? item.tipo.trim() : ''
+          if (!lessonType) {
             throw new Error('Sigarra schedule item has no lesson type')
           }
-          if (!TRACKED_LESSON_TYPES.has(item.tipo)) continue
+          if (!TRACKED_LESSON_TYPES.has(lessonType)) continue
 
           // A tracked assignment must carry a usable class. The schema allows
           // an empty `turma_sigla`, and `occurrencia_id` can arrive as a
@@ -194,7 +196,7 @@ export function createSigarraScheduleSync({
           const turmaSigla = typeof item.turma_sigla === 'string' ? item.turma_sigla : ''
           const className = turmaSigla.split('+')[0]?.trim()
           if (!Number.isFinite(occurrenceId) || !className) {
-            throw new Error(`Sigarra ${item.tipo} assignment has no usable occurrence id or class name`)
+            throw new Error(`Sigarra ${lessonType} assignment has no usable occurrence id or class name`)
           }
 
           enrollments.set(`${occurrenceId}:${className}`, {
