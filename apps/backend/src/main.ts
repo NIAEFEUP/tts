@@ -11,9 +11,13 @@ import { createRepositories } from '@/infrastructure/database/repositories'
 import { db } from '@/infrastructure/database/prisma'
 import { createSigarraOidcProvider } from '@/infrastructure/external/sigarra-oidc.provider'
 import { createSigarraDirectAuth } from '@/infrastructure/external/sigarra-direct-auth'
-import { createSigarraScheduleSync, createDevScheduleSync } from '@/infrastructure/external/sigarra-schedule-sync'
+import {
+  createSigarraScheduleSync,
+  createUnconfiguredScheduleSync,
+} from '@/infrastructure/external/sigarra-schedule-sync'
 import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 
 /**
  * Dependencies the interface layer receives from the composition root. Every
@@ -25,7 +29,7 @@ export type AppDependencies = {
   auth: Partial<{
     config: AuthConfig
   }>
-  scheduleSync?: import('@/domain/ports/schedule-sync').ScheduleSync
+  scheduleSync?: ScheduleSync
 }
 
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
@@ -47,8 +51,17 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
+  // The same Sigarra account backs the dev login and the production refresh.
+  // Outside production the refresh is refused, never replaced with a mock that
+  // could wipe a developer's enrollments.
   const scheduleSync =
-    dependencies.scheduleSync ?? (ENV.NODE_ENV === 'production' ? createSigarraScheduleSync() : createDevScheduleSync())
+    dependencies.scheduleSync ??
+    (ENV.NODE_ENV === 'production'
+      ? createSigarraScheduleSync({
+          username: config.devAccount.username,
+          password: config.devAccount.password,
+        })
+      : createUnconfiguredScheduleSync())
 
   const app = new Elysia({ adapter: 'Bun' in globalThis ? undefined : node() })
     // Composition root: the interface layer gets its dependencies from the

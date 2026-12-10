@@ -93,6 +93,7 @@ function createDeps({
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async (userId) => enrolledUserIds.includes(userId),
+    replaceForUser: fail,
   }
 
   const users: UserRepository = {

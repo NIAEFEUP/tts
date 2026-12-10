@@ -98,6 +98,7 @@ function createDeps({
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async () => enrolledInClass,
+    replaceForUser: fail,
   }
 
   const occurrences: OccurrenceRepository = {

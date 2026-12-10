@@ -1,4 +1,5 @@
-import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { EnrollmentRepository, ReplaceEnrollmentsResult } from '@/domain/ports/enrollment.repository'
+import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import type { Db } from '@/infrastructure/database/prisma'
 import { and } from '@prisma/orm-postgres/orm-client'
 
@@ -170,10 +171,20 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
     },
 
     async replaceForUser(userId, enrollments) {
-      await db.transaction(async (tx) => {
-        await tx.orm.public.Enrollment.where({ userId }).delete()
+      return db.transaction(async (tx): Promise<ReplaceEnrollmentsResult> => {
+        // Serialize refreshes for the same student. Without the lock, two
+        // delete+insert transactions can interleave under READ COMMITTED and
+        // leave a class set that matches neither refresh. `forNoKeyUpdate`
+        // still allows the `FOR KEY SHARE` check that Enrollment's user FK
+        // takes, so it does not block other writes to the same user.
+        const user = await tx.orm.public.User.where({ id: userId }).forNoKeyUpdate().select('id').first()
+        if (!user) throw new Error(`User ${userId} not found`)
 
+        // Resolve every assignment before touching the current rows. A missing
+        // class means the local catalog is behind Sigarra; deleting first
+        // would lose enrollments we cannot rebuild.
         const classIds = new Set<number>()
+        const missing: ScheduleEnrollment[] = []
         for (const enrollment of enrollments) {
           const matching = await tx.orm.public.Class.where((row) =>
             and(
@@ -186,9 +197,17 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
             .first()
 
           if (matching) classIds.add(matching.id)
+          else missing.push(enrollment)
         }
 
-        await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
+        if (missing.length > 0) return { kind: 'missing-classes', missing }
+
+        await tx.orm.public.Enrollment.where({ userId }).delete()
+        if (classIds.size > 0) {
+          await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
+        }
+
+        return { kind: 'replaced', written: classIds.size }
       })
     },
   }

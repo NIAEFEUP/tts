@@ -114,7 +114,7 @@ bunx varlock load          # run from inside apps/backend or apps/frontend
 | `PORT`                                  | `3000`                                | Backend port.                                                               |
 | `FRONTEND_URL` / `ALLOWED_ORIGINS`      | `http://localhost:3100`               | Post-login target and credentialed-CORS allowlist.                          |
 | `DEV_LOGIN_ENABLED`                     | `true`                                | Enables username/password dev login; forced off when `NODE_ENV=production`. |
-| `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` | empty                                 | Sigarra account the dev login authenticates as (only read in dev).          |
+| `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` | empty                                 | Sigarra account for the dev login and the production schedule refresh.      |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | empty                                 | Needed only for real Sigarra OIDC login.                                    |
 
 `ADMIN_UP` is stored as bare digits internally, so `up202207150` and `202207150` are the same
@@ -148,6 +148,10 @@ Two flows, selected by environment:
   exchanges the code, upserts the user and sets the same httpOnly `session` cookie. Set
   `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` / `OIDC_REDIRECT_URI` / `FRONTEND_URL` / `ALLOWED_ORIGINS`
   on the backend and `VITE_APP_FEDERATED_AUTH=true` on the frontend.
+- **Production schedule refresh.** `PUT /v1/users/me/schedule/refresh` also uses
+  `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` as a service account to read the student's Sigarra
+  timetable. Leave them empty to disable the refresh; the endpoint then fails without touching
+  enrollments.
 
 Routes are served under `/v1`; the public URL also carries an `/api` prefix added by the
 deployment (Niployments), so the frontend's `VITE_APP_BACKEND_URL` must include it (e.g.

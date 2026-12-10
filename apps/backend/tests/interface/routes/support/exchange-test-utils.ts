@@ -279,6 +279,7 @@ export function createExchangesApp({
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
+    replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
   }
 
   const app = createApp({

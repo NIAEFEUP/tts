@@ -4,7 +4,7 @@ import { createRefreshSchedule } from '@/application/use-cases/schedule/refresh-
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { SessionRepository } from '@/domain/ports/session.repository'
-import { httpError } from '@/interface/errors/errors'
+import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 
 export type ScheduleRefreshRoutesDeps = {
@@ -31,12 +31,26 @@ export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesD
           sync,
           enrollments: repositories.enrollmentRepository,
         })
-        return refresh(user.id)
+        const result = await refresh(user.id)
+
+        if (result.kind === 'missing-classes') {
+          const classes = result.missing
+            .map(({ className, occurrenceId }) => `${className} (${occurrenceId})`)
+            .join(', ')
+          throw new HttpError(
+            'schedule-classes-not-found',
+            `Sigarra returned classes that are not in the local catalog: ${classes}. Sync the catalog and retry.`,
+            409,
+          )
+        }
+
+        return { refreshed: true, enrollmentCount: result.enrollmentCount }
       },
       {
         response: {
           200: t.Object({ refreshed: t.Boolean(), enrollmentCount: t.Number() }),
           401: 'ApiError',
+          409: 'ApiError',
         },
         detail: { tags: ['users'], summary: 'Refresh my Sigarra enrollments' },
       },

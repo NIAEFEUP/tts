@@ -34,6 +34,15 @@ export type StudentEnrollment = {
   }
 }
 
+/** Outcome of replacing a student's enrollments from an authoritative list. */
+export type ReplaceEnrollmentsResult =
+  | { kind: 'replaced'; /** Rows written. */ written: number }
+  | {
+      kind: 'missing-classes'
+      /** Assignments with no matching local `Class` row. Nothing was written. */
+      missing: ScheduleEnrollment[]
+    }
+
 export type EnrollmentRepository = {
   findByUserId(userId: string): Promise<StudentEnrollment[]>
   /**
@@ -52,6 +61,13 @@ export type EnrollmentRepository = {
    * require the creator to hold the class they propose to leave.
    */
   isEnrolledInClass(userId: string, classId: number): Promise<boolean>
-  /** Replaces all enrollment rows for userId with the supplied authoritative list. */
-  replaceForUser?(userId: string, enrollments: ScheduleEnrollment[]): Promise<void>
+  /**
+   * Replaces every enrollment row of `userId` with `enrollments`.
+   *
+   * Serialized per user, so two concurrent refreshes cannot merge into a set
+   * from neither. If any assignment has no matching local class, nothing is
+   * written and the unmatched assignments are returned: a stale catalog must
+   * never silently wipe the student's enrollments.
+   */
+  replaceForUser(userId: string, enrollments: ScheduleEnrollment[]): Promise<ReplaceEnrollmentsResult>
 }
