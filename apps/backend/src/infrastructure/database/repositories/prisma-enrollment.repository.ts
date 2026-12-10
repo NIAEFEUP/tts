@@ -202,7 +202,7 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
 
         if (missing.length > 0) return { kind: 'missing-classes', missing }
 
-        await tx.orm.public.Enrollment.where({ userId }).delete()
+        await tx.orm.public.Enrollment.where({ userId }).deleteAll()
         if (classIds.size > 0) {
           await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
         }

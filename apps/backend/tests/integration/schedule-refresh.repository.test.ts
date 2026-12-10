@@ -62,6 +62,19 @@ describeDb('enrollment repository replaceForUser', () => {
     expect(await enrollmentRows()).toEqual([{ classId: firstClass.id }])
   })
 
+  it('can replace the same multi-row set twice without a duplicate-key error', async () => {
+    const both = [scheduleEnrollment(firstClass), scheduleEnrollment(secondClass)]
+    await db.orm.public.Enrollment.createAll([{ userId: USER_ID, classId: firstClass.id }])
+
+    expect(await enrollments.replaceForUser(USER_ID, both)).toEqual({ kind: 'replaced', written: 2 })
+    expect(await enrollments.replaceForUser(USER_ID, both)).toEqual({ kind: 'replaced', written: 2 })
+
+    const rows = await enrollmentRows()
+    expect(rows.map((row) => row.classId).sort((a, b) => a - b)).toEqual(
+      [firstClass.id, secondClass.id].sort((a, b) => a - b),
+    )
+  })
+
   it('leaves the current rows untouched when a class is missing from the catalog', async () => {
     const missing = { ...scheduleEnrollment(firstClass), className: 'CLASS-NOT-IN-CATALOG' }
 
