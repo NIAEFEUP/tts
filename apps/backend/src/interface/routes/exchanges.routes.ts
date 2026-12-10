@@ -9,6 +9,8 @@ import { createCancelExchange } from '@/application/use-cases/exchange/cancel-ex
 import type { CancelExchangeFailure } from '@/application/use-cases/exchange/cancel-exchange'
 import { createAcceptExchange } from '@/application/use-cases/exchange/accept-exchange'
 import type { AcceptExchangeFailure } from '@/application/use-cases/exchange/accept-exchange'
+import { createWithdrawClaim } from '@/application/use-cases/exchange/withdraw-claim'
+import type { WithdrawClaimFailure } from '@/application/use-cases/exchange/withdraw-claim'
 import { isAdmin } from '@/core/auth/user'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
@@ -190,6 +192,20 @@ function toCancelHttpError(failure: CancelExchangeFailure, id: string): HttpErro
   }
 }
 
+/** Turns a withdraw-claim failure into the matching HTTP error. */
+function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): HttpError {
+  switch (failure.kind) {
+    case 'not-found':
+      return httpError.notFound(`Exchange offer ${id} not found`)
+    case 'forbidden':
+      return httpError.forbidden()
+    case 'no-pending-cycle':
+      return new HttpError('no-pending-cycle', 'The offer has no pending exchange to withdraw', 409)
+    case 'cycle-accepted':
+      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+  }
+}
+
 /** Turns an accept failure into the matching HTTP error. */
 function toAcceptHttpError(failure: AcceptExchangeFailure, id: string): HttpError {
   switch (failure.kind) {
@@ -355,6 +371,30 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           422: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Cancel an exchange offer' },
+      },
+    )
+    .delete(
+      '/:id/claim',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const withdrawClaim = createWithdrawClaim({ exchanges: repositories.exchangeRepository })
+        const result = await withdrawClaim(params.id, { id: user.id, isAdmin: isAdmin(user) })
+        if (result.kind !== 'ok') throw toWithdrawClaimHttpError(result, params.id)
+
+        return serializeOffer(result.offer)
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: {
+          200: exchangeOfferSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Withdraw the claim on an exchange offer' },
       },
     )
     .post(

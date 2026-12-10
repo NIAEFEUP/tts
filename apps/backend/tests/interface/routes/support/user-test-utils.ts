@@ -62,6 +62,9 @@ export function createUsersApp(
         acceptCycle: async () => {
           throw new Error('acceptCycle is not implemented by this fake')
         },
+        withdrawClaim: async () => {
+          throw new Error('withdrawClaim is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),

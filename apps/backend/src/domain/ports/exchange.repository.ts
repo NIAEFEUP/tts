@@ -173,6 +173,19 @@ export type CancelOfferOutcome =
   /** Every participant already accepted, so the swap can no longer be cancelled. */
   | { kind: 'cycle-accepted' }
 
+/** Cancels the offer's live cycle only; `reason` lands on every cancelled item's `statusReason`. */
+export type WithdrawClaimRequest = {
+  offerId: string
+  reason: string
+}
+
+export type WithdrawClaimOutcome =
+  | { kind: 'withdrawn'; offer: ExchangeRequest }
+  | { kind: 'offer-not-found' }
+  | { kind: 'no-live-cycle' }
+  /** Every participant already accepted, so the swap can no longer be withdrawn. */
+  | { kind: 'cycle-accepted' }
+
 /** A participant accepting their side of the offer's live cycle. */
 export type AcceptCycleRequest = {
   offerId: string
@@ -218,6 +231,14 @@ export type ExchangeRepository = {
    * deleted. The caller has already checked who may cancel.
    */
   cancelOffer(input: CancelOfferRequest): Promise<CancelOfferOutcome>
+  /**
+   * In one transaction, under the same offer lock as `materialiseCycle`: sets
+   * the live `PENDING` cycle and every one of its items to `CANCELLED` with
+   * `reason`, then reopens the offer (`OPEN`, `targetUserId` cleared) so it can
+   * be claimed again. No row is deleted. The caller has already checked who
+   * may withdraw.
+   */
+  withdrawClaim(input: WithdrawClaimRequest): Promise<WithdrawClaimOutcome>
   /**
    * In one transaction, under the offer lock: sets the caller's `PENDING`
    * items to `ACCEPTED`, mirrors their `acceptedAt` on the caller's

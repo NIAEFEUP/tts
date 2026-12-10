@@ -503,6 +503,39 @@ describeDb('exchange repository against the database', () => {
     })
   })
 
+  it('withdraws a claim, reopening the offer so it can be claimed again', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+
+    const outcome = await exchanges.withdrawClaim({ offerId: offer.id, reason: 'Claim withdrawn by the claimer' })
+
+    expect(outcome).toMatchObject({ kind: 'withdrawn', offer: { status: 'OPEN', targetUserId: null } })
+    const items = await itemRows(cycle.id)
+    expect(items.map((item) => [item.status, item.statusReason])).toEqual([
+      ['CANCELLED', 'Claim withdrawn by the claimer'],
+      ['CANCELLED', 'Claim withdrawn by the claimer'],
+    ])
+
+    const reclaimed = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    expect(reclaimed).toMatchObject({ kind: 'created', cycle: { status: 'PENDING' } })
+    if (reclaimed.kind === 'created') expect(reclaimed.cycle.id).not.toBe(cycle.id)
+    const old = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
+    expect(old?.status).toBe('CANCELLED')
+  })
+
+  it('refuses to withdraw from an unclaimed offer or an accepted cycle', async () => {
+    const { offer } = await createClaimedOffer()
+    await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+    const open = await createTestOffer('URGENT')
+
+    expect(await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test' })).toEqual({ kind: 'cycle-accepted' })
+    expect(await exchanges.withdrawClaim({ offerId: open.id, reason: 'test' })).toEqual({ kind: 'no-live-cycle' })
+  })
+
   it('accepts one side, mirroring the timestamp on the participant, and keeps the cycle pending', async () => {
     const { offer, cycle } = await createClaimedOffer()
 

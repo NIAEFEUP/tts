@@ -15,6 +15,8 @@ import type {
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
   NewExchangeOffer,
+  WithdrawClaimOutcome,
+  WithdrawClaimRequest,
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
@@ -362,6 +364,35 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!cancelled) throw new Error(`Exchange offer ${offer.id} not found after cancelling it`)
 
         return { kind: 'cancelled', offer: cancelled }
+      })
+    },
+
+    async withdrawClaim(input: WithdrawClaimRequest): Promise<WithdrawClaimOutcome> {
+      return db.transaction(async (tx): Promise<WithdrawClaimOutcome> => {
+        // Same lock as materialiseCycle, so a withdrawal never interleaves
+        // with a claim, a cancel or an accept on the same offer.
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
+          .forNoKeyUpdate()
+          .select('id', 'status')
+          .first()
+        if (!offer) return { kind: 'offer-not-found' }
+
+        // Only a matched offer goes back to OPEN; a closed one stays closed.
+        const cycle = offer.status === 'MATCHED' ? await findLiveCycle(tx, offer.id) : null
+        if (cycle === null) return { kind: 'no-live-cycle' }
+        if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+        await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
+          status: 'CANCELLED',
+          statusReason: input.reason,
+        })
+        await tx.orm.public.ExchangeCycle.where({ id: cycle.id }).update({ status: 'CANCELLED' })
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({ status: 'OPEN', targetUserId: null })
+
+        const reopened = await loadOffer(tx, offer.id)
+        if (!reopened) throw new Error(`Exchange offer ${offer.id} not found after withdrawing its claim`)
+
+        return { kind: 'withdrawn', offer: reopened }
       })
     },
 

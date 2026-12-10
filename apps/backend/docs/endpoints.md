@@ -853,10 +853,11 @@ mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 | `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
 | `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
 | `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
-| `DELETE` | `/exchanges/:id`            | `?`    | Cancel / withdraw the request                  |
+| `DELETE` | `/exchanges/:id`            | `?`    | Cancel the whole offer                         |
 | `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
 | `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a claimed exchange           |
 | `POST`   | `/exchanges/:id/claim`      | `?`    | Claim a marketplace offer                      |
+| `DELETE` | `/exchanges/:id/claim`      | `?`    | Withdraw the claim, reopening the offer        |
 | `POST`   | `/exchanges/:id/revalidate` | `?`    | Revalidate request against current enrollments |
 | `GET`    | `/exchanges/:id/related`    | `?`    | Related conflicts or compatible offers         |
 | `POST`   | `/exchanges/verify/:token`  | public | Verify a request from an email link            |
@@ -1122,6 +1123,35 @@ Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
 | `403`  | `forbidden` (not the creator or an admin) |
 | `404`  | `not-found`                               |
 | `409`  | `offer-closed`, `cycle-accepted`          |
+
+### `DELETE /exchanges/:id/claim`
+
+Withdraws the claim (or assignment) on an offer: the swap it produced is
+cancelled and the offer goes back to `OPEN` with `targetUserId = null`, so it
+can be claimed again. There is no body. The claimer, the creator or an admin
+may withdraw; anyone else gets `403`. No row is deleted: the old cycle and its
+items stay as `CANCELLED`. To cancel the offer itself, use
+[`DELETE /exchanges/:id`](#delete-exchangesid).
+
+| Offer state                      | Result                                             |
+| -------------------------------- | -------------------------------------------------- |
+| `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
+| `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
+| `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
+
+Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
+`Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
+
+### `DELETE /exchanges/:id/claim` — response
+
+`200` with the offer, in the same shape as `GET /exchanges/:id`, now `OPEN`.
+
+| Status | Code(s)                                                |
+| ------ | ------------------------------------------------------ |
+| `401`  | `unauthorized`                                         |
+| `403`  | `forbidden` (not the claimer, the creator or an admin) |
+| `404`  | `not-found`                                            |
+| `409`  | `no-pending-cycle`, `cycle-accepted`                   |
 
 ### `POST /exchanges/:id/accept`
 
@@ -1588,7 +1618,7 @@ These are called by the current frontend but should be removed once the frontend
 2. **Catalog read-only**: `GET /faculties`, `GET /courses`, `GET /courses/:id/occurrences`, `GET /occurrences/:id/classes`, `GET /occurrences/hashes`
 3. **Student state**: `GET /users/me/schedule`, `PUT /users/me/schedule/refresh`, `GET /users/me/enrollments`, `GET /users/me/eligible-occurrences`, `GET /users/me/exchange-eligible-occurrences`
 4. **Planner state**: `GET /users/me/planner-state/:year`, `PUT /users/me/planner-state/:year`
-5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`
+5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`, `DELETE /exchanges/:id/claim`
 6. **Admin**: `GET /admin/exchanges`, `POST /admin/exchanges/:id/accept|reject|awaiting-information`, `GET /admin/exchanges/statistics`
 7. **Enrollment requests**: `POST /enrollment-requests`, `GET /admin/enrollment-requests`, admin accept/reject
 8. **Period management**: `POST /occurrences/:id/periods`, `POST /courses/:id/periods`

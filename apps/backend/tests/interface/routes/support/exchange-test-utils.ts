@@ -235,6 +235,22 @@ export function createExchangesApp({
       offer.status = 'CANCELLED'
       return { kind: 'cancelled', offer: structuredClone(offer) }
     },
+    // Mirrors the repository's state checks, which the withdraw-claim route relies on.
+    async withdrawClaim(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+
+      const cycle = offer.status === 'MATCHED' && offer.cycle?.status !== 'CANCELLED' ? offer.cycle : null
+      if (!cycle) return { kind: 'no-live-cycle' }
+      if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+      cancelReasons.set(cycle.id, input.reason)
+      cycle.status = 'CANCELLED'
+      for (const item of cycle.items) item.status = 'CANCELLED'
+      offer.status = 'OPEN'
+      offer.targetUserId = null
+      return { kind: 'withdrawn', offer: structuredClone(offer) }
+    },
     async acceptCycle(input) {
       const offer = store.get(input.offerId)
       if (!offer) return { kind: 'offer-not-found' }
