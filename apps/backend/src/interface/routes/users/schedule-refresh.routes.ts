@@ -51,6 +51,7 @@ export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesD
           200: t.Object({ refreshed: t.Boolean(), enrollmentCount: t.Number() }),
           401: 'ApiError',
           409: 'ApiError',
+          500: 'ApiError',
         },
         detail: { tags: ['users'], summary: 'Refresh my Sigarra enrollments' },
       },

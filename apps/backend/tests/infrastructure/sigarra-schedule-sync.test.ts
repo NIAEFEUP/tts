@@ -164,6 +164,53 @@ describe('sigarra schedule sync', () => {
     await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('horario')
   })
 
+  it('fails instead of dropping a tracked assignment without a class name', async () => {
+    const { stub, requests } = createSigarraFetch({
+      schedule: () => ({ horario: [{ ocorrencia_id: 111, turma_sigla: '', tipo: 'TP' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('TP assignment')
+    // One week is enough: the first unusable assignment fails the refresh.
+    expect(requests).toHaveLength(1)
+  })
+
+  it('fails instead of dropping a tracked assignment with a non-numeric occurrence id', async () => {
+    const { stub } = createSigarraFetch({
+      schedule: () => ({ horario: [{ ocorrencia_id: 'not-a-number', turma_sigla: '1LEIC01', tipo: 'PL' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('PL assignment')
+  })
+
+  it('fails when an item has no lesson type', async () => {
+    const { stub } = createSigarraFetch({
+      schedule: () => ({ horario: [{ ocorrencia_id: 111, turma_sigla: '1LEIC01' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('lesson type')
+  })
+
   it('fails before any request when the service account is not configured', async () => {
     const { stub, requests } = createSigarraFetch({ schedule: () => ({ horario: [] }) })
 

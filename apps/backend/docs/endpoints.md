@@ -677,7 +677,9 @@ Resyncs the authenticated student's enrollments from Sigarra. The backend reads
 the current semester's timetable as the Sigarra service account, walks every
 week of the semester (the endpoint returns one week per call), keeps the TP/PL
 class assignments, and replaces the student's `Enrollment` rows in one
-transaction. Concurrent refreshes for the same student are serialized.
+transaction. The replacement is serialized per student, so two concurrent
+refreshes cannot merge into a mixed class set; when they overlap, the
+replacement that commits last wins.
 
 The response reports the rows actually written, not the assignments fetched:
 
