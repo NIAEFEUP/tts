@@ -1,12 +1,8 @@
 import { normalizeNmec } from '@/core/auth/nmec'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+import { SIGARRA_USER_AGENT, sigarraLogin } from './sigarra-login'
 
-const SIGARRA_LOGIN_ENDPOINT = 'https://sigarra.up.pt/feup/pt/vld_validacao.validacao'
 const SIGARRA_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.estudante'
-
-// Sigarra's WAF rejects clients without a browser-like User-Agent.
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
 
 const REQUEST_TIMEOUT_MS = 10_000
 
@@ -105,24 +101,8 @@ function createSigarraSession({
       throw new Error('Sigarra service account is not configured (SIGARRA_USERNAME / SIGARRA_PASSWORD)')
     }
 
-    const response = await fetchImpl(SIGARRA_LOGIN_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent': USER_AGENT,
-      },
-      body: new URLSearchParams({ p_user: username, p_pass: password }),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    })
-
-    const cookie = response.headers
-      .getSetCookie()
-      .map((header) => header.split(';')[0])
-      .join('; ')
-
-    // A failed login answers 200 with only HTTP_SESSION; SI_SECURITY marks success.
-    if (!cookie.includes('SI_SECURITY')) throw new Error('Sigarra service account login failed')
+    const cookie = await sigarraLogin({ username, password, fetch: fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS })
+    if (!cookie) throw new Error('Sigarra service account login failed')
     return cookie
   }
 
@@ -143,7 +123,7 @@ function createSigarraSession({
 
   function request(url: URL, cookie: string): Promise<Response> {
     return fetchImpl(url, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', Cookie: cookie },
+      headers: { 'User-Agent': SIGARRA_USER_AGENT, Accept: 'application/json', Cookie: cookie },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
   }
