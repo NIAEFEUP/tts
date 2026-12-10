@@ -671,6 +671,32 @@ the client can render them without sorting. `dayOfWeek` is `0` for Sunday;
 ]
 ```
 
+### `PUT /users/me/schedule/refresh` — response
+
+Resyncs the authenticated student's enrollments from Sigarra. The backend reads
+the current semester's timetable as the Sigarra service account, walks every
+week of the semester (the endpoint returns one week per call), keeps the TP/PL
+class assignments, and replaces the student's `Enrollment` rows in one
+transaction. The replacement is serialized per student, so two concurrent
+refreshes cannot merge into a mixed class set; when they overlap, the
+replacement that commits last wins.
+
+The response reports the rows actually written, not the assignments fetched:
+
+```json
+{ "refreshed": true, "enrollmentCount": 5 }
+```
+
+A missing or invalid session returns `401 unauthorized`. If Sigarra returns a
+class that is not in the local catalog, nothing is written and the route answers
+`409 schedule-classes-not-found`; the message names the missing classes, so the
+catalog can be synced and the refresh retried. A Sigarra failure (network, login
+or an out-of-contract response) returns `500 internal-error` and leaves the
+enrollments untouched.
+
+Outside production the sync is not configured: the route fails instead of
+replacing rows with a mock or an empty set. Tests inject a fake `ScheduleSync`.
+
 ### `GET /users/me/eligible-occurrences` — response
 
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
