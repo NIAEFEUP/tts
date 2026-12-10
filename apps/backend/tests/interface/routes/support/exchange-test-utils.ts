@@ -142,9 +142,9 @@ function buildCycle(
 }
 
 /** `buildOffer()` already claimed by `CLAIMER`: `MATCHED`, with a `PENDING` cycle. */
-export function buildClaimedOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRequest {
-  const offer = buildOffer({ status: 'MATCHED', targetUserId: CLAIMER.id, ...overrides })
-  return { ...offer, cycle: buildCycle(offer, CLAIMER.id, 'MARKETPLACE'), ...overrides }
+export function buildClaimedOffer(): ExchangeRequest {
+  const offer = buildOffer({ status: 'MATCHED', targetUserId: CLAIMER.id })
+  return { ...offer, cycle: buildCycle(offer, CLAIMER.id, 'MARKETPLACE') }
 }
 
 export type ExchangesAppOptions = {

@@ -1076,12 +1076,12 @@ marketplace offer answers `exchange-period-closed`.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                   |
-| ------ | --------------------------------------------------------------------------------------------------------- |
-| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`), `invalid-permutation` |
-| `401`  | `unauthorized`                                                                                            |
-| `404`  | `not-found` (unknown offer, or one that is not a marketplace offer)                                       |
-| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`                                               |
+| Status | Code(s)                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`)                            |
+| `401`  | `unauthorized`                                                                                                |
+| `404`  | `not-found` (unknown offer, one that is not a marketplace offer, or a claimer whose account no longer exists) |
+| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`                                                   |
 
 ### `DELETE /exchanges/:id`
 

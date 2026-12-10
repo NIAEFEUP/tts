@@ -95,6 +95,15 @@ describe('exchange claim routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
   })
 
+  it('answers 404 for an unknown offer', async () => {
+    const { post } = claimApp()
+
+    const { status, body } = await post('/v1/exchanges/missing/claim')
+
+    expect(status).toBe(404)
+    expect(body).toMatchObject({ code: 'not-found' })
+  })
+
   it('answers an urgent request id like an unknown one, so private requests stay hidden', async () => {
     // With the period closed, so the answer proves the period is not checked
     // before the offer type.

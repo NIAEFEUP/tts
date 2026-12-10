@@ -246,7 +246,7 @@ export type ExchangeRepository = {
    * the live `PENDING` cycle and every one of its items to `CANCELLED` with
    * `reason`, then reopens the offer (`OPEN`, `targetUserId` cleared) so it can
    * be claimed again. No row is deleted. The caller has already checked who
-   * may withdraw, against `targetUserId`, which is re-checked under the lock.
+   * may withdraw, against `cycleId`, which is re-checked under the lock.
    */
   withdrawClaim(input: WithdrawClaimRequest): Promise<WithdrawClaimOutcome>
   /**
