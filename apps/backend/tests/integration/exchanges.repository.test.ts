@@ -506,7 +506,11 @@ describeDb('exchange repository against the database', () => {
   it('withdraws a claim, reopening the offer so it can be claimed again', async () => {
     const { offer, cycle } = await createClaimedOffer()
 
-    const outcome = await exchanges.withdrawClaim({ offerId: offer.id, reason: 'Claim withdrawn by the claimer' })
+    const outcome = await exchanges.withdrawClaim({
+      offerId: offer.id,
+      reason: 'Claim withdrawn by the claimer',
+      targetUserId: SECOND_USER_ID,
+    })
 
     expect(outcome).toMatchObject({ kind: 'withdrawn', offer: { status: 'OPEN', targetUserId: null } })
     const items = await itemRows(cycle.id)
@@ -532,8 +536,33 @@ describeDb('exchange repository against the database', () => {
     await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
     const open = await createTestOffer('URGENT')
 
-    expect(await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test' })).toEqual({ kind: 'cycle-accepted' })
-    expect(await exchanges.withdrawClaim({ offerId: open.id, reason: 'test' })).toEqual({ kind: 'no-live-cycle' })
+    expect(await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', targetUserId: SECOND_USER_ID })).toEqual({
+      kind: 'cycle-accepted',
+    })
+    expect(await exchanges.withdrawClaim({ offerId: open.id, reason: 'test', targetUserId: null })).toEqual({
+      kind: 'no-live-cycle',
+    })
+  })
+
+  it('refuses a withdrawal authorised against a claimer who was replaced, keeping the new claim', async () => {
+    // The request read the offer while an earlier claimer held it; by the time
+    // it takes the lock, SECOND_USER_ID has claimed it instead.
+    const { offer, cycle } = await createClaimedOffer()
+    const before = await exchangeTableCounts()
+
+    const outcome = await exchanges.withdrawClaim({
+      offerId: offer.id,
+      reason: 'Claim withdrawn by the claimer',
+      targetUserId: 'earlier-claimer',
+    })
+
+    expect(outcome).toEqual({ kind: 'claim-changed' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'MATCHED',
+      targetUserId: SECOND_USER_ID,
+      cycle: { id: cycle.id, status: 'PENDING' },
+    })
+    expect(await exchangeTableCounts()).toEqual(before)
   })
 
   it('accepts one side, mirroring the timestamp on the participant, and keeps the cycle pending', async () => {

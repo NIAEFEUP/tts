@@ -3,6 +3,7 @@ import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchang
 export type WithdrawClaimFailure =
   | { kind: 'not-found' }
   | { kind: 'forbidden' }
+  | { kind: 'claim-changed' }
   | { kind: 'no-pending-cycle' }
   | { kind: 'cycle-accepted' }
 
@@ -26,20 +27,23 @@ export function createWithdrawClaim(deps: { exchanges: ExchangeRepository }) {
     const isCreator = offer.creatorId === actor.id
     if (!isClaimer && !isCreator && !actor.isAdmin) return { kind: 'forbidden' }
 
-    // The offer and cycle states are checked by the repository, under the
-    // offer lock.
+    // The claimer can change between this read and the repository's lock. The
+    // repository re-checks it under the lock, so a claimer who was replaced in
+    // between cannot cancel the new claimer's swap.
     const reason = isClaimer
       ? 'Claim withdrawn by the claimer'
       : isCreator
         ? 'Claim rejected by the offer creator'
         : 'Claim withdrawn by an admin'
-    const outcome = await deps.exchanges.withdrawClaim({ offerId, reason })
+    const outcome = await deps.exchanges.withdrawClaim({ offerId, reason, targetUserId: offer.targetUserId })
 
     switch (outcome.kind) {
       case 'withdrawn':
         return { kind: 'ok', offer: outcome.offer }
       case 'offer-not-found':
         return { kind: 'not-found' }
+      case 'claim-changed':
+        return { kind: 'claim-changed' }
       case 'no-live-cycle':
         return { kind: 'no-pending-cycle' }
       case 'cycle-accepted':

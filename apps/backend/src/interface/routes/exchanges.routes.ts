@@ -199,6 +199,8 @@ function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): Ht
       return httpError.notFound(`Exchange offer ${id} not found`)
     case 'forbidden':
       return httpError.forbidden()
+    case 'claim-changed':
+      return new HttpError('claim-changed', 'The claim on this offer changed; reload it and try again', 409)
     case 'no-pending-cycle':
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to withdraw', 409)
     case 'cycle-accepted':

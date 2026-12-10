@@ -239,6 +239,7 @@ export function createExchangesApp({
     async withdrawClaim(input) {
       const offer = store.get(input.offerId)
       if (!offer) return { kind: 'offer-not-found' }
+      if (offer.targetUserId !== input.targetUserId) return { kind: 'claim-changed' }
 
       const cycle = offer.status === 'MATCHED' && offer.cycle?.status !== 'CANCELLED' ? offer.cycle : null
       if (!cycle) return { kind: 'no-live-cycle' }

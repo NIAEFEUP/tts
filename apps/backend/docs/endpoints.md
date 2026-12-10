@@ -1142,6 +1142,10 @@ items stay as `CANCELLED`. To cancel the offer itself, use
 Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
 `Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
 
+If the claim is withdrawn or replaced by another request while this one runs,
+it answers `409 claim-changed` and changes nothing, so a claimer who was just
+replaced cannot cancel the new claimer's swap.
+
 ### `DELETE /exchanges/:id/claim` — response
 
 `200` with the offer, in the same shape as `GET /exchanges/:id`, now `OPEN`.
@@ -1151,7 +1155,7 @@ Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
 | `401`  | `unauthorized`                                         |
 | `403`  | `forbidden` (not the claimer, the creator or an admin) |
 | `404`  | `not-found`                                            |
-| `409`  | `no-pending-cycle`, `cycle-accepted`                   |
+| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`  |
 
 ### `POST /exchanges/:id/accept`
 

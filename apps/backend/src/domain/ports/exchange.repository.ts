@@ -177,11 +177,19 @@ export type CancelOfferOutcome =
 export type WithdrawClaimRequest = {
   offerId: string
   reason: string
+  /**
+   * The claimer the caller was authorised against, as read before the lock.
+   * If the offer's claimer is no longer this one once the lock is taken, the
+   * withdrawal is refused with `claim-changed`.
+   */
+  targetUserId: string | null
 }
 
 export type WithdrawClaimOutcome =
   | { kind: 'withdrawn'; offer: ExchangeRequest }
   | { kind: 'offer-not-found' }
+  /** The claim was withdrawn or replaced since the caller read the offer. */
+  | { kind: 'claim-changed' }
   | { kind: 'no-live-cycle' }
   /** Every participant already accepted, so the swap can no longer be withdrawn. */
   | { kind: 'cycle-accepted' }
@@ -236,7 +244,7 @@ export type ExchangeRepository = {
    * the live `PENDING` cycle and every one of its items to `CANCELLED` with
    * `reason`, then reopens the offer (`OPEN`, `targetUserId` cleared) so it can
    * be claimed again. No row is deleted. The caller has already checked who
-   * may withdraw.
+   * may withdraw, against `targetUserId`, which is re-checked under the lock.
    */
   withdrawClaim(input: WithdrawClaimRequest): Promise<WithdrawClaimOutcome>
   /**
