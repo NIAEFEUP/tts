@@ -23,6 +23,11 @@ export function createWithdrawClaim(deps: { exchanges: ExchangeRepository }) {
     const offer = await deps.exchanges.findById(offerId)
     if (!offer) return { kind: 'not-found' }
 
+    // Checked before the actor: once the claim is gone the claimer is no
+    // longer the claimer, so a repeated withdrawal answers 409, not 403.
+    const liveCycle = offer.status === 'MATCHED' && offer.cycle?.status !== 'CANCELLED' ? offer.cycle : null
+    if (!liveCycle) return { kind: 'no-pending-cycle' }
+
     const isClaimer = offer.targetUserId !== null && offer.targetUserId === actor.id
     const isCreator = offer.creatorId === actor.id
     if (!isClaimer && !isCreator && !actor.isAdmin) return { kind: 'forbidden' }
@@ -30,13 +35,12 @@ export function createWithdrawClaim(deps: { exchanges: ExchangeRepository }) {
     // The claim can change between this read and the repository's lock. The
     // repository re-checks the live cycle under the lock, so a request
     // authorised against an old claim cannot cancel a newer one.
-    const liveCycle = offer.status === 'MATCHED' && offer.cycle?.status !== 'CANCELLED' ? offer.cycle : null
     const reason = isClaimer
       ? 'Claim withdrawn by the claimer'
       : isCreator
         ? 'Claim rejected by the offer creator'
         : 'Claim withdrawn by an admin'
-    const outcome = await deps.exchanges.withdrawClaim({ offerId, reason, cycleId: liveCycle?.id ?? null })
+    const outcome = await deps.exchanges.withdrawClaim({ offerId, reason, cycleId: liveCycle.id })
 
     switch (outcome.kind) {
       case 'withdrawn':

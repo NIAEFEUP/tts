@@ -81,6 +81,16 @@ describe('exchange withdraw-claim routes', () => {
     expect(body).toMatchObject({ code: 'no-pending-cycle' })
   })
 
+  it('answers 409, not 403, when the claimer withdraws twice', async () => {
+    const { del } = createExchangesApp({ sessionUser: CLAIMER, offers: [buildClaimedOffer()] })
+
+    expect((await del(WITHDRAW_PATH)).status).toBe(200)
+    const { status, body } = await del(WITHDRAW_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'no-pending-cycle' })
+  })
+
   it('answers 409 once every participant has accepted the swap', async () => {
     const claimed = buildClaimedOffer()
     if (!claimed.cycle) throw new Error('a claimed offer has a cycle')

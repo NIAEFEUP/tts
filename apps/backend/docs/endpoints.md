@@ -1128,16 +1128,19 @@ Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
 
 Withdraws the claim (or assignment) on an offer: the swap it produced is
 cancelled and the offer goes back to `OPEN` with `targetUserId = null`, so it
-can be claimed again. There is no body. The claimer, the creator or an admin
-may withdraw; anyone else gets `403`. No row is deleted: the old cycle and its
-items stay as `CANCELLED`. To cancel the offer itself, use
-[`DELETE /exchanges/:id`](#delete-exchangesid).
+can be claimed again while its exchange period is open. There is no body. The
+claimer, the creator or an admin may withdraw; anyone else gets `403`. No row
+is deleted: the old cycle and its items stay as `CANCELLED`. To cancel the
+offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
 
 | Offer state                      | Result                                             |
 | -------------------------------- | -------------------------------------------------- |
 | `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
 | `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
 | `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
+
+`no-pending-cycle` is checked before who is asking, so a claimer who withdraws
+twice gets `409` the second time, not `403`.
 
 Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
 `Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
