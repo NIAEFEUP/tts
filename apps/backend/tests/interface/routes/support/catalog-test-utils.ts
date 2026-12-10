@@ -514,6 +514,13 @@ export function createFakeOccurrenceRepository({
 
       return withUnit(occurrence)
     },
+
+    async findHashesByIds(ids) {
+      return occurrences
+        .filter(({ id }) => ids.includes(id))
+        .sort((a, b) => a.id - b.id || b.year - a.year)
+        .map(({ id, year, hash }) => ({ id, year, hash }))
+    },
   }
 }
 

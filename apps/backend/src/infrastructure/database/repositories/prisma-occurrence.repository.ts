@@ -6,7 +6,7 @@ import type { Db } from '@/infrastructure/database/prisma'
 import { COURSE_UNIT_COLUMNS, toOccurrenceWithUnit } from './occurrence-with-unit'
 
 /**
- * The `Occurrence` columns every occurrence read projects. One source of truth:
+ * The columns each full occurrence read projects. One source of truth:
  * a column added or renamed in `contract.prisma` is fixed here once, and all
  * three reads pick it up. `as const` keeps the literal tuple so `.select(...)`
  * stays checked against the contract; `satisfies readonly (keyof Occurrence)[]`
@@ -100,6 +100,15 @@ export function createOccurrenceRepository({ db }: { db: Db }): OccurrenceReposi
       const occurrence = await findOccurrenceWithUnit(db, id, year)
 
       return occurrence ? toOccurrenceWithUnit(occurrence) : null
+    },
+
+    async findHashesByIds(ids) {
+      if (ids.length === 0) return []
+
+      return db.orm.public.Occurrence.where((occurrence) => occurrence.id.in(ids))
+        .select('id', 'year', 'hash')
+        .orderBy([(occurrence) => occurrence.id.asc(), (occurrence) => occurrence.year.desc()])
+        .all()
     },
   }
 }
