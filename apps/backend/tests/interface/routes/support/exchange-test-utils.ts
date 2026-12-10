@@ -231,7 +231,11 @@ export function createExchangesApp({
       const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
       if (cycle?.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
 
-      if (cycle) cancelReasons.set(cycle.id, input.reason)
+      if (cycle) {
+        cancelReasons.set(cycle.id, input.reason)
+        cycle.status = 'CANCELLED'
+        for (const item of cycle.items) item.status = 'CANCELLED'
+      }
       offer.status = 'CANCELLED'
       return { kind: 'cancelled', offer: structuredClone(offer) }
     },
@@ -261,10 +265,11 @@ export function createExchangesApp({
       const own = cycle.items.filter((item) => item.userId === input.userId)
       if (own.length === 0) return { kind: 'not-participant' }
 
-      for (const item of own) {
+      for (const item of own.filter((item) => item.status === 'PENDING')) {
         item.status = 'ACCEPTED'
         item.acceptedAt = ACCEPTED_AT
       }
+      if (cycle.items.every((item) => item.status === 'ACCEPTED')) cycle.status = 'ACCEPTED'
       return { kind: 'accepted', cycle: structuredClone(cycle) }
     },
   }
