@@ -21,9 +21,8 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { ErrorCode, HttpError, VALIDATION_ERROR_MESSAGE, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { MAX_INT4, MIN_INT4, occurrenceIdsSchema } from '@/interface/validators/occurrence-ids.validator'
 import {
-  MAX_INT4,
-  MIN_INT4,
   createExchangeBodySchema,
   exchangeCycleSchema,
   exchangeOfferSchema,
@@ -86,18 +85,6 @@ const classesFilterSchema = t
     return Object.fromEntries(decoded)
   })
   .Encode((filter) => Buffer.from(JSON.stringify(Object.entries(filter))).toString('base64'))
-
-// Comma-separated occurrence ids (the legacy name is kept for the frontend);
-// empty means no filter.
-const occurrenceIdsSchema = t
-  .Transform(t.String({ pattern: '^([0-9]+(,[0-9]+)*)?$' }))
-  .Decode((ids) => {
-    if (ids === '') return []
-    const parsed = ids.split(',').map(Number)
-    if (parsed.some((id) => id > MAX_INT4)) throw invalidQuery()
-    return parsed
-  })
-  .Encode((ids) => ids.join(','))
 
 type ExchangesRoutesDeps = {
   decorator: {
