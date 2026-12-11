@@ -694,8 +694,9 @@ catalog can be synced and the refresh retried. A Sigarra failure (network, login
 or an out-of-contract response) returns `500 internal-error` and leaves the
 enrollments untouched.
 
-Outside production the sync is not configured: the route fails instead of
-replacing rows with a mock or an empty set. Tests inject a fake `ScheduleSync`.
+When either `SIGARRA_USERNAME` or `SIGARRA_PASSWORD` is missing the sync is
+not configured: the route fails instead of replacing rows with a mock or an
+empty set. Tests inject a fake `ScheduleSync`.
 
 ### `GET /users/me/eligible-occurrences` — response
 

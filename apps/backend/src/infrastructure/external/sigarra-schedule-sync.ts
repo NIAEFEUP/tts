@@ -213,13 +213,14 @@ export function createSigarraScheduleSync({
 }
 
 /**
- * Non-production default. Refusing the refresh is safer than replacing rows
- * with a canned or empty set; tests and local setups inject a mock explicitly.
+ * Default when no Sigarra service account is configured. Refusing the refresh
+ * is safer than replacing rows with a canned or empty set; tests and local
+ * setups inject a mock explicitly.
  */
 export function createUnconfiguredScheduleSync(): ScheduleSync {
   return {
     fetchEnrollments: async () => {
-      throw new Error('Schedule sync is not configured outside production')
+      throw new Error('Schedule sync is not configured (either SIGARRA_USERNAME or SIGARRA_PASSWORD is missing)')
     },
   }
 }

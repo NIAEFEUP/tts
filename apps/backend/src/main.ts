@@ -32,6 +32,25 @@ export type AppDependencies = {
   scheduleSync?: ScheduleSync
 }
 
+/**
+ * Chooses the schedule-sync implementation from the configured Sigarra
+ * credentials. Extracted from `createApp` so the selection (real sync in dev
+ * included) can be tested without starting the server or reaching Sigarra.
+ *
+ * Both credentials must be present; when either is missing the route keeps its
+ * unconfigured stub, which fails without touching enrollments.
+ */
+export function createScheduleSync(
+  credentials: { username: string; password: string },
+  override?: ScheduleSync,
+  createReal: (credentials: { username: string; password: string }) => ScheduleSync = createSigarraScheduleSync,
+  createUnconfigured: () => ScheduleSync = createUnconfiguredScheduleSync,
+): ScheduleSync {
+  if (override) return override
+
+  return credentials.username && credentials.password ? createReal(credentials) : createUnconfigured()
+}
+
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
   const defaults = createRepositories(db)
   const config = dependencies.auth?.config ?? loadAuthConfig()
@@ -51,17 +70,8 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
-  // The same Sigarra account backs the dev login and the production refresh.
-  // Outside production the refresh is refused, never replaced with a mock that
-  // could wipe a developer's enrollments.
-  const scheduleSync =
-    dependencies.scheduleSync ??
-    (ENV.NODE_ENV === 'production'
-      ? createSigarraScheduleSync({
-          username: config.devAccount.username,
-          password: config.devAccount.password,
-        })
-      : createUnconfiguredScheduleSync())
+  // The same Sigarra account backs the dev login and the schedule refresh.
+  const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
 
   const app = new Elysia({ adapter: 'Bun' in globalThis ? undefined : node() })
     // Composition root: the interface layer gets its dependencies from the
