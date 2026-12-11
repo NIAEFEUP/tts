@@ -323,6 +323,28 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
     problems.push(`occurrence ${key}: duplicate rows for (id, year)${differing}`)
   }
 
+  // The tts contract is stricter than the scraper's PK: Occurrence carries
+  // @@unique([courseUnitId, year, courseId]), so the dump may not hold two
+  // occurrence ids that resolve to one (course, sigarra_uc_id, year) — the
+  // (id, year) PK above would let both through, and the write would then
+  // fail inside the transaction with a raw DB error instead of this listing.
+  const occurrencesByUnitYear = new Map<string, OccurrenceDump[]>()
+  for (const occurrence of occurrences) {
+    const key = `${occurrence.courseId}:${occurrence.sigarraUcId}:${occurrence.year}`
+    const group = occurrencesByUnitYear.get(key) ?? []
+    group.push(occurrence)
+    occurrencesByUnitYear.set(key, group)
+  }
+  for (const group of occurrencesByUnitYear.values()) {
+    if (group.length < 2) continue
+    const first = group[0]
+    problems.push(
+      `occurrence (course ${first.courseId}, sigarra uc ${first.sigarraUcId}, year ${first.year}): ` +
+        `ids ${group.map((o) => o.id).join(', ')} resolve to one course unit — ` +
+        'Occurrence is @@unique([courseUnitId, year, courseId])',
+    )
+  }
+
   if (problems.length > 0) return { problems, dump: null }
 
   return {

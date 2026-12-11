@@ -317,6 +317,20 @@ describe('catalog ingest', () => {
     expect(problems).toEqual(['occurrence 586990:2026: duplicate rows for (id, year) (courses 22841, 22862)'])
   })
 
+  it('rejects two occurrence ids that resolve to one (course, sigarra_uc_id, year)', () => {
+    // Sigarra reissued pv_ocorrencia_id: distinct dump PKs, same unit+year.
+    // The tts contract forbids what the scraper's PK allows.
+    const { problems, dump } = validateDump(
+      readDump(tempDump({ ...VALID_DUMP, occurrences: [OCC_BD, { ...OCC_BD, id: 587500 }] })).raw,
+    )
+
+    expect(dump).toBeNull()
+    expect(problems).toEqual([
+      'occurrence (course 22841, sigarra uc 12345, year 2026): ids 586990, 587500 resolve to one course unit — ' +
+        'Occurrence is @@unique([courseUnitId, year, courseId])',
+    ])
+  })
+
   it('rejects empty mandatory text fields', () => {
     const { problems } = validateDump(
       readDump(
