@@ -46,6 +46,7 @@ bun run db:init          # Create tables on empty DB
 bun run db:seed          # Seed catalog only (truncates all tables)
 bun run db:seed:demo     # Seed catalog + demo data (truncates all tables)
 bun run db:sync          # Emit contract, apply migrations, advance ref, verify
+bun run catalog:ingest  # Upsert the scraper's v4 database.db into Postgres (non-destructive, production-safe)
 bun run catalog:sync-years # Repair CourseUnit.courseUnitYear from the fixture (non-destructive)
 bun run db:verify        # Verify live DB matches contract
 bun run db:studio        # Open Prisma Studio

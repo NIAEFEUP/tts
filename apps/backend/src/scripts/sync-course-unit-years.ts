@@ -10,6 +10,12 @@
 // alone. It runs against any DATABASE_URL, unlike `db:seed` / `db:seed:demo`,
 // which truncate every table and refuse non-loopback hosts.
 //
+// A fixture unit without a clean database match splits two ways, by risk:
+// no row at all is harmless — there is nothing to update, so it only warns
+// (run `catalog:ingest` to add the missing units) — while several candidate
+// rows are dangerous, because guessing which one to update could corrupt the
+// wrong row, and that case still aborts before anything is written.
+//
 // Run: bun run catalog:sync-years
 
 import { db } from '@/infrastructure/database/prisma'
@@ -56,15 +62,20 @@ async function main(): Promise<void> {
       }
     }
 
-    // Abort before writing anything when the database does not line up with the
-    // fixture: guessing which unit to update is worse than leaving it untouched.
-    if (unmatched.length > 0 || ambiguous.length > 0) {
-      const problems = [
-        unmatched.length > 0 ? `no matching CourseUnit for:\n  ${unmatched.join('\n  ')}` : '',
-        ambiguous.length > 0 ? `ambiguous natural key for:\n  ${ambiguous.join('\n  ')}` : '',
-      ].filter(Boolean)
+    // A fixture unit with no database row updates nothing, so nothing is at
+    // risk: warn and keep going (`catalog:ingest` adds the missing units).
+    // A fixture unit with SEVERAL candidate rows is the dangerous case —
+    // guessing which one to update is worse than leaving them all untouched —
+    // so it still aborts before anything is written.
+    if (unmatched.length > 0) {
+      console.warn(
+        `No CourseUnit for ${unmatched.length} fixture unit(s) — run \`bun run catalog:ingest\` to add them:\n` +
+          `  ${unmatched.join('\n  ')}`,
+      )
+    }
 
-      throw new Error(`Cannot sync catalog years — ${problems.join('\n')}`)
+    if (ambiguous.length > 0) {
+      throw new Error(`Cannot sync catalog years — ambiguous natural key for:\n  ${ambiguous.join('\n  ')}`)
     }
 
     if (updates.length > 0) {
@@ -75,9 +86,10 @@ async function main(): Promise<void> {
       })
     }
 
+    const matched = fixture.courseUnits.length - unmatched.length
     console.log(
-      `Catalog years synced: ${updates.length} updated, ` +
-        `${fixture.courseUnits.length - updates.length} already correct.`,
+      `Catalog years synced: ${updates.length} updated, ${matched - updates.length} already correct, ` +
+        `${unmatched.length} unmatched.`,
     )
   } finally {
     await db.close()
