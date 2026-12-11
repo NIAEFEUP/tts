@@ -148,6 +148,60 @@ describeDb('exchange repository against the database', () => {
     expect(admin.data.find((offer) => offer.id === privateOffer.id)).not.toHaveProperty('message')
   })
 
+  it('excludes disjoint classes and offers from another occurrence', async () => {
+    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    const market = { creatorId: TEST_USER_ID, type: 'MARKETPLACE' } as const
+    const reference = await db.orm.public.ExchangeRequest.create({ ...market, ...move })
+    const extraClasses = await db.orm.public.Class.createAll([
+      { occurrenceId, occurrenceYear, name: 'DB Exchange Test A' },
+      { occurrenceId, occurrenceYear, name: 'DB Exchange Test B' },
+    ])
+    const extraIds = extraClasses.map(({ id }) => id)
+
+    try {
+      const otherClasses = await db.orm.public.Class.where((row) => row.occurrenceId.neq(occurrenceId))
+        .orderBy([(row) => row.occurrenceId.asc(), (row) => row.occurrenceYear.asc(), (row) => row.id.asc()])
+        .all()
+      const otherFrom = otherClasses.find((row, index) => {
+        const next = otherClasses[index + 1]
+        return next?.occurrenceId === row.occurrenceId && next.occurrenceYear === row.occurrenceYear
+      })
+      if (!otherFrom) throw new Error('Expected a second class pair in the demo catalog')
+      const otherTo = otherClasses[otherClasses.indexOf(otherFrom) + 1]
+
+      const disjoint = await db.orm.public.ExchangeRequest.create({
+        ...market,
+        ...move,
+        fromClassId: extraIds[0],
+        toClassId: extraIds[1],
+      })
+      const shared = await db.orm.public.ExchangeRequest.create({ ...market, ...move, toClassId: extraIds[0] })
+      const otherOccurrence = await db.orm.public.ExchangeRequest.create({
+        ...market,
+        occurrenceId: otherFrom.occurrenceId,
+        occurrenceYear: otherFrom.occurrenceYear,
+        fromClassId: otherFrom.id,
+        toClassId: otherTo.id,
+      })
+
+      const { data } = await exchanges.findRelated({
+        viewerId: TEST_USER_ID,
+        isAdmin: false,
+        offer: reference,
+        page: 1,
+        limit: 100,
+      })
+
+      const ids = data.map(({ id }) => id)
+      expect(ids).toContain(shared.id)
+      expect(ids).not.toContain(disjoint.id)
+      expect(ids).not.toContain(otherOccurrence.id)
+    } finally {
+      await removeTestOffers()
+      await db.orm.public.Class.where((row) => row.id.in(extraIds)).deleteAll()
+    }
+  })
+
   it('creates a marketplace offer and reads it back', async () => {
     const result = await exchanges.createOffer({
       creatorId: TEST_USER_ID,
