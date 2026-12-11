@@ -1,5 +1,5 @@
 import useSWR from 'swr'
-import api from '../api/backend'
+import occurrenceService from '../api/services/occurrenceService'
 import { CourseInfo } from '../@types'
 
 /**
@@ -14,8 +14,8 @@ const fetchAndVerifyCourseUnitHashes = async (courseUnits: CourseInfo[]) => {
 
   const ids = courseUnits.map((course) => course.id)
   try {
-    const response = await api.getCourseUnitHashes(ids)
-    const currentHashes: Record<number, string> = response
+    const yearsById = new Map(courseUnits.map((course) => [course.id, course.occurrenceYear]))
+    const currentHashes = await occurrenceService.getHashes(ids, yearsById)
 
     const mismatchedMap = new Map<number, string>()
 
