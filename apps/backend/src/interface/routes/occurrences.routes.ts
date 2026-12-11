@@ -26,6 +26,7 @@ import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { occurrenceIdsQuerySchema, parseOccurrenceIds } from '@/interface/validators/occurrence-ids.validator'
 import {
   createExchangePeriodSchema,
   exchangePeriodSchema,
@@ -154,11 +155,29 @@ export type OccurrenceRoutesDeps = {
 export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
   new Elysia<'/v1/occurrences', OccurrenceDependencies>({ prefix: '/v1/occurrences' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    // `404: 'ApiError'` below references a named model. Elysia resolves model
+    // Error responses below reference a named model. Elysia resolves model
     // names per-instance, so it must be registered here too — the app-level
     // registration in `openapiPlugin` is only visible when `use()`d as a parent
     // (and it is skipped entirely in production).
     .model({ ApiError: apiError })
+    .get(
+      '/hashes',
+      async ({ repositories, query }) => {
+        const hashes = await repositories.occurrenceRepository.findHashesByIds(parseOccurrenceIds(query.ids))
+        return hashes.map(({ id, year, hash }) => ({ occurrenceId: id, year, hash }))
+      },
+      {
+        // Eden sends array-typed query values as repeated keys. Expose one
+        // comma-separated string and parse it with the shared validator above.
+        query: t.Object({ ids: occurrenceIdsQuerySchema }),
+        response: {
+          200: t.Array(t.Object({ occurrenceId: t.Integer(), year: t.Integer(), hash: t.String() })),
+          401: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['occurrences'], summary: 'List hashes for occurrence IDs' },
+      },
+    )
     // GET /v1/occurrences/587177?year=2025
     // Returns a single occurrence enriched with its course unit's name,
     // acronym, and curricular year. `year` is required because the occurrence id alone is not

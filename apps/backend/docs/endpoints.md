@@ -368,6 +368,27 @@ Occurrence is the concrete instance that carries classes, schedule, periods, and
 - `semester` — `1` or `2`
 - `courseUnit` — course unit id
 
+### `GET /occurrences/hashes` — query and response
+
+Pass comma-separated occurrence IDs in the required `ids` query parameter, for example
+`GET /v1/occurrences/hashes?ids=587177,587179`. IDs must be non-negative integers
+within the PostgreSQL integer range. A missing or malformed parameter returns
+`422 validation-error`.
+
+The response contains the same stored hashes as the full occurrence responses.
+It includes one entry per matching `(occurrenceId, year)`, ordered by occurrence
+ID and then newest year first. Unknown IDs are omitted and repeated IDs yield
+each matching entry once. An empty `ids=` or a list with no matches returns `[]`.
+Compare cached entries by both occurrence ID and academic year. For IDs included
+in the request, a missing pair means that occurrence is unavailable for that year.
+
+```json
+[
+  { "occurrenceId": 587177, "year": 2025, "hash": "hash-bd-2025" },
+  { "occurrenceId": 587179, "year": 2025, "hash": "hash-comp-2025" }
+]
+```
+
 ### `GET /occurrences/:id/periods` — query params
 
 - `year` — academic year, **required**. The occurrence's key is `(id, year)`, so the same id can have different periods in different years.

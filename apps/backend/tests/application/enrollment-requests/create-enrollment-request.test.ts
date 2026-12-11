@@ -32,6 +32,7 @@ const occurrences: OccurrenceRepository = {
   findByCourseUnit: async () => [],
   findByCourse: async () => [],
   findById: async () => OCCURRENCE,
+  findHashesByIds: async () => [],
 }
 
 const periods: ExchangePeriodsRepository = {
@@ -80,7 +81,7 @@ describe('create enrollment request use case', () => {
         isEnrolledInClass: fail,
         replaceForUser: fail,
       },
-      occurrences: { findByCourseUnit: fail, findByCourse: fail, findById: fail },
+      occurrences: { findByCourseUnit: fail, findByCourse: fail, findById: fail, findHashesByIds: fail },
       periods: {
         findById: fail,
         findByOccurrence: fail,

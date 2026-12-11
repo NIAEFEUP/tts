@@ -1,6 +1,7 @@
 import { t, type TSchema } from 'elysia'
 
 import type { ExchangeCycle, ExchangeOfferStatus, ExchangeType, Page } from '@/domain/ports/exchange.repository'
+import { MAX_INT4, MIN_INT4 } from '@/interface/validators/occurrence-ids.validator'
 
 // Wire schemas shared by `/v1/exchanges` and `/v1/users/me/exchanges`. The
 // unions are declared with `satisfies Record<..., TSchema>` so a value added to
@@ -35,10 +36,6 @@ export const pageQuerySchema = {
   page: t.Optional(t.Integer({ minimum: 1, default: 1 })),
   limit: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 10 })),
 }
-
-/** Postgres `integer` range. Every id/year in a move is stored in an int4 column. */
-export const MIN_INT4 = -2147483648
-export const MAX_INT4 = 2147483647
 
 /** The move a marketplace or urgent offer proposes, as `POST /exchanges` receives it. */
 const exchangeMoveSchema = t.Object({

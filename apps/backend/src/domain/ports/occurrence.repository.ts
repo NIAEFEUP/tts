@@ -78,4 +78,7 @@ export type OccurrenceRepository = {
    * separate query.
    */
   findById(id: number, year: number): Promise<OccurrenceWithUnit | null>
+
+  /** Hashes for every matching (id, year), ordered by id and then newest year. */
+  findHashesByIds(ids: number[]): Promise<Pick<Occurrence, 'id' | 'year' | 'hash'>[]>
 }
