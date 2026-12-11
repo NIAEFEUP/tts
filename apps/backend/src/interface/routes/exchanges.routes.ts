@@ -2,6 +2,7 @@ import { Elysia, status, t } from 'elysia'
 
 import { createCreateExchange } from '@/application/use-cases/exchange/create-exchange'
 import type { CreateExchangeFailure } from '@/application/use-cases/exchange/create-exchange'
+import { createGetRelatedExchanges } from '@/application/use-cases/exchange/get-related-exchanges'
 import { createGetExchange } from '@/application/use-cases/exchange/get-exchange'
 import { createClaimOffer } from '@/application/use-cases/exchange/claim-offer'
 import type { ClaimOfferFailure } from '@/application/use-cases/exchange/claim-offer'
@@ -26,6 +27,7 @@ import {
   createExchangeBodySchema,
   exchangeCycleSchema,
   exchangeOfferSchema,
+  exchangeTypeSchema,
   marketplaceTypeSchema,
   offerStatusSchema,
   pageQuerySchema,
@@ -51,6 +53,14 @@ const marketplaceOfferSchema = t.Object({
   // Eden type it as a Date.
   createdAt: t.String({ format: 'date-time' }),
 })
+
+const relatedOfferSchema = t.Intersect([
+  marketplaceOfferSchema,
+  t.Object({
+    type: exchangeTypeSchema,
+    relation: t.Union([t.Literal('compatible'), t.Literal('conflicting')]),
+  }),
+])
 
 // TypeBox reports a throw inside `Decode` as an unknown error (a 500), so the
 // decoder raises the same 422 body a schema mismatch gets.
@@ -306,6 +316,43 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         params: t.Object({ id: t.String({ minLength: 1 }) }),
         response: { 200: exchangeOfferSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
         detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
+      },
+    )
+    .get(
+      '/:id/related',
+      async ({ user, params, query, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const getRelatedExchanges = createGetRelatedExchanges({
+          exchanges: repositories.exchangeRepository,
+          enrollments: repositories.enrollmentRepository,
+        })
+        const result = await getRelatedExchanges(
+          params.id,
+          { id: user.id, isAdmin: isAdmin(user) },
+          { page: query.page ?? 1, limit: query.limit ?? 10 },
+        )
+
+        switch (result.kind) {
+          case 'ok':
+            return toPageResponse(result.offers, (offer) => ({ ...offer, createdAt: offer.createdAt.toISOString() }))
+          case 'not-found':
+            throw httpError.notFound(`Exchange offer ${params.id} not found`)
+          case 'forbidden':
+            throw httpError.forbidden()
+        }
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        query: t.Object(pageQuerySchema),
+        response: {
+          200: pageSchema(relatedOfferSchema),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'List compatible or conflicting offers' },
       },
     )
     .post(

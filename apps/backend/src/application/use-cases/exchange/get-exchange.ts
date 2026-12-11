@@ -3,6 +3,10 @@ import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchang
 /** Why a caller cannot read the offer. */
 export type GetExchangeFailure = { kind: 'not-found' } | { kind: 'forbidden' }
 
+export function canReadExchange(offer: ExchangeRequest, viewer: { id: string; isAdmin: boolean }) {
+  return viewer.isAdmin || offer.creatorId === viewer.id || offer.targetUserId === viewer.id
+}
+
 export type GetExchangeResult = { kind: 'ok'; offer: ExchangeRequest } | GetExchangeFailure
 
 /**
@@ -16,8 +20,7 @@ export function createGetExchange(deps: { exchanges: ExchangeRepository }) {
     const offer = await deps.exchanges.findById(id)
     if (!offer) return { kind: 'not-found' }
 
-    const isParticipant = offer.creatorId === viewer.id || offer.targetUserId === viewer.id
-    if (!isParticipant && !viewer.isAdmin) return { kind: 'forbidden' }
+    if (!canReadExchange(offer, viewer)) return { kind: 'forbidden' }
 
     return { kind: 'ok', offer }
   }

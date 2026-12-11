@@ -77,6 +77,7 @@ function createDeps({
   const exchanges: ExchangeRepository = {
     findForUser: fail,
     findMarketplace: fail,
+    findRelated: fail,
     findById: async () => offer,
     createOffer: fail,
     materialiseCycle: async (input) => {

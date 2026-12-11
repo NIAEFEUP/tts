@@ -12,6 +12,7 @@ import type {
   ExchangeRepository,
   ExchangeRequest,
   ExchangeRequestFilters,
+  MarketplaceOffer,
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
   NewExchangeOffer,
@@ -168,6 +169,24 @@ function requireCreator(row: { id: string; creator: { id: string; name: string }
   return { id: row.creator.id, name: row.creator.name }
 }
 
+function mapMarketplaceOffer(
+  row: Omit<MarketplaceOffer, 'createdAt' | 'creator'> & {
+    createdAt: InstantLike
+    creator: MarketplaceOffer['creator'] | null
+  },
+): MarketplaceOffer {
+  return {
+    id: row.id,
+    creator: requireCreator(row),
+    status: row.status,
+    occurrenceId: row.occurrenceId,
+    occurrenceYear: row.occurrenceYear,
+    fromClassId: row.fromClassId,
+    toClassId: row.toClassId,
+    createdAt: toDate(row.createdAt),
+  }
+}
+
 export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository {
   return {
     async findForUser(userId, filters: ExchangeRequestFilters) {
@@ -241,16 +260,47 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         current: filters.page,
         hasNext: rows.length > filters.limit,
         hasPrevious: filters.page > 1,
-        data: rows.slice(0, filters.limit).map((row) => ({
-          id: row.id,
-          creator: requireCreator(row),
-          status: row.status,
-          occurrenceId: row.occurrenceId,
-          occurrenceYear: row.occurrenceYear,
-          fromClassId: row.fromClassId,
-          toClassId: row.toClassId,
-          createdAt: toDate(row.createdAt),
-        })),
+        data: rows.slice(0, filters.limit).map(mapMarketplaceOffer),
+      }
+    },
+
+    async findRelated({ viewerId, isAdmin, offer, page, limit }) {
+      const classIds = [offer.fromClassId, offer.toClassId]
+      let query = db.orm.public.ExchangeRequest.where({
+        status: 'OPEN',
+        occurrenceId: offer.occurrenceId,
+        occurrenceYear: offer.occurrenceYear,
+      }).where((request) =>
+        and(request.id.neq(offer.id), or(request.fromClassId.in(classIds), request.toClassId.in(classIds))),
+      )
+
+      if (!isAdmin) {
+        query = query.where((request) =>
+          or(
+            request.creatorId.eq(viewerId),
+            request.targetUserId.eq(viewerId),
+            and(
+              request.type.eq('MARKETPLACE'),
+              request.toClass.some((toClass) =>
+                toClass.enrollments.some((enrollment) => enrollment.userId.eq(viewerId)),
+              ),
+            ),
+          ),
+        )
+      }
+
+      const rows = await query
+        .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
+        .limit(limit + 1)
+        .offset((page - 1) * limit)
+        .include('creator', (creator) => creator.select('id', 'name'))
+        .all()
+
+      return {
+        current: page,
+        hasNext: rows.length > limit,
+        hasPrevious: page > 1,
+        data: rows.slice(0, limit).map((row) => ({ ...mapMarketplaceOffer(row), type: row.type })),
       }
     },
 

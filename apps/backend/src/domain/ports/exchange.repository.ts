@@ -105,6 +105,18 @@ export type MarketplaceOffer = {
   createdAt: Date
 }
 
+export type RelatedOffer = MarketplaceOffer & {
+  type: ExchangeType
+}
+
+export type RelatedOfferFilters = {
+  viewerId: string
+  isAdmin: boolean
+  offer: Pick<ExchangeRequest, 'id' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'>
+  page: number
+  limit: number
+}
+
 /** A marketplace or urgent offer to create: one move, stored flat on the offer. */
 export type NewExchangeOffer = {
   creatorId: string
@@ -213,6 +225,7 @@ export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
   findMarketplace(filters: MarketplaceFilters): Promise<Page<MarketplaceOffer>>
+  findRelated(filters: RelatedOfferFilters): Promise<Page<RelatedOffer>>
   /** One offer by id, with its cycle when it has been claimed or assigned. */
   findById(id: string): Promise<ExchangeRequest | null>
   /**

@@ -104,6 +104,49 @@ describeDb('exchange repository against the database', () => {
 
   afterAll(removeTestData)
 
+  it('scopes related offers to open, visible moves of the same occurrence and excludes the reference', async () => {
+    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    const reference = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'MARKETPLACE',
+    })
+    const reverse = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'MARKETPLACE',
+      fromClassId: toClassId,
+      toClassId: fromClassId,
+    })
+    const privateOffer = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'URGENT',
+      message: 'Private justification',
+    })
+    const closed = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'MARKETPLACE',
+      status: 'CANCELLED',
+    })
+    const related = (viewerId: string, isAdmin: boolean) =>
+      exchanges.findRelated({ viewerId, isAdmin, offer: { ...move, id: reference.id }, page: 1, limit: 100 })
+
+    const owner = await related(TEST_USER_ID, false)
+    const stranger = await related(SECOND_USER_ID, false)
+    const admin = await related(SECOND_USER_ID, true)
+    const ids = (page: typeof owner) => page.data.map((offer) => offer.id)
+
+    expect(ids(owner)).toEqual(expect.arrayContaining([reverse.id, privateOffer.id]))
+    expect(ids(stranger)).not.toContain(privateOffer.id)
+    expect(ids(stranger)).not.toContain(reverse.id)
+    expect(ids(admin)).toEqual(expect.arrayContaining([reverse.id, privateOffer.id]))
+    expect(ids(admin)).not.toContain(reference.id)
+    expect(ids(admin)).not.toContain(closed.id)
+    expect(admin.data.find((offer) => offer.id === privateOffer.id)).not.toHaveProperty('message')
+  })
+
   it('creates a marketplace offer and reads it back', async () => {
     const result = await exchanges.createOffer({
       creatorId: TEST_USER_ID,
