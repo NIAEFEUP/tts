@@ -134,7 +134,10 @@ column's temporary default of `0`. In both cases the placeholder is not the real
 `bun run db:sync` runs `catalog:sync-years` automatically whenever that migration is in the
 database's history; if you applied the migration some other way, run the command yourself to copy
 the real years from the fixture. The same command also repairs any `0` rows left by an earlier
-`db:update` without a reset.
+`db:update` without a reset. A fixture unit the database does not have at all (it predates a
+fixture regeneration) is only a warning — run `catalog:ingest` to add the missing units — while a
+fixture unit matching several rows still aborts before anything is written, because guessing
+which row to update is worse than leaving it untouched.
 
 ### Refreshing the whole catalog — `catalog:ingest`
 
