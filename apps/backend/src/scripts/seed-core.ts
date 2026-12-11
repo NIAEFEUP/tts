@@ -259,6 +259,55 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     classIdsByOcc.set(o.id, { a, b })
   }
 
+  // 3b. Give every demo class a TP + PL week so the timetable actually renders.
+  //     Occurrences cycle through Monday–Thursday, so the first four that a
+  //     student is enrolled in never overlap with each other.
+  const slotRows: Array<{
+    id: number
+    lessonType: string
+    dayOfWeek: number
+    startMinute: number
+    durationMin: number
+    location: string
+  }> = []
+  const slotClassRows: Array<{ slotId: number; classId: number }> = []
+  const occurrenceIndexByCourse = new Map<number, number>()
+  let nextSlotId = 1
+
+  for (const o of demoOccurrences) {
+    const idx = occurrenceIndexByCourse.get(o.courseId) ?? 0
+    occurrenceIndexByCourse.set(o.courseId, idx + 1)
+
+    const ids = classIdsByOcc.get(o.id)!
+    const dayOfWeek = 1 + (idx % 4) // 1 = Monday … 4 = Thursday
+    const location = `B${101 + (idx % 20)}`
+    const classStarts = [
+      { classId: ids.a, startMinute: 8 * 60 },
+      { classId: ids.b, startMinute: 11 * 60 },
+    ]
+
+    for (const { classId, startMinute } of classStarts) {
+      for (const [lessonType, offset] of [
+        ['TP', 0],
+        ['PL', 3 * 60],
+      ] as const) {
+        const slotId = nextSlotId++
+        slotRows.push({
+          id: slotId,
+          lessonType,
+          dayOfWeek,
+          startMinute: startMinute + offset,
+          durationMin: 120,
+          location,
+        })
+        slotClassRows.push({ slotId, classId })
+      }
+    }
+  }
+
+  await tx.orm.public.ScheduleSlot.createAll(slotRows)
+  await tx.orm.public.SlotClass.createAll(slotClassRows)
+
   // 4. Enroll each student in the first few occurrences of their own course,
   //    alternating classes so pairs of students end up in opposing classes.
   const occurrencesByCourse = new Map<number, Occurrence[]>()
@@ -286,6 +335,16 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     })
     enrollmentsByStudent.set(s.nmec, mine)
   }
+
+  // The demo admin is the account a developer actually logs into (`ADMIN_UP`),
+  // so give it a schedule too: without enrollments the exchange page has no
+  // units to show. It reuses the first L.EIC occurrences and is not added to
+  // any exchange cycle, so the authored demo exchanges stay untouched.
+  const adminScheduleOccurrences = (occurrencesByCourse.get(22841) ?? []).slice(0, ENROLLMENTS_PER_STUDENT)
+  for (const o of adminScheduleOccurrences) {
+    enrollRows.push({ userId: ADMIN_ID, classId: classIdsByOcc.get(o.id)!.a })
+  }
+
   await tx.orm.public.Enrollment.createAll(enrollRows)
 
   // Participants per occurrence, sorted by NMEC for determinism.
