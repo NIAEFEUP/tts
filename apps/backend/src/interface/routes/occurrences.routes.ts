@@ -32,7 +32,7 @@ import {
   occurrenceWithUnitSchema,
   updateExchangePeriodSchema,
 } from './catalog.schemas'
-import { classWithSlotsSchema, slotDetailsSchema } from './users/schemas'
+import { classWithSlotsSchema, occurrenceStudentSchema, slotDetailsSchema } from './users/schemas'
 
 const occurrenceWithClassesSchema = t.Composite([
   occurrenceWithUnitSchema,
@@ -115,8 +115,9 @@ function periodUseCases(repositories: OccurrenceRepositories) {
 
 // Occurrences are the concrete (course unit, course, academic year) tuples —
 // the place where a course unit is actually taught. The read routes expose
-// the occurrence, its exchange periods, its classes, and its schedule slots;
-// the write routes let a scoped admin manage those periods.
+// the occurrence, its exchange periods, its classes, its schedule slots, and
+// its enrolled-student roster; the write routes let a scoped admin manage
+// those periods.
 //
 // All routes are behind a session (`?`): anonymous callers get a 401 before the
 // handler runs. Write routes additionally require an admin role and a scope
@@ -222,6 +223,32 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'Get occurrence with classes' },
+      },
+    )
+    // GET /v1/occurrences/587177/students?year=2025
+    // The student-facing roster behind the direct-exchange picker: every
+    // student enrolled in a class of this occurrence, with the class they are
+    // in. The caller is omitted so a student cannot exchange with themselves.
+    // Any signed-in user may read it, matching the legacy exchange metadata;
+    // an existing occurrence with no enrollments answers `[]`, and an unknown
+    // (id, year) pair is a 404.
+    .get(
+      '/:id/students',
+      async ({ repositories, user, params, query }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
+        if (!occurrence) throw occurrenceNotFound(params.id)
+
+        return repositories.classRepository.findStudentsByOccurrence(params.id, query.year, {
+          excludeUserId: user.id,
+        })
+      },
+      {
+        response: { 200: t.Array(occurrenceStudentSchema), 401: 'ApiError', 404: 'ApiError' },
+        params: t.Object({ id: t.Integer() }),
+        query: t.Object({ year: t.Integer() }),
+        detail: { tags: ['occurrences'], summary: 'List students enrolled in the occurrence' },
       },
     )
     .post(
