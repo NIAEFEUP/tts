@@ -15,9 +15,7 @@ import { Enrollments } from '../components/exchange/enrollments/Enrollments'
 import { CourseUnitsError } from '../components/exchange/CourseUnitsError'
 import { Tabs } from '../components/ui/new/tabs'
 import { Skeleton } from '../components/ui/skeleton'
-import { AlertCircle } from 'lucide-react'
 
-import { Alert, AlertDescription } from '../components/ui/alert'
 import useStudentRefreshSchedule from '../hooks/useStudentRefreshSchedule'
 import RefreshScheduleButton from '../components/exchange/schedule/RefreshScheduleButton'
 
@@ -55,7 +53,21 @@ const ExchangePage = () => {
 
   const hasEligibleCourseUnits = (enrolledCourseUnits?.length ?? 0) > 0
 
-  const { refreshedSchedule, forceRefreshStudentSchedule, isRefreshingStudentSchedule } = useStudentRefreshSchedule()
+  const { forceRefreshStudentSchedule, isRefreshingStudentSchedule } = useStudentRefreshSchedule()
+
+  // Apply the refreshed schedule to the preview explicitly: SWR can keep the
+  // same cached reference when the GET returns deeply equal data, so the
+  // `[schedule]` effect above may not run. A refresh is also the new baseline.
+  const handleRefreshStudentSchedule = async () => {
+    const schedule = await forceRefreshStudentSchedule()
+    if (!schedule) return
+
+    // The saved classes changed, so an open draft's origin may be stale. Close
+    // it instead of letting the user submit the previous class.
+    setSidebarStatus(ExchangeSidebarStatus.SHOWING_REQUESTS)
+    setExchangeSchedule(schedule)
+    setOriginalExchangeSchedule(schedule)
+  }
 
   useEffect(() => {
     forceScheduleRevalidation()
@@ -71,11 +83,6 @@ const ExchangePage = () => {
     if (creatingRequest) setSidebarStatus(ExchangeSidebarStatus.CREATING_REQUEST)
     else setSidebarStatus(ExchangeSidebarStatus.SHOWING_REQUESTS)
   }, [creatingRequest])
-
-  useEffect(() => {
-    // shortcut: the legacy PUT /student/schedule 404s on the v1 backend; drop this when the refresh moves to v1.
-    if (refreshedSchedule?.schedule) setExchangeSchedule(refreshedSchedule.schedule)
-  }, [refreshedSchedule])
 
   useEffect(() => {
     setLoads((prev) => prev + 1)
@@ -122,7 +129,7 @@ const ExchangePage = () => {
     >
       <div className="block lg:hidden mx-4">
         <RefreshScheduleButton
-          forceRefreshStudentSchedule={forceRefreshStudentSchedule}
+          forceRefreshStudentSchedule={handleRefreshStudentSchedule}
           loadingSchedule={loadingSchedule}
           isRefreshingStudentSchedule={isRefreshingStudentSchedule}
         />
@@ -132,21 +139,12 @@ const ExchangePage = () => {
         {/* Schedule Preview */}
         <div className="lg:min-h-adjusted order-1 col-span-12 min-h-min rounded-sm bg-lightest px-3 py-3 dark:bg-dark lg:col-span-9 2xl:px-5 2xl:py-5  ">
           <div className="h-full w-full">
-            {refreshedSchedule?.noChanges === false && !loadingSchedule && (
-              <>
-                <Alert variant="destructive" className="my-2 mb-4">
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertDescription>O horário reflete trocas que ainda não estão no sigarra</AlertDescription>
-                </Alert>
-              </>
-            )}
-
             <ExchangeSchedule
               refresh={
                 !loadingSchedule && (
                   <div className="hidden md:block">
                     <RefreshScheduleButton
-                      forceRefreshStudentSchedule={forceRefreshStudentSchedule}
+                      forceRefreshStudentSchedule={handleRefreshStudentSchedule}
                       loadingSchedule={loadingSchedule}
                       isRefreshingStudentSchedule={isRefreshingStudentSchedule}
                     />

@@ -45,8 +45,20 @@ const getMySchedule = async (): Promise<ClassDescriptor[]> => {
   return data.map(toClassDescriptor)
 }
 
+/**
+ * Resyncs the student's enrollments from Sigarra. The route replaces the
+ * enrollments before answering but does not return the schedule, so callers
+ * must revalidate `getMySchedule` afterwards.
+ */
+const refreshMySchedule = async () => {
+  const { data, error } = await client.v1.users.me.schedule.refresh.put()
+  if (error) throw error
+  return data
+}
+
 const scheduleService = {
   getMySchedule,
+  refreshMySchedule,
 }
 
 export default scheduleService
