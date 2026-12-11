@@ -77,7 +77,9 @@ export type ClassRepository = {
    * occurrence. Pass the session user's id in `excludeUserId` so a student
    * cannot exchange with themselves; omitting it returns the whole roster.
    * An existing occurrence with no enrollments returns an empty array.
-   * Results are ordered by class name, then student name, then NMEC.
+   * Results are ordered by class name, then student name, then NMEC; a student
+   * enrolled in several classes of the occurrence appears once, with the first
+   * class in that order.
    */
   findStudentsByOccurrence(
     occurrenceId: number,

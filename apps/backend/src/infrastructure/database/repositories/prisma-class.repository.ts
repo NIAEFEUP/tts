@@ -178,7 +178,7 @@ export function createClassRepository({ db }: { db: Db }): ClassRepository {
       const usersById = new Map(users.map((user) => [user.id, user] as const))
       const classNamesById = new Map(classes.map((classRow) => [classRow.id, classRow.name] as const))
 
-      return roster
+      const students = roster
         .map((enrollment) => {
           const user = usersById.get(enrollment.userId)
           if (!user) throw new Error(`User ${enrollment.userId} not found`)
@@ -189,6 +189,15 @@ export function createClassRepository({ db }: { db: Db }): ClassRepository {
           return { id: user.id, name: user.name, classId: enrollment.classId, className }
         })
         .sort(compareOccurrenceStudents)
+
+      // A student can hold several classes in one occurrence (T + TP), but the
+      // picker lists people: keep the first class in the sorted order.
+      const byId = new Map<string, OccurrenceStudent>()
+      for (const student of students) {
+        if (!byId.has(student.id)) byId.set(student.id, student)
+      }
+
+      return [...byId.values()]
     },
   }
 }

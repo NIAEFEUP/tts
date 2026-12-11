@@ -538,7 +538,7 @@ export function createFakeClassRepository({
     async findStudentsByOccurrence(occurrenceId, occurrenceYear, options) {
       const excludeUserId = options?.excludeUserId
 
-      return classes
+      const students = classes
         .filter((classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear)
         .flatMap((classRow) =>
           (classStudents[classRow.id] ?? []).map((student) => ({
@@ -552,6 +552,15 @@ export function createFakeClassRepository({
         .sort(
           (a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
         )
+
+      // A student can hold several classes in one occurrence (T + TP), but the
+      // picker lists people: keep the first class in the sorted order.
+      const byId = new Map<string, (typeof students)[number]>()
+      for (const student of students) {
+        if (!byId.has(student.id)) byId.set(student.id, student)
+      }
+
+      return [...byId.values()]
     },
   }
 }

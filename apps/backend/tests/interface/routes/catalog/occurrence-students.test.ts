@@ -9,8 +9,6 @@ import {
   registerCatalogAuthGuard,
 } from '../support/catalog-test-utils'
 
-const { app, get } = createCatalogApp()
-
 const PATH = '/v1/occurrences/587177/students?year=2025'
 
 /**
@@ -21,6 +19,9 @@ const PATH = '/v1/occurrences/587177/students?year=2025'
 function signedInAs(id: string) {
   return createCatalogApp({ user: { ...TEST_USER, id } })
 }
+
+// A bare, non-enrolled NMEC, matching the ids the auth flow stores.
+const { app, get } = signedInAs('209999999')
 
 describe('occurrence students route', () => {
   registerCatalogAuthGuard(app, [PATH])
@@ -43,15 +44,6 @@ describe('occurrence students route', () => {
 
     expect(status).toBe(200)
     expect(body).toEqual([{ id: '202054321', name: 'Bruno Costa', classId: 501, className: '1LEIC01' }])
-  })
-
-  it('is readable by a signed-in student who is not enrolled in the occurrence', async () => {
-    const { get: getAsOutsider } = signedInAs('209999999')
-
-    const { status, body } = await getAsOutsider(PATH)
-
-    expect(status).toBe(200)
-    expect(body).toHaveLength(2)
   })
 
   it('only returns students of the requested (id, year)', async () => {
@@ -95,6 +87,27 @@ describe('occurrence students route', () => {
       { id: '202000009', name: 'Ana Silva', classId: 702, className: '1LEIC01' },
       { id: '202000004', name: 'Ana Silva', classId: 701, className: '1LEIC02' },
       { id: '202000003', name: 'Zé Alves', classId: 701, className: '1LEIC02' },
+    ])
+  })
+
+  it('lists a student in several classes of the occurrence once, keeping the first class', async () => {
+    // A student can hold T and TP classes in one occurrence; the picker lists
+    // people, so only the first class in the sorted order survives.
+    const classes = [makeClass({ id: 801, name: '1LEIC01' }), makeClass({ id: 802, name: '1LEIC02' })]
+    const classStudents: Record<number, EnrolledStudent[]> = {
+      801: [{ id: '202000001', name: 'Ana Silva' }],
+      802: [
+        { id: '202000001', name: 'Ana Silva' },
+        { id: '202000002', name: 'Bruno Costa' },
+      ],
+    }
+    const { get: getDeduped } = createCatalogApp({ classes, classStudents })
+
+    const { body } = await getDeduped(PATH)
+
+    expect(body).toEqual([
+      { id: '202000001', name: 'Ana Silva', classId: 801, className: '1LEIC01' },
+      { id: '202000002', name: 'Bruno Costa', classId: 802, className: '1LEIC02' },
     ])
   })
 
