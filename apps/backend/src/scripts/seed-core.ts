@@ -87,6 +87,9 @@ const EXCHANGE_CLOSES = Temporal.Instant.from('2026-12-20T23:59:59Z')
 /** How many of a course's occurrences each student is enrolled in. */
 const ENROLLMENTS_PER_STUDENT = 4
 
+/** Weekdays the demo timetable can use without overlapping an enrollment. */
+const DEMO_WEEKDAYS = 4
+
 // --- Reset ------------------------------------------------------------------
 
 async function reset(tx: Tx): Promise<void> {
@@ -259,9 +262,30 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     classIdsByOcc.set(o.id, { a, b })
   }
 
-  // 3b. Give every demo class a TP + PL week so the timetable actually renders.
-  //     Occurrences cycle through Monday–Thursday, so the first four that a
-  //     student is enrolled in never overlap with each other.
+  // 4. Enroll each student in the first few occurrences of their own course,
+  //    alternating classes so pairs of students end up in opposing classes.
+  const occurrencesByCourse = new Map<number, Occurrence[]>()
+  for (const o of [...fixture.occurrences].sort((x, y) => x.id - y.id)) {
+    const list = occurrencesByCourse.get(o.courseId) ?? []
+    list.push(o)
+    occurrencesByCourse.set(o.courseId, list)
+  }
+
+  // 4b. Give every demo class a TP + PL week so the timetable renders. The
+  //     weekday follows the same sorted per-course list used for enrollment,
+  //     so the first `ENROLLMENTS_PER_STUDENT` units never overlap — even if
+  //     the fixture order changes. Extend the cycle before raising the count.
+  if (ENROLLMENTS_PER_STUDENT > DEMO_WEEKDAYS) {
+    throw new Error(
+      `The demo timetable has ${DEMO_WEEKDAYS} non-overlapping weekdays; keep ENROLLMENTS_PER_STUDENT <= ${DEMO_WEEKDAYS}.`,
+    )
+  }
+
+  const occurrenceIndexByCourse = new Map<number, number>()
+  for (const list of occurrencesByCourse.values()) {
+    list.forEach((o, i) => occurrenceIndexByCourse.set(o.id, i))
+  }
+
   const slotRows: Array<{
     id: number
     lessonType: string
@@ -271,15 +295,13 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     location: string
   }> = []
   const slotClassRows: Array<{ slotId: number; classId: number }> = []
-  const occurrenceIndexByCourse = new Map<number, number>()
   let nextSlotId = 1
 
   for (const o of demoOccurrences) {
-    const idx = occurrenceIndexByCourse.get(o.courseId) ?? 0
-    occurrenceIndexByCourse.set(o.courseId, idx + 1)
+    const idx = occurrenceIndexByCourse.get(o.id) ?? 0
 
     const ids = classIdsByOcc.get(o.id)!
-    const dayOfWeek = 1 + (idx % 4) // 1 = Monday … 4 = Thursday
+    const dayOfWeek = 1 + (idx % DEMO_WEEKDAYS) // 1 = Monday … 7 = Sunday
     const location = `B${101 + (idx % 20)}`
     const classStarts = [
       { classId: ids.a, startMinute: 8 * 60 },
@@ -307,15 +329,6 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
 
   await tx.orm.public.ScheduleSlot.createAll(slotRows)
   await tx.orm.public.SlotClass.createAll(slotClassRows)
-
-  // 4. Enroll each student in the first few occurrences of their own course,
-  //    alternating classes so pairs of students end up in opposing classes.
-  const occurrencesByCourse = new Map<number, Occurrence[]>()
-  for (const o of [...fixture.occurrences].sort((x, y) => x.id - y.id)) {
-    const list = occurrencesByCourse.get(o.courseId) ?? []
-    list.push(o)
-    occurrencesByCourse.set(o.courseId, list)
-  }
 
   const enrollRows: Array<{ userId: string; classId: number }> = []
   const enrollmentsByStudent = new Map<string, Array<{ occurrenceId: number; classId: number }>>()
