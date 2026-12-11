@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  applyPlan,
   planCatalog,
   readDump,
   summarizePlan,
@@ -13,6 +14,7 @@ import {
   writeV4Dump,
   type DbState,
   type Dump,
+  type IngestTx,
   type V4DumpData,
 } from '@/scripts/ingest-catalog-core'
 
@@ -664,6 +666,127 @@ describe('catalog ingest', () => {
     expect(
       plan.occurrences.find(({ occurrence }) => occurrence.id === 586990 && occurrence.year === 2026)?.action,
     ).toEqual({ kind: 'unchanged' })
+  })
+
+  // -- applying (the write layer) ---------------------------------------------
+
+  it('applyPlan creates, adopts, re-points and never touches hash', async () => {
+    const db: DbState = {
+      ...EMPTY_DB,
+      faculties: [FACULTY],
+      courses: [COURSE_L, COURSE_M],
+      facultyCourses: [],
+      courseUnits: [
+        // A pre-v4 row the plan adopts for the dump's BD (12345).
+        {
+          id: 7,
+          courseId: 22841,
+          acronym: 'BD',
+          name: 'Bases de Dados',
+          semester: 1,
+          courseUnitYear: 1,
+          sigarraUcId: null,
+        },
+      ],
+      occurrences: [
+        // BD 2026 exists with an ects drift and a real (future) sync hash.
+        { id: 586990, year: 2026, courseUnitId: 7, courseId: 22841, ects: 5, url: OCC_BD.url, hash: 'a-real-hash' },
+      ],
+    }
+    const plan = planCatalog(db, loadDump(tempDump(VALID_DUMP)))
+
+    // A fake tx implementing exactly the surface applyPlan uses: it records
+    // every call, and CourseUnit.createAll answers with invented ids — what
+    // the real client returns from INSERT ... RETURNING.
+    const writes: Array<{ model: string; op: string; filter?: unknown; data: unknown }> = []
+    const record = (model: string, op: string, data: unknown, filter?: unknown): PromiseLike<unknown> => {
+      writes.push({ model, op, filter, data })
+      return Promise.resolve(null)
+    }
+    const tx: IngestTx = {
+      orm: {
+        public: {
+          Faculty: {
+            create: (data) => record('Faculty', 'create', data),
+            where: (filter) => ({ update: (data) => record('Faculty', 'update', data, filter) }),
+          },
+          Course: {
+            create: (data) => record('Course', 'create', data),
+            where: (filter) => ({ update: (data) => record('Course', 'update', data, filter) }),
+          },
+          FacultyCourse: {
+            createAll: (data) => record('FacultyCourse', 'createAll', data),
+          },
+          CourseUnit: {
+            where: (filter) => ({ update: (data) => record('CourseUnit', 'update', data, filter) }),
+            createAll: (data) => {
+              writes.push({ model: 'CourseUnit', op: 'createAll', data })
+              return Promise.resolve(data.map((row, index) => ({ ...row, id: 100 + index })))
+            },
+          },
+          Occurrence: {
+            create: (data) => record('Occurrence', 'create', data),
+            where: (filter) => ({ update: (data) => record('Occurrence', 'update', data, filter) }),
+          },
+        },
+      },
+    }
+
+    await applyPlan(tx, plan)
+
+    const find = (model: string, op: string) => writes.filter((w) => w.model === model && w.op === op)
+
+    // The faculty and both courses already exist: nothing may touch them.
+    expect(writes.filter((w) => w.model === 'Faculty' || w.model === 'Course')).toEqual([])
+
+    // Missing faculty-course links are created.
+    expect(find('FacultyCourse', 'createAll')[0]?.data).toEqual([
+      { facultyId: 'feup', courseId: 22841 },
+      { facultyId: 'feup', courseId: 22862 },
+    ])
+
+    // The adopted row is updated in place and stamped with the dump's id.
+    expect(find('CourseUnit', 'update')).toEqual([
+      {
+        model: 'CourseUnit',
+        op: 'update',
+        filter: { id: 7 },
+        data: {
+          acronym: 'BD',
+          name: 'Bases de Dados',
+          semester: 1,
+          courseUnitYear: 2,
+          sigarraUcId: 12345,
+        },
+      },
+    ])
+
+    // The unit with no row is created, and its fresh id is what the new
+    // occurrences point at (adopted BD keeps row 7).
+    expect(find('CourseUnit', 'createAll')[0]?.data).toEqual([
+      {
+        courseId: 22841,
+        acronym: 'IPC',
+        name: 'Interação Pessoa Computador',
+        semester: 1,
+        courseUnitYear: 3,
+        sigarraUcId: 12346,
+      },
+    ])
+    expect(find('Occurrence', 'create').map((w) => w.data)).toEqual([
+      { id: 586990, year: 2025, courseUnitId: 7, courseId: 22841, ects: 6, url: OCC_BD.url },
+      { id: 587000, year: 2026, courseUnitId: 100, courseId: 22841, ects: 4.5, url: OCC_IPC.url },
+    ])
+
+    // The existing occurrence is updated — ects corrected, hash untouched.
+    expect(find('Occurrence', 'update')).toEqual([
+      {
+        model: 'Occurrence',
+        op: 'update',
+        filter: { id: 586990, year: 2026 },
+        data: { courseUnitId: 7, courseId: 22841, ects: 6, url: OCC_BD.url },
+      },
+    ])
   })
 
   // -- stale reporting --------------------------------------------------------

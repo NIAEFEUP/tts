@@ -38,10 +38,10 @@ import { fileURLToPath } from 'node:url'
 import { db } from '@/infrastructure/database/prisma'
 
 import {
+  applyPlan,
   planCatalog,
   readDump,
   summarizePlan,
-  unitKey,
   validateDump,
   type CatalogPlan,
   type DbState,
@@ -51,8 +51,6 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 // Repo root, same convention as scripts/extract-catalog.ts — that file lives
 // one directory less deep, hence its three ../ to our four.
 const DEFAULT_SOURCE = resolve(HERE, '../../../../database.db')
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 // --- arguments ---------------------------------------------------------------
 
@@ -107,114 +105,6 @@ async function readDbState(): Promise<DbState> {
   ).all()
 
   return { faculties, courses, facultyCourses, courseUnits, occurrences }
-}
-
-// --- the write phase -----------------------------------------------------------
-
-async function applyPlan(tx: Tx, plan: CatalogPlan): Promise<void> {
-  // Order matters: faculties and courses first (links and units reference
-  // them), course units before occurrences (occurrences re-point at them).
-
-  for (const { faculty, action } of plan.faculties) {
-    if (action.kind === 'create') {
-      await tx.orm.public.Faculty.create({ acronym: faculty.acronym, name: faculty.name })
-    } else if (action.kind === 'update') {
-      await tx.orm.public.Faculty.where({ acronym: faculty.acronym }).update({ name: faculty.name })
-    }
-  }
-
-  for (const { course, action } of plan.courses) {
-    if (action.kind === 'create') {
-      await tx.orm.public.Course.create({
-        id: course.id,
-        acronym: course.acronym,
-        name: course.name,
-        courseType: course.courseType,
-        year: course.year,
-        url: course.url,
-      })
-    } else if (action.kind === 'update') {
-      await tx.orm.public.Course.where({ id: course.id }).update({
-        acronym: course.acronym,
-        name: course.name,
-        courseType: course.courseType,
-        year: course.year,
-        url: course.url,
-      })
-    }
-  }
-
-  if (plan.facultyCourseCreates.length > 0) {
-    await tx.orm.public.FacultyCourse.createAll(plan.facultyCourseCreates)
-  }
-
-  for (const { unit, action } of plan.courseUnits) {
-    if (action.kind !== 'update') continue
-    await tx.orm.public.CourseUnit.where({ id: action.rowId }).update({
-      acronym: unit.acronym,
-      name: unit.name,
-      semester: unit.semester,
-      courseUnitYear: unit.courseUnitYear,
-      sigarraUcId: unit.sigarraUcId,
-    })
-  }
-
-  const creates = plan.courseUnits.filter(({ action }) => action.kind === 'create')
-  const createdUnits =
-    creates.length > 0
-      ? await tx.orm.public.CourseUnit.createAll(
-          creates.map(({ unit }) => ({
-            courseId: unit.courseId,
-            acronym: unit.acronym,
-            name: unit.name,
-            semester: unit.semester,
-            courseUnitYear: unit.courseUnitYear,
-            sigarraUcId: unit.sigarraUcId,
-          })),
-        )
-      : []
-
-  // Resolve every dump unit to its Postgres row id: matched rows are known
-  // here, created rows come back from createAll (keyed by content, not by
-  // result order — INSERT ... RETURNING ordering is not contractual).
-  const unitIdByKey = new Map<string, number>()
-  for (const { unit, action } of plan.courseUnits) {
-    if (action.kind === 'update' || action.kind === 'unchanged') {
-      unitIdByKey.set(unitKey(unit.courseId, unit.sigarraUcId), action.rowId)
-    }
-  }
-  for (const row of createdUnits) {
-    // The plan only creates units with a sigarra id; the guard convinces the
-    // compiler of what the insert just proved.
-    if (row.sigarraUcId === null) {
-      throw new Error(`Created course unit ${row.id} lost its sigarra id — plan is inconsistent`)
-    }
-    unitIdByKey.set(unitKey(row.courseId, row.sigarraUcId), row.id)
-  }
-
-  for (const { occurrence, action } of plan.occurrences) {
-    if (action.kind !== 'create' && action.kind !== 'update') continue
-    const courseUnitId = unitIdByKey.get(action.unitKey)
-    if (courseUnitId === undefined) {
-      throw new Error(
-        `No Postgres CourseUnit for occurrence ${occurrence.id}/${occurrence.year} — plan is inconsistent`,
-      )
-    }
-    // `hash` is never written: the dump always carries '' and the column's
-    // default covers new rows, so a real hash stored by a future schedule
-    // sync survives the ingest (the planner ignores it too).
-    const values = {
-      courseUnitId,
-      courseId: occurrence.courseId,
-      ects: occurrence.ects,
-      url: occurrence.url,
-    }
-    if (action.kind === 'create') {
-      await tx.orm.public.Occurrence.create({ id: occurrence.id, year: occurrence.year, ...values })
-    } else {
-      await tx.orm.public.Occurrence.where({ id: occurrence.id, year: occurrence.year }).update(values)
-    }
-  }
 }
 
 // --- reporting ----------------------------------------------------------------

@@ -147,10 +147,13 @@ against production. Everything the v4 scraper promises is validated before any w
 integrity, the `L | MI | M | D` course-type vocabulary, curricular years in 1..6, numeric ects,
 duplicate keys); a dump that fails prints every problem and exits non-zero having written nothing.
 Course units are matched by `(courseId, sigarraUcId)`, falling back to the legacy
-`(courseId, acronym, semester)` key so pre-v4 rows are adopted rather than duplicated; an ambiguous
-fallback is skipped with a warning instead of guessed at. The run ends with a stale report (counts
-only — stale rows are never deleted). Validation and planning live in
-`src/scripts/ingest-catalog-core.ts` as pure functions, unit-tested without Postgres.
+`(courseId, acronym, semester)` key so pre-v4 rows without an id are adopted rather than
+duplicated; an ambiguous fallback is skipped with a warning instead of guessed at. The run ends
+with a stale report (counts only — stale rows are never deleted), and `Occurrence.hash` is never
+compared or written: the schedule sync owns it, and the dump's `''` must not wipe a real hash.
+Validation, planning and the transaction-replay write layer live in
+`src/scripts/ingest-catalog-core.ts`, unit-tested without Postgres (a temp SQLite dump and a
+fake transaction).
 
 ## Migration mental model
 
