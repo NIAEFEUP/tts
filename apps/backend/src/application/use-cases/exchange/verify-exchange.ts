@@ -1,0 +1,29 @@
+import { createHash } from 'node:crypto'
+
+import { randomToken } from '@/core/utils/crypto'
+import type { ExchangeRepository, VerifyExchangeOutcome } from '@/domain/ports/exchange.repository'
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
+
+/**
+ * The issuer stores the digest on the cycle before delivering the link.
+ * Hashing the entire token binds its recipient and deadline to the random secret.
+ */
+export function createExchangeVerificationToken(userId: string, expiresAt: Date) {
+  const recipient = Buffer.from(userId, 'utf8').toString('base64url')
+  const token = `${randomToken()}.${recipient}.${expiresAt.getTime()}`
+  return { token, hash: hashToken(token) }
+}
+
+export function createVerifyExchange({ exchanges }: { exchanges: ExchangeRepository }) {
+  return async function verifyExchange(token: string): Promise<VerifyExchangeOutcome> {
+    const match = /^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{1,256})\.([0-9]{1,15})$/.exec(token)
+    if (!match) return { kind: 'token-not-found' }
+
+    return exchanges.verifyCycleParticipant({
+      hash: hashToken(token),
+      userId: Buffer.from(match[2], 'base64url').toString('utf8'),
+      expiresAt: Number(match[3]),
+    })
+  }
+}

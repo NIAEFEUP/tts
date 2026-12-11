@@ -221,6 +221,19 @@ export type AcceptCycleOutcome =
   | { kind: 'no-live-cycle' }
   | { kind: 'not-participant' }
 
+export type ExchangeVerificationCredential = {
+  hash: string
+  userId: string
+  expiresAt: number
+}
+
+export type VerifyExchangeOutcome =
+  | { kind: 'verified' }
+  | { kind: 'token-not-found' }
+  | { kind: 'token-expired' }
+  | { kind: 'token-used' }
+  | { kind: 'cycle-unavailable' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
@@ -269,4 +282,6 @@ export type ExchangeRepository = {
    * is. A repeat accept writes nothing.
    */
   acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
+  /** Confirms the credential's participant under the cycle lock. */
+  verifyCycleParticipant(credential: ExchangeVerificationCredential): Promise<VerifyExchangeOutcome>
 }

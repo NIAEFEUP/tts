@@ -152,6 +152,7 @@ export type ExchangesAppOptions = {
   sessionUser?: AuthUser
   offers?: ExchangeRequest[]
   exchangePeriods?: ExchangePeriod[]
+  verifyCycleParticipant?: ExchangeRepository['verifyCycleParticipant']
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
 }
@@ -160,6 +161,7 @@ export function createExchangesApp({
   sessionUser = TEST_USER,
   offers = [],
   exchangePeriods = OPEN_PERIODS,
+  verifyCycleParticipant = async () => ({ kind: 'token-not-found' }),
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
@@ -170,6 +172,7 @@ export function createExchangesApp({
   const cancelReasons = new Map<string, string>()
 
   const exchangeRepository: ExchangeRepository = {
+    verifyCycleParticipant,
     async findForUser(userId) {
       const data = [...store.values()].filter((offer) => offer.creatorId === userId || offer.targetUserId === userId)
       return { current: 1, hasNext: false, hasPrevious: false, data }

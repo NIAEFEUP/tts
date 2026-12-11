@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
+import { createExchangeVerificationToken, createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
 import { createExchangeRepository } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 import { db } from '@/infrastructure/database/prisma'
 
@@ -654,6 +655,69 @@ describeDb('exchange repository against the database', () => {
     expect(outcomes.map((outcome) => (outcome.kind === 'accepted' ? outcome.cycle.status : null))).toContain('ACCEPTED')
     const row = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
     expect(row?.status).toBe('ACCEPTED')
+  })
+
+  async function registerVerification(cycleId: string, userId: string, expiresAt = new Date('2100-01-01')) {
+    const { token, hash } = createExchangeVerificationToken(userId, expiresAt)
+    await db.orm.public.ExchangeCycle.where({ id: cycleId }).update({ hash })
+    return token
+  }
+
+  const verify = createVerifyExchange({ exchanges })
+
+  it('confirms only the intended participant and writes once across simultaneous link requests', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+
+    const results = await Promise.all([verify(token), verify(token)])
+    expect(results.map(({ kind }) => kind).sort()).toEqual(['token-used', 'verified'])
+
+    const items = await itemRows(cycle.id)
+    const recipient = items.find((item) => item.userId === SECOND_USER_ID)
+    expect(recipient).toMatchObject({ status: 'ACCEPTED' })
+    expect(items.find((item) => item.userId === TEST_USER_ID)).toMatchObject({ status: 'PENDING', acceptedAt: null })
+
+    const participant = await db.orm.public.ExchangeParticipant.where({ cycleId: cycle.id, userId: SECOND_USER_ID })
+      .select('acceptedAt')
+      .first()
+    expect(participant?.acceptedAt?.epochMilliseconds).toBe(recipient?.acceptedAt?.epochMilliseconds)
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'PENDING' } })
+
+    expect(await verify(token)).toEqual({ kind: 'token-used' })
+    expect(await itemRows(cycle.id)).toEqual(items)
+  })
+
+  it('serializes email verification with session acceptance of the other participant', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+
+    const [verified, accepted] = await Promise.all([
+      verify(token),
+      exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID }),
+    ])
+
+    expect(verified.kind).toBe('verified')
+    expect(accepted.kind).toBe('accepted')
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'ACCEPTED' } })
+  })
+
+  it('rejects tampered, expired, and cancelled links without confirming participation', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const expiredToken = await registerVerification(cycle.id, SECOND_USER_ID, new Date('2000-01-01'))
+    const before = await itemRows(cycle.id)
+
+    const [secret, recipient] = expiredToken.split('.')
+    const editedToken = `${secret}.${recipient}.4102444800000`
+    expect(await verify(editedToken)).toEqual({ kind: 'token-not-found' })
+    expect(await verify(expiredToken)).toEqual({ kind: 'token-expired' })
+    expect(await itemRows(cycle.id)).toEqual(before)
+
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+    await exchanges.cancelOffer({ offerId: offer.id, reason: 'test' })
+    expect(await verify(token)).toEqual({ kind: 'cycle-unavailable' })
+    expect((await itemRows(cycle.id)).every((item) => item.status === 'CANCELLED' && item.acceptedAt === null)).toBe(
+      true,
+    )
   })
 
   it('answers no-live-cycle and not-participant without writing', async () => {
