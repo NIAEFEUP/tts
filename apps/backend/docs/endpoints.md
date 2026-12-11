@@ -887,8 +887,9 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
 > admin decision (`adminState`). Browse (#865), create and detail (#866),
-> claim, cancel and accept (#868) are implemented; the remaining routes are
-> finalised by #867 and #869–#874.
+> claim, cancel and accept (#868), and related offers and email verification
+> (#870) are implemented. The remaining routes are finalised by #867, #869
+> and #871–#874.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
@@ -896,19 +897,19 @@ All paths in this section are relative to `/v1`. In production the service is
 mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 `/api/v1/exchanges`; locally it is `/v1/exchanges`.
 
-| Method   | Path                        | Auth   | Purpose                                        |
-| -------- | --------------------------- | ------ | ---------------------------------------------- |
-| `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
-| `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
-| `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
-| `DELETE` | `/exchanges/:id`            | `?`    | Cancel the whole offer                         |
-| `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
-| `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a claimed exchange           |
-| `POST`   | `/exchanges/:id/claim`      | `?`    | Claim a marketplace offer                      |
-| `DELETE` | `/exchanges/:id/claim`      | `?`    | Withdraw the claim, reopening the offer        |
-| `POST`   | `/exchanges/:id/revalidate` | `?`    | Revalidate request against current enrollments |
-| `GET`    | `/exchanges/:id/related`    | `?`    | Related conflicts or compatible offers         |
-| `POST`   | `/exchanges/verify/:token`  | public | Verify a request from an email link            |
+| Method   | Path                        | Auth    | Purpose                                        |
+| -------- | --------------------------- | ------- | ---------------------------------------------- |
+| `GET`    | `/exchanges`                | `?`     | List exchange requests                         |
+| `POST`   | `/exchanges`                | `?`     | Create a marketplace or URGENT offer           |
+| `GET`    | `/exchanges/:id`            | `?`     | Single exchange offer                          |
+| `DELETE` | `/exchanges/:id`            | `?`     | Cancel the whole offer                         |
+| `PUT`    | `/exchanges/:id/message`    | `?`     | Update the message of my URGENT request        |
+| `POST`   | `/exchanges/:id/accept`     | `?`     | Accept my side of a claimed exchange           |
+| `POST`   | `/exchanges/:id/claim`      | `?`     | Claim a marketplace offer                      |
+| `DELETE` | `/exchanges/:id/claim`      | `?`     | Withdraw the claim, reopening the offer        |
+| `POST`   | `/exchanges/:id/revalidate` | `?`     | Revalidate request against current enrollments |
+| `GET`    | `/exchanges/:id/related`    | session | Related conflicts or compatible offers         |
+| `POST`   | `/exchanges/verify/:token`  | public  | Confirm participation from an email link       |
 
 ### `GET /exchanges` — query params
 
@@ -1262,6 +1263,54 @@ of two participants accepts:
 | `403`  | `forbidden` (not a participant)                                             |
 | `404`  | `not-found`                                                                 |
 | `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
+
+### `GET /exchanges/:id/related`
+
+Lists visible `OPEN` offers in the same occurrence and academic year that share
+at least one of the reference offer's classes. The reference offer itself is
+excluded. A move in the exact opposite direction has `relation: "compatible"`.
+Any other move that shares a class has `relation: "conflicting"`.
+
+The caller can use their own offers, offers addressed to them, or marketplace
+offers whose destination class they are enrolled in. The same visibility rules
+apply to results. Admins can read all offer types. The cards omit justifications
+and cycle details.
+
+The response uses the marketplace `{ page, data }` shape and adds `type` and
+`relation` to each card. Results are ordered newest first by `createdAt` and
+`id`. Query parameters are `page` (default `1`) and `limit` (default `10`,
+maximum `100`).
+
+| Status | Code               |
+| ------ | ------------------ |
+| `401`  | `unauthorized`     |
+| `403`  | `forbidden`        |
+| `404`  | `not-found`        |
+| `422`  | `validation-error` |
+
+### `POST /exchanges/verify/:token`
+
+Confirms the email recipient's participation in the cycle. The link token is
+the credential. The route takes no session and no request body. A successful
+confirmation returns `200 { "verified": true }` and sets the recipient's
+pending items to `ACCEPTED` with the same timestamp as their participant row.
+The cycle becomes `ACCEPTED` when every item has been accepted.
+
+The link issuer generates a token for the recipient and deadline and stores
+its digest on `ExchangeCycle.hash` before delivery. A cycle has one registered
+link at a time. This endpoint handles redemption. Issuing and delivering links
+through the exchange workflow is separate.
+
+Reusing a link, including after the recipient accepted through their session,
+returns `409 verification-token-used` and leaves timestamps and statuses
+unchanged.
+
+| Status | Code                             |
+| ------ | -------------------------------- |
+| `404`  | `verification-token-not-found`   |
+| `409`  | `verification-token-used`        |
+| `409`  | `verification-cycle-unavailable` |
+| `410`  | `verification-token-expired`     |
 
 Legacy mapping:
 

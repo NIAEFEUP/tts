@@ -50,6 +50,8 @@ export function createUsersApp(
       },
       exchangeRepository: {
         findForUser: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
+        verifyCycleParticipant: async () => ({ kind: 'token-not-found' }),
+        findRelated: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
         findMarketplace: async () => ({ current: 1, hasNext: false, hasPrevious: false, data: [] }),
         findById: async () => null,
         createOffer: async () => {

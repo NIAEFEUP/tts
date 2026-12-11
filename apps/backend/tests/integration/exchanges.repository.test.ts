@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
+import { createExchangeVerificationToken, createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
 import { createExchangeRepository } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 import { db } from '@/infrastructure/database/prisma'
 
@@ -103,6 +104,103 @@ describeDb('exchange repository against the database', () => {
   beforeEach(removeTestOffers)
 
   afterAll(removeTestData)
+
+  it('scopes related offers to open, visible moves of the same occurrence and excludes the reference', async () => {
+    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    const reference = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'MARKETPLACE',
+    })
+    const reverse = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'MARKETPLACE',
+      fromClassId: toClassId,
+      toClassId: fromClassId,
+    })
+    const privateOffer = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'URGENT',
+      message: 'Private justification',
+    })
+    const closed = await db.orm.public.ExchangeRequest.create({
+      ...move,
+      creatorId: TEST_USER_ID,
+      type: 'MARKETPLACE',
+      status: 'CANCELLED',
+    })
+    const related = (viewerId: string, isAdmin: boolean) =>
+      exchanges.findRelated({ viewerId, isAdmin, offer: { ...move, id: reference.id }, page: 1, limit: 100 })
+
+    const owner = await related(TEST_USER_ID, false)
+    const stranger = await related(SECOND_USER_ID, false)
+    const admin = await related(SECOND_USER_ID, true)
+    const ids = (page: typeof owner) => page.data.map((offer) => offer.id)
+
+    expect(ids(owner)).toEqual(expect.arrayContaining([reverse.id, privateOffer.id]))
+    expect(ids(stranger)).not.toContain(privateOffer.id)
+    expect(ids(stranger)).not.toContain(reverse.id)
+    expect(ids(admin)).toEqual(expect.arrayContaining([reverse.id, privateOffer.id]))
+    expect(ids(admin)).not.toContain(reference.id)
+    expect(ids(admin)).not.toContain(closed.id)
+    expect(admin.data.find((offer) => offer.id === privateOffer.id)).not.toHaveProperty('message')
+  })
+
+  it('excludes disjoint classes and offers from another occurrence', async () => {
+    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    const market = { creatorId: TEST_USER_ID, type: 'MARKETPLACE' } as const
+    const reference = await db.orm.public.ExchangeRequest.create({ ...market, ...move })
+    const extraClasses = await db.orm.public.Class.createAll([
+      { occurrenceId, occurrenceYear, name: 'DB Exchange Test A' },
+      { occurrenceId, occurrenceYear, name: 'DB Exchange Test B' },
+    ])
+    const extraIds = extraClasses.map(({ id }) => id)
+
+    try {
+      const otherClasses = await db.orm.public.Class.where((row) => row.occurrenceId.neq(occurrenceId))
+        .orderBy([(row) => row.occurrenceId.asc(), (row) => row.occurrenceYear.asc(), (row) => row.id.asc()])
+        .all()
+      const otherFrom = otherClasses.find((row, index) => {
+        const next = otherClasses[index + 1]
+        return next?.occurrenceId === row.occurrenceId && next.occurrenceYear === row.occurrenceYear
+      })
+      if (!otherFrom) throw new Error('Expected a second class pair in the demo catalog')
+      const otherTo = otherClasses[otherClasses.indexOf(otherFrom) + 1]
+
+      const disjoint = await db.orm.public.ExchangeRequest.create({
+        ...market,
+        ...move,
+        fromClassId: extraIds[0],
+        toClassId: extraIds[1],
+      })
+      const shared = await db.orm.public.ExchangeRequest.create({ ...market, ...move, toClassId: extraIds[0] })
+      const otherOccurrence = await db.orm.public.ExchangeRequest.create({
+        ...market,
+        occurrenceId: otherFrom.occurrenceId,
+        occurrenceYear: otherFrom.occurrenceYear,
+        fromClassId: otherFrom.id,
+        toClassId: otherTo.id,
+      })
+
+      const { data } = await exchanges.findRelated({
+        viewerId: TEST_USER_ID,
+        isAdmin: false,
+        offer: reference,
+        page: 1,
+        limit: 100,
+      })
+
+      const ids = data.map(({ id }) => id)
+      expect(ids).toContain(shared.id)
+      expect(ids).not.toContain(disjoint.id)
+      expect(ids).not.toContain(otherOccurrence.id)
+    } finally {
+      await removeTestOffers()
+      await db.orm.public.Class.where((row) => row.id.in(extraIds)).deleteAll()
+    }
+  })
 
   it('creates a marketplace offer and reads it back', async () => {
     const result = await exchanges.createOffer({
@@ -611,6 +709,69 @@ describeDb('exchange repository against the database', () => {
     expect(outcomes.map((outcome) => (outcome.kind === 'accepted' ? outcome.cycle.status : null))).toContain('ACCEPTED')
     const row = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
     expect(row?.status).toBe('ACCEPTED')
+  })
+
+  async function registerVerification(cycleId: string, userId: string, expiresAt = new Date('2100-01-01')) {
+    const { token, hash } = createExchangeVerificationToken(userId, expiresAt)
+    await db.orm.public.ExchangeCycle.where({ id: cycleId }).update({ hash })
+    return token
+  }
+
+  const verify = createVerifyExchange({ exchanges })
+
+  it('confirms only the intended participant and writes once across simultaneous link requests', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+
+    const results = await Promise.all([verify(token), verify(token)])
+    expect(results.map(({ kind }) => kind).sort()).toEqual(['token-used', 'verified'])
+
+    const items = await itemRows(cycle.id)
+    const recipient = items.find((item) => item.userId === SECOND_USER_ID)
+    expect(recipient).toMatchObject({ status: 'ACCEPTED' })
+    expect(items.find((item) => item.userId === TEST_USER_ID)).toMatchObject({ status: 'PENDING', acceptedAt: null })
+
+    const participant = await db.orm.public.ExchangeParticipant.where({ cycleId: cycle.id, userId: SECOND_USER_ID })
+      .select('acceptedAt')
+      .first()
+    expect(participant?.acceptedAt?.epochMilliseconds).toBe(recipient?.acceptedAt?.epochMilliseconds)
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'PENDING' } })
+
+    expect(await verify(token)).toEqual({ kind: 'token-used' })
+    expect(await itemRows(cycle.id)).toEqual(items)
+  })
+
+  it('serializes email verification with session acceptance of the other participant', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+
+    const [verified, accepted] = await Promise.all([
+      verify(token),
+      exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID }),
+    ])
+
+    expect(verified.kind).toBe('verified')
+    expect(accepted.kind).toBe('accepted')
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'ACCEPTED' } })
+  })
+
+  it('rejects tampered, expired, and cancelled links without confirming participation', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const expiredToken = await registerVerification(cycle.id, SECOND_USER_ID, new Date('2000-01-01'))
+    const before = await itemRows(cycle.id)
+
+    const [secret, recipient] = expiredToken.split('.')
+    const editedToken = `${secret}.${recipient}.4102444800000`
+    expect(await verify(editedToken)).toEqual({ kind: 'token-not-found' })
+    expect(await verify(expiredToken)).toEqual({ kind: 'token-expired' })
+    expect(await itemRows(cycle.id)).toEqual(before)
+
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+    await exchanges.cancelOffer({ offerId: offer.id, reason: 'test' })
+    expect(await verify(token)).toEqual({ kind: 'cycle-unavailable' })
+    expect((await itemRows(cycle.id)).every((item) => item.status === 'CANCELLED' && item.acceptedAt === null)).toBe(
+      true,
+    )
   })
 
   it('answers no-live-cycle and not-participant without writing', async () => {

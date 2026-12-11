@@ -12,9 +12,11 @@ import type {
   ExchangeRepository,
   ExchangeRequest,
   ExchangeRequestFilters,
+  MarketplaceOffer,
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
   NewExchangeOffer,
+  VerifyExchangeOutcome,
   WithdrawClaimOutcome,
   WithdrawClaimRequest,
 } from '@/domain/ports/exchange.repository'
@@ -149,13 +151,40 @@ async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle |
   return row ? mapExchangeCycle(row) : null
 }
 
-/** The live (non-cancelled) cycle citing this offer, if any. There is at most one. */
-async function findLiveCycle(client: OrmClient, requestId: string) {
-  const sources = await client.orm.public.ExchangeCycleSource.where({ requestId })
-    .include('cycle', (cycle) => cycle.select('id', 'status'))
-    .all()
+/**
+ * Locks the live cycle after the caller has locked its offer. Email verification
+ * takes the cycle lock directly and never needs an offer lock.
+ */
+async function lockLiveCycle(client: OrmClient, requestId: string) {
+  const sources = await client.orm.public.ExchangeCycleSource.where({ requestId }).select('cycleId').all()
+  if (sources.length === 0) return null
 
-  return sources.find((source) => source.cycle !== null && source.cycle.status !== 'CANCELLED')?.cycle ?? null
+  return client.orm.public.ExchangeCycle.where((cycle) =>
+    and(cycle.id.in(sources.map((source) => source.cycleId)), cycle.status.neq('CANCELLED')),
+  )
+    .forNoKeyUpdate()
+    .select('id', 'status')
+    .first()
+}
+
+/** Writes one participant's acceptance under the cycle lock. */
+async function acceptParticipantItems(client: OrmClient, cycleId: string, userId: string, now: Temporal.Instant) {
+  const accepted = await client.orm.public.ExchangeItem.where({ cycleId, userId, status: 'PENDING' }).updateAndCount({
+    status: 'ACCEPTED',
+    acceptedAt: now,
+  })
+
+  if (accepted === 0) return
+
+  // The participant row mirrors the authoritative acceptance on the items.
+  await client.orm.public.ExchangeParticipant.where({ cycleId, userId }).update({ acceptedAt: now })
+
+  const remaining = await client.orm.public.ExchangeItem.where((item) =>
+    and(item.cycleId.eq(cycleId), item.status.neq('ACCEPTED')),
+  )
+    .select('userId')
+    .first()
+  if (!remaining) await client.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
 }
 
 /**
@@ -166,6 +195,24 @@ async function findLiveCycle(client: OrmClient, requestId: string) {
 function requireCreator(row: { id: string; creator: { id: string; name: string } | null }) {
   if (!row.creator) throw new Error(`Exchange request ${row.id} has no creator row`)
   return { id: row.creator.id, name: row.creator.name }
+}
+
+function mapMarketplaceOffer(
+  row: Omit<MarketplaceOffer, 'createdAt' | 'creator'> & {
+    createdAt: InstantLike
+    creator: MarketplaceOffer['creator'] | null
+  },
+): MarketplaceOffer {
+  return {
+    id: row.id,
+    creator: requireCreator(row),
+    status: row.status,
+    occurrenceId: row.occurrenceId,
+    occurrenceYear: row.occurrenceYear,
+    fromClassId: row.fromClassId,
+    toClassId: row.toClassId,
+    createdAt: toDate(row.createdAt),
+  }
 }
 
 export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository {
@@ -241,16 +288,47 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         current: filters.page,
         hasNext: rows.length > filters.limit,
         hasPrevious: filters.page > 1,
-        data: rows.slice(0, filters.limit).map((row) => ({
-          id: row.id,
-          creator: requireCreator(row),
-          status: row.status,
-          occurrenceId: row.occurrenceId,
-          occurrenceYear: row.occurrenceYear,
-          fromClassId: row.fromClassId,
-          toClassId: row.toClassId,
-          createdAt: toDate(row.createdAt),
-        })),
+        data: rows.slice(0, filters.limit).map(mapMarketplaceOffer),
+      }
+    },
+
+    async findRelated({ viewerId, isAdmin, offer, page, limit }) {
+      const classIds = [offer.fromClassId, offer.toClassId]
+      let query = db.orm.public.ExchangeRequest.where({
+        status: 'OPEN',
+        occurrenceId: offer.occurrenceId,
+        occurrenceYear: offer.occurrenceYear,
+      }).where((request) =>
+        and(request.id.neq(offer.id), or(request.fromClassId.in(classIds), request.toClassId.in(classIds))),
+      )
+
+      if (!isAdmin) {
+        query = query.where((request) =>
+          or(
+            request.creatorId.eq(viewerId),
+            request.targetUserId.eq(viewerId),
+            and(
+              request.type.eq('MARKETPLACE'),
+              request.toClass.some((toClass) =>
+                toClass.enrollments.some((enrollment) => enrollment.userId.eq(viewerId)),
+              ),
+            ),
+          ),
+        )
+      }
+
+      const rows = await query
+        .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
+        .limit(limit + 1)
+        .offset((page - 1) * limit)
+        .include('creator', (creator) => creator.select('id', 'name'))
+        .all()
+
+      return {
+        current: page,
+        hasNext: rows.length > limit,
+        hasPrevious: page > 1,
+        data: rows.slice(0, limit).map((row) => ({ ...mapMarketplaceOffer(row), type: row.type })),
       }
     },
 
@@ -274,7 +352,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // inconsistent case where the offer was flipped back to OPEN while a
         // live cycle still cites it; the status check covers an offer that is
         // no longer claimable for any other reason.
-        if ((await findLiveCycle(tx, offer.id)) !== null) return { kind: 'cycle-already-exists' }
+        if ((await lockLiveCycle(tx, offer.id)) !== null) return { kind: 'cycle-already-exists' }
         if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
 
         // The participant id is caller-supplied (an admin's for URGENT), so it
@@ -347,7 +425,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           return { kind: 'offer-closed', status: offer.status }
         }
 
-        const cycle = await findLiveCycle(tx, offer.id)
+        const cycle = await lockLiveCycle(tx, offer.id)
         if (cycle?.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
 
         if (cycle !== null) {
@@ -378,7 +456,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!offer) return { kind: 'offer-not-found' }
 
         // Only a matched offer goes back to OPEN; a closed one stays closed.
-        const cycle = offer.status === 'MATCHED' ? await findLiveCycle(tx, offer.id) : null
+        const cycle = offer.status === 'MATCHED' ? await lockLiveCycle(tx, offer.id) : null
 
         // The caller authorised against the claim it read before the lock.
         // If that claim was withdrawn or replaced since, this request must not
@@ -412,7 +490,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           .first()
         if (!offer) return { kind: 'offer-not-found' }
 
-        const live = await findLiveCycle(tx, offer.id)
+        const live = await lockLiveCycle(tx, offer.id)
         if (!live) return { kind: 'no-live-cycle' }
 
         const participant = await tx.orm.public.ExchangeParticipant.where({ cycleId: live.id, userId: input.userId })
@@ -420,30 +498,51 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           .first()
         if (!participant) return { kind: 'not-participant' }
 
-        // ExchangeItem.acceptedAt is authoritative; the participant row
-        // mirrors it with the very same instant.
-        const now = Temporal.Now.instant()
-        const accepted = await tx.orm.public.ExchangeItem.where({
-          cycleId: live.id,
-          userId: input.userId,
-          status: 'PENDING',
-        }).updateAndCount({ status: 'ACCEPTED', acceptedAt: now })
-
-        if (accepted > 0) {
-          await tx.orm.public.ExchangeParticipant.where({ cycleId: live.id, userId: input.userId }).update({
-            acceptedAt: now,
-          })
-
-          const items = await tx.orm.public.ExchangeItem.where({ cycleId: live.id }).select('status').all()
-          if (items.every((item) => item.status === 'ACCEPTED')) {
-            await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ status: 'ACCEPTED' })
-          }
-        }
+        await acceptParticipantItems(tx, live.id, input.userId, Temporal.Now.instant())
 
         const cycle = await loadCycle(tx, live.id)
         if (!cycle) throw new Error(`Exchange cycle ${live.id} not found after accepting it`)
 
         return { kind: 'accepted', cycle }
+      })
+    },
+
+    async verifyCycleParticipant(credential): Promise<VerifyExchangeOutcome> {
+      return db.transaction(async (tx): Promise<VerifyExchangeOutcome> => {
+        const matches = await tx.orm.public.ExchangeCycle.where({ hash: credential.hash })
+          .forNoKeyUpdate()
+          .select('id', 'status')
+          .limit(2)
+          .all()
+
+        // Each token belongs to exactly one cycle. Fail closed if its digest
+        // was accidentally registered against more than one.
+        if (matches.length !== 1) return { kind: 'token-not-found' }
+        const [cycle] = matches
+
+        const now = Temporal.Now.instant()
+        if (now.epochMilliseconds >= credential.expiresAt) return { kind: 'token-expired' }
+        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
+
+        const participant = await tx.orm.public.ExchangeParticipant.where({
+          cycleId: cycle.id,
+          userId: credential.userId,
+        })
+          .select('acceptedAt')
+          .first()
+        if (!participant) return { kind: 'token-not-found' }
+        if (participant.acceptedAt !== null) return { kind: 'token-used' }
+
+        const items = await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })
+          .select('status')
+          .all()
+        if (items.length === 0 || items.some((item) => item.status === 'INVALID' || item.status === 'CANCELLED')) {
+          return { kind: 'cycle-unavailable' }
+        }
+        if (items.every((item) => item.status === 'ACCEPTED')) return { kind: 'token-used' }
+
+        await acceptParticipantItems(tx, cycle.id, credential.userId, now)
+        return { kind: 'verified' }
       })
     },
 

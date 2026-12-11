@@ -18,6 +18,7 @@ import { meRoutes } from './users/me.routes'
 import { classRoutes } from './class.routes'
 import { slotRoutes } from './slots.routes'
 import { myExchangesRoutes } from './users/exchanges.routes'
+import { exchangeVerificationRoutes } from './exchange-verification.routes'
 import { exchangesRoutes } from './exchanges.routes'
 import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
@@ -43,6 +44,7 @@ export const createApiRoutes = (deps: AuthRoutesDeps & { scheduleSync: ScheduleS
     .use(slotRoutes({ sessions: deps.sessions }))
     .use(myExchangesRoutes(deps.sessions))
     .use(exchangesRoutes(deps.sessions))
+    .use(exchangeVerificationRoutes)
     .use(adminScopeRoutes({ sessions: deps.sessions }))
     .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions }))
 }
