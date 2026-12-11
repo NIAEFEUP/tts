@@ -1,0 +1,73 @@
+import { SIGARRA_USER_AGENT, sigarraLogin } from './sigarra-login'
+
+export const SIGARRA_REQUEST_TIMEOUT_MS = 10_000
+
+type Fetch = typeof fetch
+
+export type SigarraSession = {
+  /** GET as the service account, signing in on first use and once more on 403. */
+  get(url: URL): Promise<Response>
+}
+
+/**
+ * A small cookie cache around Sigarra's username/password login. The service
+ * account is the same one the legacy backend used; the mobile endpoints answer
+ * 403 without a session, so every request carries its cookies.
+ */
+export function createSigarraSession({
+  username,
+  password,
+  fetchImpl,
+  timeoutMs = SIGARRA_REQUEST_TIMEOUT_MS,
+}: {
+  username: string
+  password: string
+  fetchImpl: Fetch
+  timeoutMs?: number
+}): SigarraSession {
+  let cookies: string | null = null
+  let signInPromise: Promise<string> | null = null
+
+  async function signIn(): Promise<string> {
+    if (!username || !password) {
+      throw new Error('Sigarra service account is not configured (SIGARRA_USERNAME / SIGARRA_PASSWORD)')
+    }
+
+    const cookie = await sigarraLogin({ username, password, fetch: fetchImpl, timeoutMs })
+    if (!cookie) throw new Error('Sigarra service account login failed')
+    return cookie
+  }
+
+  function ensureCookies(): Promise<string> {
+    if (cookies) return Promise.resolve(cookies)
+
+    signInPromise ??= signIn()
+      .then((cookie) => {
+        cookies = cookie
+        return cookie
+      })
+      .finally(() => {
+        signInPromise = null
+      })
+
+    return signInPromise
+  }
+
+  function request(url: URL, cookie: string): Promise<Response> {
+    return fetchImpl(url, {
+      headers: { 'User-Agent': SIGARRA_USER_AGENT, Accept: 'application/json', Cookie: cookie },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  }
+
+  return {
+    async get(url) {
+      const response = await request(url, await ensureCookies())
+      if (response.status !== 403) return response
+
+      // The service-account session expired: sign in again and retry once.
+      cookies = null
+      return request(url, await ensureCookies())
+    },
+  }
+}

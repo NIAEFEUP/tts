@@ -151,7 +151,9 @@ Two flows, selected by environment:
 - **Schedule refresh (dev and production).** `PUT /v1/users/me/schedule/refresh` uses
   `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` as a service account to read the student's Sigarra
   timetable. Whenever both credentials are set, the same real sync runs in dev. Leave either
-  empty to disable the refresh; the endpoint then fails without touching enrollments.
+  empty to disable the refresh; the endpoint then fails without touching enrollments. The refresh
+  only accepts classes that exist locally, so run `bun run catalog:sync-classes --year <year>`
+  first (see [Database](#database)).
 
 Routes are served under `/v1`; the public URL also carries an `/api` prefix added by the
 deployment (Niployments), so the frontend's `VITE_APP_BACKEND_URL` must include it (e.g.
@@ -222,6 +224,21 @@ The catalog is real scraper data in
 [`src/scripts/fixtures/feup-leic-meic-mesw.json`](./apps/backend/src/scripts/fixtures/feup-leic-meic-mesw.json);
 regenerate it from the repo-root `database.db` with `bun run catalog:extract`. The mock layer covers
 L.EIC and M.EIC only.
+
+Classes and schedule slots are **not** part of the committed fixture. `db:seed:demo` invents them
+for its L.EIC/M.EIC mock occurrences; a real student (including MESW) needs the Sigarra sync:
+
+```bash
+cd apps/backend
+bun run catalog:sync-classes --year 2026
+bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
+```
+
+It reads each occurrence's weekly timetable from Sigarra with `SIGARRA_USERNAME` /
+`SIGARRA_PASSWORD` and creates or updates only `Class`, `ScheduleSlot`, `SlotClass`, `Professor`
+and `SlotProfessor` rows. It never truncates or deletes, so it is safe against a database that
+already has users, enrollments and exchanges, and re-running it is a no-op. Without `--courses`
+it syncs every occurrence of that academic year.
 
 ### Changing the schema
 
@@ -371,6 +388,7 @@ bun run lint                # oxlint
 bun run contract:emit       # regenerate contract.json + contract.d.ts
 bun run catalog:extract     # regenerate the scraper fixture from database.db
 bun run catalog:sync-years  # repair CourseUnit.courseUnitYear from the fixture (non-destructive)
+bun run catalog:sync-classes --year 2026  # fetch classes + weekly slots from Sigarra (non-destructive)
 bun run db:init             # create tables on an empty DB + write the marker
 bun run db:update           # quick dev-only schema sync (no migration history)
 bun run db:seed             # seed catalog only (truncates)

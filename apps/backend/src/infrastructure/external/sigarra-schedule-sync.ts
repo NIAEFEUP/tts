@@ -1,10 +1,9 @@
 import { normalizeNmec } from '@/core/auth/nmec'
+import { mapWithConcurrency } from '@/core/utils/concurrency'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
-import { SIGARRA_USER_AGENT, sigarraLogin } from './sigarra-login'
+import { createSigarraSession } from './sigarra-session'
 
 const SIGARRA_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.estudante'
-
-const REQUEST_TIMEOUT_MS = 10_000
 
 // Legacy kept only TP/PL sessions: the other lesson types may not carry a
 // per-student class, or may carry a composed one ("1LEIC01+1LEIC02").
@@ -72,105 +71,6 @@ export function parseWeeklySchedule(body: unknown): SigarraScheduleItem[] {
     throw new Error('Sigarra schedule response has no horario array')
   }
   return (body as { horario: SigarraScheduleItem[] }).horario
-}
-
-type SigarraSession = {
-  /** GET as the service account, signing in on first use and once more on 403. */
-  get(url: URL): Promise<Response>
-}
-
-/**
- * A small cookie cache around Sigarra's username/password login. The service
- * account is the same one the legacy backend used; the mobile endpoints answer
- * 403 without a session, so every request carries its cookies.
- */
-function createSigarraSession({
-  username,
-  password,
-  fetchImpl,
-}: {
-  username: string
-  password: string
-  fetchImpl: Fetch
-}): SigarraSession {
-  let cookies: string | null = null
-  let signInPromise: Promise<string> | null = null
-
-  async function signIn(): Promise<string> {
-    if (!username || !password) {
-      throw new Error('Sigarra service account is not configured (SIGARRA_USERNAME / SIGARRA_PASSWORD)')
-    }
-
-    const cookie = await sigarraLogin({ username, password, fetch: fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS })
-    if (!cookie) throw new Error('Sigarra service account login failed')
-    return cookie
-  }
-
-  function ensureCookies(): Promise<string> {
-    if (cookies) return Promise.resolve(cookies)
-
-    signInPromise ??= signIn()
-      .then((cookie) => {
-        cookies = cookie
-        return cookie
-      })
-      .finally(() => {
-        signInPromise = null
-      })
-
-    return signInPromise
-  }
-
-  function request(url: URL, cookie: string): Promise<Response> {
-    return fetchImpl(url, {
-      headers: { 'User-Agent': SIGARRA_USER_AGENT, Accept: 'application/json', Cookie: cookie },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    })
-  }
-
-  return {
-    async get(url) {
-      const response = await request(url, await ensureCookies())
-      if (response.status !== 403) return response
-
-      // The service-account session expired: sign in again and retry once.
-      cookies = null
-      return request(url, await ensureCookies())
-    },
-  }
-}
-
-/**
- * Runs `fn` over `items` with at most `limit` in flight, preserving the result
- * order. A rejected task stops new work; already-running tasks settle before
- * the whole call rejects, so a retry cannot overlap them.
- */
-async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = []
-  const requested = Number.isFinite(limit) ? Math.floor(limit) : 1
-  const bounded = Math.max(1, Math.min(requested, items.length))
-  let next = 0
-  let stopped = false
-
-  const workers = Array.from({ length: bounded }, async () => {
-    while (!stopped) {
-      const index = next++
-      if (index >= items.length) return
-
-      try {
-        results[index] = await fn(items[index]!)
-      } catch (error) {
-        stopped = true
-        throw error
-      }
-    }
-  })
-
-  const settled = await Promise.allSettled(workers)
-  const failure = settled.find((result) => result.status === 'rejected')
-  if (failure?.status === 'rejected') throw failure.reason
-
-  return results
 }
 
 export function createSigarraScheduleSync({
