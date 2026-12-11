@@ -220,7 +220,7 @@ export function createSigarraScheduleSync({
 export function createUnconfiguredScheduleSync(): ScheduleSync {
   return {
     fetchEnrollments: async () => {
-      throw new Error('Schedule sync is not configured (SIGARRA_USERNAME / SIGARRA_PASSWORD are empty)')
+      throw new Error('Schedule sync is not configured (either SIGARRA_USERNAME or SIGARRA_PASSWORD is missing)')
     },
   }
 }

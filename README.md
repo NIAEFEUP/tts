@@ -150,7 +150,7 @@ Two flows, selected by environment:
   on the backend and `VITE_APP_FEDERATED_AUTH=true` on the frontend.
 - **Schedule refresh (dev and production).** `PUT /v1/users/me/schedule/refresh` uses
   `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` as a service account to read the student's Sigarra
-  timetable. Whenever those credentials are set, the same real sync runs in dev. Leave them
+  timetable. Whenever both credentials are set, the same real sync runs in dev. Leave either
   empty to disable the refresh; the endpoint then fails without touching enrollments.
 
 Routes are served under `/v1`; the public URL also carries an `/api` prefix added by the
