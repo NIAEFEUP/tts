@@ -1,33 +1,14 @@
-import { useMemo } from 'react'
-import api from '../../api/backend'
 import useSWR from 'swr'
+import studentService from '../../api/services/studentService'
 
 export default (nmec: string, courseIds: Array<number>) => {
-  const getStudentMetadata = async () => {
-    try {
-      const map = new Map()
+  // The ids stay in the key so two cards for the same student with different courses don't share a map.
+  const key = courseIds.length > 0 ? ['v1/students', nmec, 'courses-metadata', ...courseIds] : null
 
-      for (const course_id of courseIds) {
-        const res = await fetch(`${api.BACKEND_URL}/student/${nmec}/${course_id}/metadata`, {
-          credentials: 'include',
-        })
-
-        if (res.ok) {
-          map.set(course_id, await res.json())
-        }
-      }
-
-      return map
-    } catch (error) {
-      console.error(error)
-    }
-  }
-
-  const { data, error, mutate } = useSWR(`${nmec}-${courseIds.join('-')}`, getStudentMetadata)
-  const studentCourseMetadata = useMemo(() => (data ? data : null), [data])
+  const { data, error, mutate } = useSWR(key, () => studentService.getCoursesMetadata(nmec, courseIds))
 
   return {
-    studentCourseMetadata,
+    studentCourseMetadata: data ?? null,
     error,
     loading: !data,
     mutate,
