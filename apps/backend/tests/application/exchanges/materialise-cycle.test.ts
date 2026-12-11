@@ -48,6 +48,7 @@ function makeCycle(overrides: Partial<ExchangeCycle> = {}): ExchangeCycle {
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin: 'MARKETPLACE',
+    lastValidatedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
     items: [],

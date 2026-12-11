@@ -41,6 +41,7 @@ type ExchangeCycleRow = {
   status: ExchangeCycle['status']
   adminState: ExchangeCycle['adminState']
   origin: ExchangeCycle['origin']
+  lastValidatedAt: InstantLike | null
   createdAt: InstantLike
   updatedAt: InstantLike
   items: ExchangeItemRow[]
@@ -99,6 +100,7 @@ export function mapExchangeCycle(row: ExchangeCycleRow): ExchangeCycle {
     status: row.status,
     adminState: row.adminState,
     origin: row.origin,
+    lastValidatedAt: toNullableDate(row.lastValidatedAt),
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),
     items: row.items.map(mapItem),

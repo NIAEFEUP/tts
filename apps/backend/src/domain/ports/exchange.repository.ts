@@ -35,6 +35,12 @@ export type ExchangeCycle = {
   status: ExchangeCycleStatus
   adminState: AdminValidationState
   origin: ExchangeCycleOrigin
+  /**
+   * Instant of the last successful revalidation. `null` until the swap passes
+   * one; an invalid revalidation keeps the previous value instead of clearing
+   * it.
+   */
+  lastValidatedAt: Date | null
   createdAt: Date
   updatedAt: Date
   items: ExchangeItem[]

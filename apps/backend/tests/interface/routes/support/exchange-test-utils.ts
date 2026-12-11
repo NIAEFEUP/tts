@@ -118,6 +118,7 @@ function buildCycle(
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin,
+    lastValidatedAt: null,
     createdAt: now,
     updatedAt: now,
     items: [

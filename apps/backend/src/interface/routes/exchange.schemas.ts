@@ -131,6 +131,7 @@ export const exchangeCycleSchema = t.Object({
   origin: t.Union([t.Literal('DIRECT'), t.Literal('MARKETPLACE'), t.Literal('URGENT'), t.Literal('AUTO_MATCH')]),
   // ISO strings, not t.Date(): JSON carries strings and t.Date() would make
   // Eden type them as Date objects.
+  lastValidatedAt: t.Union([t.String({ format: 'date-time' }), t.Null()]),
   createdAt: t.String({ format: 'date-time' }),
   updatedAt: t.String({ format: 'date-time' }),
   items: t.Array(exchangeItemSchema),
@@ -139,6 +140,7 @@ export const exchangeCycleSchema = t.Object({
 export function serializeCycle(cycle: ExchangeCycle) {
   return {
     ...cycle,
+    lastValidatedAt: cycle.lastValidatedAt?.toISOString() ?? null,
     createdAt: cycle.createdAt.toISOString(),
     updatedAt: cycle.updatedAt.toISOString(),
     items: cycle.items.map((item) => ({
