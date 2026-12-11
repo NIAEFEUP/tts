@@ -74,11 +74,25 @@ export const FACULTIES: Faculty[] = [
   { acronym: 'FEUP', name: 'Faculdade de Engenharia' },
 ]
 
-export const CLASSES: ClassWithSlots[] = [
-  {
-    id: 501,
+/**
+ * Builds a `ClassWithSlots` with the fields a roster test does not care about
+ * already filled in. Mirrors `withCourseUnit` for occurrences, so custom class
+ * fixtures stay short and cannot drift from the row shape.
+ */
+export function makeClass(overrides: Pick<ClassWithSlots, 'id' | 'name'> & Partial<ClassWithSlots>): ClassWithSlots {
+  return {
     occurrenceId: 587177,
     occurrenceYear: 2025,
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [],
+    ...overrides,
+  }
+}
+
+export const CLASSES: ClassWithSlots[] = [
+  makeClass({
+    id: 501,
     name: '1LEIC01',
     vacancies: 25,
     filteredTeachers: [123, 124, 123],
@@ -105,27 +119,11 @@ export const CLASSES: ClassWithSlots[] = [
         professors: [{ id: 123, acronym: 'AS', name: 'Ana Silva' }],
       },
     ],
-  },
-  {
-    id: 502,
-    occurrenceId: 587179,
-    occurrenceYear: 2025,
-    name: '2LEIC01',
-    vacancies: null,
-    filteredTeachers: [],
-    slots: [],
-  },
-  {
-    // Same occurrence id as 501, but a different academic year — Sigarra reuses
-    // occurrence ids across years, so classes are keyed by (occurrenceId, year).
-    id: 503,
-    occurrenceId: 587177,
-    occurrenceYear: 2024,
-    name: '1LEIC01',
-    vacancies: 20,
-    filteredTeachers: [],
-    slots: [],
-  },
+  }),
+  makeClass({ id: 502, occurrenceId: 587179, name: '2LEIC01' }),
+  // Same occurrence id as 501, but a different academic year — Sigarra reuses
+  // occurrence ids across years, so classes are keyed by (occurrenceId, year).
+  makeClass({ id: 503, occurrenceYear: 2024, name: '1LEIC01', vacancies: 20 }),
 ]
 
 export const CLASS_STUDENTS: Record<number, EnrolledStudent[]> = {
