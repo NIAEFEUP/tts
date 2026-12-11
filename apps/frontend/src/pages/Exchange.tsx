@@ -62,6 +62,9 @@ const ExchangePage = () => {
     const schedule = await forceRefreshStudentSchedule()
     if (!schedule) return
 
+    // The saved classes changed, so an open draft's origin may be stale. Close
+    // it instead of letting the user submit the previous class.
+    setSidebarStatus(ExchangeSidebarStatus.SHOWING_REQUESTS)
     setExchangeSchedule(schedule)
     setOriginalExchangeSchedule(schedule)
   }
