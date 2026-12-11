@@ -150,3 +150,13 @@ export function serializeCycle(cycle: ExchangeCycle) {
     })),
   }
 }
+
+/**
+ * Verdict of `POST /exchanges/:id/revalidate`: the cycle the check ran on plus
+ * whether it survived. `cycle` is never `null` on a `200` — a missing or already
+ * cancelled swap answers `409 no-pending-cycle` instead.
+ */
+export const exchangeRevalidationSchema = t.Object({
+  valid: t.Boolean(),
+  cycle: exchangeCycleSchema,
+})

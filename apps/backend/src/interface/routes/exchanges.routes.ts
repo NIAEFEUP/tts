@@ -13,6 +13,8 @@ import { createWithdrawClaim } from '@/application/use-cases/exchange/withdraw-c
 import type { WithdrawClaimFailure } from '@/application/use-cases/exchange/withdraw-claim'
 import { createUpdateExchangeMessage } from '@/application/use-cases/exchange/update-exchange-message'
 import type { UpdateExchangeMessageFailure } from '@/application/use-cases/exchange/update-exchange-message'
+import { createRevalidateExchange } from '@/application/use-cases/exchange/revalidate-cycle'
+import type { RevalidateExchangeFailure } from '@/application/use-cases/exchange/revalidate-cycle'
 import { isAdmin } from '@/core/auth/user'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
@@ -28,6 +30,7 @@ import {
   createExchangeBodySchema,
   exchangeCycleSchema,
   exchangeOfferSchema,
+  exchangeRevalidationSchema,
   marketplaceTypeSchema,
   offerStatusSchema,
   pageQuerySchema,
@@ -225,6 +228,20 @@ function toAcceptHttpError(failure: AcceptExchangeFailure, id: string): HttpErro
       return httpError.forbidden()
     case 'no-pending-cycle':
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to accept', 409)
+  }
+}
+
+/** Turns a revalidation failure into the matching HTTP error. */
+function toRevalidateHttpError(failure: RevalidateExchangeFailure, id: string): HttpError {
+  switch (failure.kind) {
+    case 'not-found':
+      return httpError.notFound(`Exchange offer ${id} not found`)
+    case 'forbidden':
+      return httpError.forbidden()
+    case 'no-pending-cycle':
+      return new HttpError('no-pending-cycle', 'The offer has no pending exchange to revalidate', 409)
+    case 'cycle-accepted':
+      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
   }
 }
 
@@ -454,5 +471,36 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           422: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Accept my side of a claimed exchange' },
+      },
+    )
+    .post(
+      '/:id/revalidate',
+      async ({ user, params, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const revalidateExchange = createRevalidateExchange({
+          exchanges: repositories.exchangeRepository,
+          enrollments: repositories.enrollmentRepository,
+        })
+        const result = await revalidateExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
+
+        switch (result.kind) {
+          case 'validated':
+          case 'invalidated':
+            return { valid: result.kind === 'validated', cycle: serializeCycle(result.cycle) }
+          default:
+            throw toRevalidateHttpError(result, params.id)
+        }
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        response: {
+          200: exchangeRevalidationSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Revalidate a claimed exchange against current enrollments' },
       },
     )
