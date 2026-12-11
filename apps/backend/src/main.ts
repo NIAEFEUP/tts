@@ -51,16 +51,15 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
-  // The same Sigarra account backs the dev login and the production refresh.
-  // Outside production the refresh is refused, never replaced with a mock that
-  // could wipe a developer's enrollments.
+  // The same Sigarra account backs the dev login and the schedule refresh. The
+  // real sync runs wherever those credentials are configured — dev included —
+  // so the refresh behaves the same in every environment. Without them the
+  // route refuses instead of replacing enrollments with a canned or empty set.
+  const { username: sigarraUsername, password: sigarraPassword } = config.devAccount
   const scheduleSync =
     dependencies.scheduleSync ??
-    (ENV.NODE_ENV === 'production'
-      ? createSigarraScheduleSync({
-          username: config.devAccount.username,
-          password: config.devAccount.password,
-        })
+    (sigarraUsername && sigarraPassword
+      ? createSigarraScheduleSync({ username: sigarraUsername, password: sigarraPassword })
       : createUnconfiguredScheduleSync())
 
   const app = new Elysia({ adapter: 'Bun' in globalThis ? undefined : node() })
