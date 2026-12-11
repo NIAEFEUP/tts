@@ -1,21 +1,26 @@
 import useSWR from 'swr'
 import occurrenceService from '../api/services/occurrenceService'
 import { CourseInfo } from '../@types'
+import { getAcademicYear } from '../utils'
 
 /**
- * Fetcher function to get course unit hashes and verify them.
- * @param courseUnits Array of course units with expected hashes
- * @returns Map of course unit IDs with correct hashes for mismatched ones
+ * Compares the stored hashes of picked occurrences with their current hashes.
+ * @param courseUnits Picked occurrences with stored hashes
+ * @returns Map of occurrence IDs to current hashes for entries that differ
  */
 const fetchAndVerifyCourseUnitHashes = async (courseUnits: CourseInfo[]) => {
   if (!courseUnits || courseUnits.length === 0) {
     return new Map<number, string>()
   }
 
-  const ids = courseUnits.map((course) => course.id)
   try {
-    const yearsById = new Map(courseUnits.map((course) => [course.id, course.occurrenceYear]))
-    const currentHashes = await occurrenceService.getHashes(ids, yearsById)
+    // Older planner selections may have been stored without an academic year.
+    const academicYear = getAcademicYear()
+    const occurrences = courseUnits.map(({ id, occurrenceYear }) => ({
+      id,
+      occurrenceYear: occurrenceYear ?? academicYear,
+    }))
+    const currentHashes = await occurrenceService.getHashes(occurrences)
 
     const mismatchedMap = new Map<number, string>()
 
@@ -28,15 +33,15 @@ const fetchAndVerifyCourseUnitHashes = async (courseUnits: CourseInfo[]) => {
 
     return mismatchedMap
   } catch (error) {
-    console.error('Failed to fetch or verify course unit hashes:', error)
+    console.error('Failed to fetch or verify occurrence hashes:', error)
     throw error
   }
 }
 
 /**
- * Hook to fetch and verify course unit hashes using SWR for periodic revalidation.
- * @param courseUnits Array of course units to verify
- * @returns Object containing the map of IDs with mismatched hashes and correct hashes, any error, and a function to manually trigger revalidation
+ * Revalidates the hashes of picked occurrences using SWR.
+ * @param courseUnits Picked occurrences to verify
+ * @returns The occurrence hash mismatches, any error, and a function to trigger revalidation
  */
 const useVerifyCourseUnitHashes = (courseUnits: CourseInfo[]) => {
   const { data, error, mutate } = useSWR(courseUnits.length > 0 ? courseUnits : null, fetchAndVerifyCourseUnitHashes, {

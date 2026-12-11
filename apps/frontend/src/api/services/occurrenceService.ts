@@ -59,18 +59,18 @@ const getClasses = async (occurrenceId: number, year = getAcademicYear()): Promi
   return toCourseInfoWithClasses(data)
 }
 
-const getHashes = async (ids: number[], yearsById?: ReadonlyMap<number, number>): Promise<Record<number, string>> => {
+const getHashes = async (occurrences: Pick<CourseInfo, 'id' | 'occurrenceYear'>[]): Promise<Record<number, string>> => {
   const hashes: Record<number, string> = {}
-  if (ids.length === 0) return hashes
+  const yearsById = new Map(occurrences.map(({ id, occurrenceYear }) => [id, occurrenceYear]))
+  const ids = [...yearsById.keys()]
 
-  const academicYear = getAcademicYear()
   for (let offset = 0; offset < ids.length; offset += HASH_BATCH_SIZE) {
     const batch = ids.slice(offset, offset + HASH_BATCH_SIZE)
     const { data, error } = await client.v1.occurrences.hashes.get({ query: { ids: batch.join(',') } })
     if (error) throw error
 
     for (const { occurrenceId, year, hash } of data) {
-      if (year === (yearsById?.get(occurrenceId) ?? academicYear)) {
+      if (year === yearsById.get(occurrenceId)) {
         hashes[occurrenceId] = hash
       }
     }
