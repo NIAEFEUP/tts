@@ -40,6 +40,14 @@ export type EnrolledStudent = {
   name: string
 }
 
+/** A student on an occurrence's roster, with the class they are enrolled in. */
+export type OccurrenceStudent = {
+  id: string // NMEC, bare digits — matches `User.id`
+  name: string
+  classId: number
+  className: string
+}
+
 /**
  * Read-side contract for classes, their schedule, and class enrollments.
  * The occurrence lookup uses both ID and year because occurrence IDs are
@@ -48,6 +56,7 @@ export type EnrolledStudent = {
  *   findById(id)                         → used by GET /v1/classes/:id
  *   findByOccurrence(occurrenceId, year) → used by GET /v1/occurrences/:id/classes
  *   findStudentsByClassId(classId)       → used by GET /v1/classes/:id/students
+ *   findStudentsByOccurrence(id, year)   → used by GET /v1/occurrences/:id/students
  */
 
 export type ClassRepository = {
@@ -62,4 +71,19 @@ export type ClassRepository = {
    * An existing class with no enrollments returns an empty array.
    */
   findStudentsByClassId(classId: number): Promise<EnrolledStudent[] | null>
+
+  /**
+   * Students enrolled in any class of the `(occurrenceId, occurrenceYear)`
+   * occurrence. Pass the session user's id in `excludeUserId` so a student
+   * cannot exchange with themselves; omitting it returns the whole roster.
+   * An existing occurrence with no enrollments returns an empty array.
+   * Results are ordered by class name, then student name, then NMEC; a student
+   * enrolled in several classes of the occurrence appears once, with the first
+   * class in that order.
+   */
+  findStudentsByOccurrence(
+    occurrenceId: number,
+    occurrenceYear: number,
+    options?: { excludeUserId?: string },
+  ): Promise<OccurrenceStudent[]>
 }

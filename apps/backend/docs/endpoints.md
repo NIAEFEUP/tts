@@ -353,6 +353,7 @@ Occurrence is the concrete instance that carries classes, schedule, periods, and
 | `GET`    | `/occurrences`                       | `?`   | List occurrences                                             |
 | `GET`    | `/occurrences/:id`                   | `?`   | Single occurrence                                            |
 | `GET`    | `/occurrences/:id/classes`           | `?`   | Classes for this occurrence                                  |
+| `GET`    | `/occurrences/:id/students`          | `?`   | Students enrolled in this occurrence (`year` required)       |
 | `GET`    | `/occurrences/:id/slots`             | `?`   | Schedule slots for this occurrence                           |
 | `GET`    | `/occurrences/:id/periods`           | `?`   | Exchange periods for this occurrence (`year` required)       |
 | `POST`   | `/occurrences/:id/periods`           | admin | Create exchange period for this occurrence (`year` required) |
@@ -562,14 +563,49 @@ uses `classes` to name an offer's `fromClassId` / `toClassId`. An unknown
 ```
 
 Legacy returned the unit's students and each student's class, scraped from
-Sigarra; the card no longer needs them, so they are not part of this route.
+Sigarra. The card no longer needs them here; the roster now lives in
+[`GET /occurrences/:id/students`](#get-occurrencesidstudents--response), sourced
+from `Enrollment` rather than Sigarra scraping.
 
 Legacy mapping:
 
 - `GET /class/<int:course_unit_id>/` → `GET /occurrences/:id/classes`
 - `GET /course_unit/<int:course_unit_id>/` → `GET /occurrences/:id` (or `GET /course-units/:id` for the abstract template)
 - `GET /course_unit/<int:course_unit_id>/exchange/metadata` → `GET /occurrences/:id/exchange-metadata`
+- `GET /course_unit/<int:course_unit_id>/exchange/metadata` (the `students` field) → `GET /occurrences/:id/students`
 - `GET /course_unit/hash?ids=...` → `GET /occurrences/hashes?ids=...`
+
+### `GET /occurrences/:id/students` — response
+
+`year` is **required**, like the other occurrence routes, because the
+occurrence key is `(id, year)`. Returns the students enrolled in any class of
+the occurrence: the roster the direct-exchange picker lists. Each entry names
+the class the student is in, so the card can join it with the full class data
+from [`GET /occurrences/:id/exchange-metadata`](#get-occurrencesidexchange-metadata--response).
+
+The source is `Enrollment`: only students with local enrollment rows are
+listed, which is exactly what direct-exchange creation validates. Until
+enrollment sync covers Sigarra's full class listing, the roster may be smaller
+than the class list on Sigarra's page.
+
+The session user is excluded, so a student cannot exchange with themselves.
+Ordering is deterministic: class name, then student name, then NMEC. A student
+who holds several classes in the occurrence (T + TP) appears once, with the
+first class in that order.
+
+```json
+[
+  { "id": "202012345", "name": "Ana Silva", "classId": 501, "className": "1LEIC01" },
+  { "id": "202054321", "name": "Bruno Costa", "classId": 501, "className": "1LEIC01" }
+]
+```
+
+`id` is the student's NMEC as a string, consistent with `User.id` and the
+`/students/:nmec` routes. Any signed-in user may read the roster, matching the
+legacy `is_authenticated` scope; an existing occurrence with no enrollments
+answers `[]`. An unknown `(id, year)` answers `404 occurrence-not-found`; a
+missing or non-numeric `year`, or a non-numeric `id`, answers
+`422 validation-error`.
 
 ---
 
@@ -585,6 +621,9 @@ Legacy mapping:
 `GET /slots/:id` returns the slot's schedule fields, professors, and all
 classes linked to it. `GET /slots/:id/professors` returns only the assigned
 professor array. Both endpoints return `404 slot-not-found` for an unknown id.
+
+`GET /classes/:id/students` stays admin-only. The student-facing roster across
+an occurrence's classes is `GET /occurrences/:id/students` (§5).
 
 ---
 
@@ -1641,6 +1680,7 @@ These are called by the current frontend but should be removed once the frontend
 | `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                   |
 | `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
 | `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                   |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student     |
 | `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template  |
 | `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                   |
 | `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                   |
