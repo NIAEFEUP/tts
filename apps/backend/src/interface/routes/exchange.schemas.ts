@@ -68,6 +68,15 @@ export const createExchangeBodySchema = t.Union([
   t.Object({ type: t.Literal('DIRECT') }),
 ])
 
+/**
+ * Body of `PUT /exchanges/:id/message`. The justification of an `URGENT`
+ * offer is editable but never clearable, and it keeps the legacy 2048-character
+ * limit that creation applies.
+ */
+export const updateExchangeMessageBodySchema = t.Object({
+  message: t.String({ minLength: 1, maxLength: 2048 }),
+})
+
 /** The flat offer returned by creation and detail reads: no items, no adminState. */
 export const exchangeOfferSchema = t.Object({
   id: t.String(),

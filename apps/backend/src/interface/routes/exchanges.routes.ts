@@ -11,6 +11,8 @@ import { createAcceptExchange } from '@/application/use-cases/exchange/accept-ex
 import type { AcceptExchangeFailure } from '@/application/use-cases/exchange/accept-exchange'
 import { createWithdrawClaim } from '@/application/use-cases/exchange/withdraw-claim'
 import type { WithdrawClaimFailure } from '@/application/use-cases/exchange/withdraw-claim'
+import { createUpdateExchangeMessage } from '@/application/use-cases/exchange/update-exchange-message'
+import type { UpdateExchangeMessageFailure } from '@/application/use-cases/exchange/update-exchange-message'
 import { isAdmin } from '@/core/auth/user'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
@@ -32,6 +34,7 @@ import {
   pageSchema,
   serializeCycle,
   toPageResponse,
+  updateExchangeMessageBodySchema,
 } from './exchange.schemas'
 
 // GET /v1/exchanges?type=MARKETPLACE — browse other students' marketplace
@@ -195,6 +198,24 @@ function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): Ht
   }
 }
 
+/** Turns a message-update failure into the matching HTTP error. */
+function toUpdateMessageHttpError(failure: UpdateExchangeMessageFailure, id: string): HttpError {
+  switch (failure.kind) {
+    case 'not-found':
+      return httpError.notFound(`Exchange offer ${id} not found`)
+    case 'forbidden':
+      return httpError.forbidden()
+    case 'not-urgent':
+      return new HttpError('not-urgent', 'Only an URGENT offer carries a justification to update', 409)
+    case 'offer-not-open':
+      return new HttpError(
+        'offer-not-open',
+        'The offer is no longer open; its justification can no longer be edited',
+        409,
+      )
+  }
+}
+
 /** Turns an accept failure into the matching HTTP error. */
 function toAcceptHttpError(failure: AcceptExchangeFailure, id: string): HttpError {
   switch (failure.kind) {
@@ -306,6 +327,31 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         params: t.Object({ id: t.String({ minLength: 1 }) }),
         response: { 200: exchangeOfferSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
         detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
+      },
+    )
+    .put(
+      '/:id/message',
+      async ({ user, params, body, repositories }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const updateExchangeMessage = createUpdateExchangeMessage({ exchanges: repositories.exchangeRepository })
+        const result = await updateExchangeMessage(params.id, user.id, body.message)
+        if (result.kind !== 'ok') throw toUpdateMessageHttpError(result, params.id)
+
+        return serializeOffer(result.offer)
+      },
+      {
+        params: t.Object({ id: t.String({ minLength: 1 }) }),
+        body: updateExchangeMessageBodySchema,
+        response: {
+          200: exchangeOfferSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['exchanges'], summary: 'Update the message of an urgent offer' },
       },
     )
     .post(
