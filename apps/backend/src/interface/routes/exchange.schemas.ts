@@ -1,7 +1,10 @@
 import { t, type TSchema } from 'elysia'
 
+import type { ExchangeConflict } from '@/application/use-cases/exchange/revalidate-cycle'
 import type { ExchangeCycle, ExchangeOfferStatus, ExchangeType, Page } from '@/domain/ports/exchange.repository'
 import { MAX_INT4, MIN_INT4 } from '@/interface/validators/occurrence-ids.validator'
+
+import { slotSchema } from './users/schemas'
 
 // Wire schemas shared by `/v1/exchanges` and `/v1/users/me/exchanges`. The
 // unions are declared with `satisfies Record<..., TSchema>` so a value added to
@@ -152,11 +155,43 @@ export function serializeCycle(cycle: ExchangeCycle) {
 }
 
 /**
+ * One timetable clash the swap would create. `taken` is the lesson the move
+ * brings in and `held` the lesson already in the student's timetable; the
+ * `held*` fields name that other course unit and class. Both slots use the
+ * `GET /occurrences/:id/slots` shape. Conflicts are informational: they never
+ * change `valid`.
+ */
+export const exchangeConflictSchema = t.Object({
+  userId: t.String(),
+  taken: slotSchema,
+  held: slotSchema,
+  heldOccurrenceId: t.Number(),
+  heldOccurrenceYear: t.Number(),
+  heldClassId: t.Number(),
+  heldClassName: t.String(),
+})
+
+/**
  * Verdict of `POST /exchanges/:id/revalidate`: the cycle the check ran on plus
  * whether it survived. `cycle` is never `null` on a `200` — a missing or already
  * cancelled swap answers `409 no-pending-cycle` instead.
  */
 export const exchangeRevalidationSchema = t.Object({
   valid: t.Boolean(),
+  conflicts: t.Array(exchangeConflictSchema),
   cycle: exchangeCycleSchema,
 })
+
+export function serializeConflict(conflict: ExchangeConflict) {
+  const { occurrenceId, occurrenceYear, classId, className, ...held } = conflict.held
+
+  return {
+    userId: conflict.userId,
+    taken: conflict.taken,
+    held,
+    heldOccurrenceId: occurrenceId,
+    heldOccurrenceYear: occurrenceYear,
+    heldClassId: classId,
+    heldClassName: className,
+  }
+}

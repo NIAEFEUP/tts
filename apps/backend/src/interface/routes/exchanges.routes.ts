@@ -16,6 +16,7 @@ import type { UpdateExchangeMessageFailure } from '@/application/use-cases/excha
 import { createRevalidateExchange } from '@/application/use-cases/exchange/revalidate-cycle'
 import type { RevalidateExchangeFailure } from '@/application/use-cases/exchange/revalidate-cycle'
 import { isAdmin } from '@/core/auth/user'
+import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
 import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchange.repository'
@@ -35,6 +36,7 @@ import {
   offerStatusSchema,
   pageQuerySchema,
   pageSchema,
+  serializeConflict,
   serializeCycle,
   toPageResponse,
   updateExchangeMessageBodySchema,
@@ -100,6 +102,7 @@ type ExchangesRoutesDeps = {
       occurrenceRepository: OccurrenceRepository
       exchangePeriodsRepository: ExchangePeriodsRepository
       userRepository: UserRepository
+      classRepository: ClassRepository
     }
   }
   store: {}
@@ -481,13 +484,18 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         const revalidateExchange = createRevalidateExchange({
           exchanges: repositories.exchangeRepository,
           enrollments: repositories.enrollmentRepository,
+          classes: repositories.classRepository,
         })
         const result = await revalidateExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
 
         switch (result.kind) {
           case 'validated':
           case 'invalidated':
-            return { valid: result.kind === 'validated', cycle: serializeCycle(result.cycle) }
+            return {
+              valid: result.kind === 'validated',
+              conflicts: result.conflicts.map(serializeConflict),
+              cycle: serializeCycle(result.cycle),
+            }
           default:
             throw toRevalidateHttpError(result, params.id)
         }

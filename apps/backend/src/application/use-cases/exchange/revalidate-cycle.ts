@@ -1,11 +1,17 @@
+import type { ClassRepository, ClassSlot } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangeCycle, ExchangeRepository, RevalidatedInvalidItem } from '@/domain/ports/exchange.repository'
+import type { HeldLessonOrigin, TimetableConflict } from '@/domain/services/timetable-conflicts'
+import { findTimetableConflicts } from '@/domain/services/timetable-conflicts'
 
 /** `statusReason` stored on the move a revalidation found unexecutable. */
 export const REVALIDATION_INVALID_REASON = 'Participant is no longer enrolled in the class they give up'
 
 /** `statusReason` stored on the collateral moves of a cycle a revalidation cancelled. */
 export const REVALIDATION_CANCELLED_REASON = 'Cycle cancelled because a move became invalid'
+
+/** A clash the swap would create, with the held lesson naming its course unit and class. */
+export type ExchangeConflict = TimetableConflict<ClassSlot, ClassSlot & HeldLessonOrigin>
 
 export type RevalidateExchangeFailure =
   | { kind: 'not-found' }
@@ -16,9 +22,9 @@ export type RevalidateExchangeFailure =
 
 export type RevalidateExchangeResult =
   /** Every move still holds; only `lastValidatedAt` moved. */
-  | { kind: 'validated'; cycle: ExchangeCycle }
+  | { kind: 'validated'; cycle: ExchangeCycle; conflicts: ExchangeConflict[] }
   /** At least one move is unexecutable; the cycle and the offer are now cancelled. */
-  | { kind: 'invalidated'; cycle: ExchangeCycle }
+  | { kind: 'invalidated'; cycle: ExchangeCycle; conflicts: ExchangeConflict[] }
   | RevalidateExchangeFailure
 
 /**
@@ -30,10 +36,52 @@ export type RevalidateExchangeResult =
  * Participants and admins may revalidate — the verdict feeds both the student
  * UI and the admin panel. Anyone else is `forbidden`.
  *
- * Only enrollment is decided here: timetable clashes are reported by the
- * consumer, never turned into a verdict, so a valid swap keeps every status.
+ * Enrollment alone decides the verdict. Timetable clashes are reported in
+ * `conflicts` for a swap that passed, and never cancel anything: severity is a
+ * presentation policy, so the consumer decides what to show or block.
  */
-export function createRevalidateExchange(deps: { exchanges: ExchangeRepository; enrollments: EnrollmentRepository }) {
+export function createRevalidateExchange(deps: {
+  exchanges: ExchangeRepository
+  enrollments: EnrollmentRepository
+  classes: ClassRepository
+}) {
+  /**
+   * The clashes the swap would create, per participant: the lessons of the
+   * class they join against the rest of their timetable. Only computed for a
+   * swap that survived, since a cancelled one has no timetable footprint.
+   */
+  async function findConflicts(cycle: ExchangeCycle): Promise<ExchangeConflict[]> {
+    const conflicts: ExchangeConflict[] = []
+
+    for (const item of cycle.items) {
+      const joined = await deps.classes.findById(item.toClassId)
+      if (joined === null) continue
+
+      const enrolled = await deps.enrollments.findByUserId(item.userId)
+      const held = enrolled.flatMap((enrollment) =>
+        enrollment.class.slots.map((slot) => ({
+          ...slot,
+          occurrenceId: enrollment.occurrence.id,
+          occurrenceYear: enrollment.occurrence.year,
+          classId: enrollment.class.id,
+          className: enrollment.class.name,
+        })),
+      )
+
+      conflicts.push(
+        ...findTimetableConflicts({
+          userId: item.userId,
+          occurrenceId: item.occurrenceId,
+          occurrenceYear: item.occurrenceYear,
+          taken: joined.slots,
+          held,
+        }),
+      )
+    }
+
+    return conflicts
+  }
+
   return async function revalidateExchange(
     offerId: string,
     actor: { id: string; isAdmin: boolean },
@@ -72,9 +120,9 @@ export function createRevalidateExchange(deps: { exchanges: ExchangeRepository; 
 
     switch (outcome.kind) {
       case 'validated':
-        return { kind: 'validated', cycle: outcome.cycle }
+        return { kind: 'validated', cycle: outcome.cycle, conflicts: await findConflicts(outcome.cycle) }
       case 'invalidated':
-        return { kind: 'invalidated', cycle: outcome.cycle }
+        return { kind: 'invalidated', cycle: outcome.cycle, conflicts: [] }
       case 'offer-not-found':
         return { kind: 'not-found' }
       case 'no-live-cycle':
