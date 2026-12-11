@@ -70,6 +70,9 @@ export function createUsersApp(
         updateMessage: async () => {
           throw new Error('updateMessage is not implemented by this fake')
         },
+        revalidateCycle: async () => {
+          throw new Error('revalidateCycle is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),

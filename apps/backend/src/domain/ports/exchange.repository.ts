@@ -234,6 +234,41 @@ export type AcceptCycleOutcome =
   | { kind: 'no-live-cycle' }
   | { kind: 'not-participant' }
 
+/**
+ * One move a revalidation found unexecutable, with the sentence to store. The
+ * composite key is the item's primary key: the same student can move twice in a
+ * cycle that spans several occurrences (#976).
+ */
+export type RevalidatedInvalidItem = {
+  userId: string
+  occurrenceId: number
+  occurrenceYear: number
+  reason: string
+}
+
+/** A revalidation verdict to apply to the offer's live cycle. */
+export type RevalidateCycleRequest = {
+  offerId: string
+  /** The live cycle the caller read and authorised against; re-checked under the lock. */
+  cycleId: string
+  /** Empty means every move still holds, so the cycle only gets a new timestamp. */
+  invalidItems: RevalidatedInvalidItem[]
+  /** Stored on every item that is not in `invalidItems` when the cycle is cancelled. */
+  cancellationReason: string
+}
+
+export type RevalidateCycleOutcome =
+  /** Every move still holds; `lastValidatedAt` was bumped and nothing else changed. */
+  | { kind: 'validated'; cycle: ExchangeCycle }
+  /** The listed items are `INVALID`, every other item is `CANCELLED`, and the cycle is `CANCELLED`. */
+  | { kind: 'invalidated'; cycle: ExchangeCycle }
+  | { kind: 'offer-not-found' }
+  | { kind: 'no-live-cycle' }
+  /** The live cycle is no longer the one the caller read, so nothing was written. */
+  | { kind: 'cycle-changed' }
+  /** Every participant already accepted, so the swap can no longer be invalidated. */
+  | { kind: 'cycle-accepted' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
@@ -290,4 +325,15 @@ export type ExchangeRepository = {
    * is. A repeat accept writes nothing.
    */
   acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
+  /**
+   * In one transaction, under the offer lock: applies a revalidation verdict to
+   * the offer's live cycle. With no `invalidItems` it only bumps
+   * `lastValidatedAt`. Otherwise the listed items become `INVALID` with their
+   * `reason`, every other item becomes `CANCELLED` with `cancellationReason`,
+   * and both the cycle and the offer become `CANCELLED`; no row is deleted.
+   * The caller has already decided which items failed; `cycleId` is re-checked
+   * under the lock so a re-claim that landed since the read answers
+   * `cycle-changed` instead of invalidating the new swap.
+   */
+  revalidateCycle(input: RevalidateCycleRequest): Promise<RevalidateCycleOutcome>
 }

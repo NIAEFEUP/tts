@@ -105,6 +105,9 @@ export function buildOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRe
 /** The instant the fake `acceptCycle` stamps on accepted items. */
 export const ACCEPTED_AT = new Date('2026-12-01T10:00:00.000Z')
 
+/** The instant the fake `revalidateCycle` stamps on a valid cycle. */
+export const REVALIDATED_AT = new Date('2026-12-11T10:00:00.000Z')
+
 /** The PENDING cycle a claim of `offer` by `secondParticipantId` produces. */
 function buildCycle(
   offer: ExchangeRequest,
@@ -286,6 +289,41 @@ export function createExchangesApp({
       }
       if (cycle.items.every((item) => item.status === 'ACCEPTED')) cycle.status = 'ACCEPTED'
       return { kind: 'accepted', cycle: structuredClone(cycle) }
+    },
+    // Mirrors the repository's state checks and reasons, which the revalidate
+    // route relies on.
+    async revalidateCycle(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+
+      const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
+      if (!cycle) return { kind: 'no-live-cycle' }
+      if (cycle.id !== input.cycleId) return { kind: 'cycle-changed' }
+      if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+      if (input.invalidItems.length === 0) {
+        cycle.lastValidatedAt = REVALIDATED_AT
+        return { kind: 'validated', cycle: structuredClone(cycle) }
+      }
+
+      for (const item of cycle.items) {
+        item.status = 'CANCELLED'
+        item.statusReason = input.cancellationReason
+      }
+      for (const invalid of input.invalidItems) {
+        const item = cycle.items.find(
+          (candidate) =>
+            candidate.userId === invalid.userId &&
+            candidate.occurrenceId === invalid.occurrenceId &&
+            candidate.occurrenceYear === invalid.occurrenceYear,
+        )
+        if (!item) continue
+        item.status = 'INVALID'
+        item.statusReason = invalid.reason
+      }
+      cycle.status = 'CANCELLED'
+      offer.status = 'CANCELLED'
+      return { kind: 'invalidated', cycle: structuredClone(cycle) }
     },
   }
 

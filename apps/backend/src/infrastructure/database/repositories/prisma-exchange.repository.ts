@@ -15,6 +15,8 @@ import type {
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
   NewExchangeOffer,
+  RevalidateCycleOutcome,
+  RevalidateCycleRequest,
   UpdateOfferMessageOutcome,
   UpdateOfferMessageRequest,
   WithdrawClaimOutcome,
@@ -451,6 +453,60 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!cycle) throw new Error(`Exchange cycle ${live.id} not found after accepting it`)
 
         return { kind: 'accepted', cycle }
+      })
+    },
+
+    async revalidateCycle(input: RevalidateCycleRequest): Promise<RevalidateCycleOutcome> {
+      return db.transaction(async (tx): Promise<RevalidateCycleOutcome> => {
+        // Same lock as the other offer writes, so an accept or a cancel cannot
+        // interleave with the verdict.
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
+          .forNoKeyUpdate()
+          .select('id')
+          .first()
+        if (!offer) return { kind: 'offer-not-found' }
+
+        const live = await findLiveCycle(tx, offer.id)
+        if (!live) return { kind: 'no-live-cycle' }
+
+        // The caller authorised against the cycle it read. Re-claiming creates
+        // a new cycle, so a mismatch means this verdict belongs to a swap that
+        // no longer exists.
+        if (live.id !== input.cycleId) return { kind: 'cycle-changed' }
+        if (live.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+        if (input.invalidItems.length === 0) {
+          const now = Temporal.Now.instant()
+          await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ lastValidatedAt: now })
+
+          const cycle = await loadCycle(tx, live.id)
+          if (!cycle) throw new Error(`Exchange cycle ${live.id} not found after validating it`)
+
+          return { kind: 'validated', cycle }
+        }
+
+        // Cancel every move first, then overwrite the failing ones: an item is
+        // either the reason the swap died or collateral of that decision.
+        await tx.orm.public.ExchangeItem.where({ cycleId: live.id }).updateAndCount({
+          status: 'CANCELLED',
+          statusReason: input.cancellationReason,
+        })
+        for (const item of input.invalidItems) {
+          await tx.orm.public.ExchangeItem.where({
+            cycleId: live.id,
+            userId: item.userId,
+            occurrenceId: item.occurrenceId,
+            occurrenceYear: item.occurrenceYear,
+          }).update({ status: 'INVALID', statusReason: item.reason })
+        }
+
+        await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ status: 'CANCELLED' })
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({ status: 'CANCELLED' })
+
+        const cycle = await loadCycle(tx, live.id)
+        if (!cycle) throw new Error(`Exchange cycle ${live.id} not found after invalidating it`)
+
+        return { kind: 'invalidated', cycle }
       })
     },
 
