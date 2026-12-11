@@ -86,6 +86,7 @@ function createDeps({
     cancelOffer: fail,
     acceptCycle: fail,
     withdrawClaim: fail,
+    updateMessage: fail,
   }
 
   const enrollments: EnrollmentRepository = {

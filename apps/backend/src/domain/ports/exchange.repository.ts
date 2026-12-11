@@ -123,6 +123,20 @@ export type CreateExchangeOfferOutcome =
   | { kind: 'duplicate' }
   | { kind: 'invalid-class' }
 
+/** A creator editing the justification of their `URGENT` offer. */
+export type UpdateOfferMessageRequest = {
+  offerId: string
+  message: string
+}
+
+export type UpdateOfferMessageOutcome =
+  | { kind: 'updated'; offer: ExchangeRequest }
+  | { kind: 'offer-not-found' }
+  /** The offer is not `URGENT`, so it has no justification to edit. */
+  | { kind: 'not-urgent'; type: Exclude<ExchangeType, 'URGENT'> }
+  /** The offer already left `OPEN`, so its justification is frozen. */
+  | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
+
 /**
  * The offer flows that turn into a cycle when a second student joins them.
  * `DIRECT` creates its cycle at creation (#867) and `AUTO_MATCH` belongs to the
@@ -222,6 +236,15 @@ export type ExchangeRepository = {
    * no cycle.
    */
   createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome>
+  /**
+   * In one transaction, under the same offer lock as the other writes: sets
+   * `message` on an `URGENT` offer that is still `OPEN`. The caller has
+   * already checked who may edit; the offer's type and status are re-checked
+   * here so a concurrent claim or cancel cannot slip between the checks and
+   * the write. Any other type answers `not-urgent`, any other status
+   * `offer-not-open`, and neither writes a row.
+   */
+  updateMessage(input: UpdateOfferMessageRequest): Promise<UpdateOfferMessageOutcome>
   /**
    * Builds the cycle a claimed or assigned offer produces, in one transaction:
    * the cycle itself (`PENDING`, `UNTREATED`, `origin`), one participant per

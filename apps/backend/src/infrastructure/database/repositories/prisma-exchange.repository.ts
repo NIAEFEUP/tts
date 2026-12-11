@@ -15,6 +15,8 @@ import type {
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
   NewExchangeOffer,
+  UpdateOfferMessageOutcome,
+  UpdateOfferMessageRequest,
   WithdrawClaimOutcome,
   WithdrawClaimRequest,
 } from '@/domain/ports/exchange.repository'
@@ -497,6 +499,31 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!offer) throw new Error(`Exchange offer ${created.id} not found after creation`)
 
         return { kind: 'created', offer }
+      })
+    },
+
+    async updateMessage(input: UpdateOfferMessageRequest): Promise<UpdateOfferMessageOutcome> {
+      return db.transaction(async (tx): Promise<UpdateOfferMessageOutcome> => {
+        // Same lock as the other offer writes, so an edit is ordered against a
+        // claim, a cancel or an accept on the same offer.
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
+          .forNoKeyUpdate()
+          .select('id', 'type', 'status')
+          .first()
+        if (!offer) return { kind: 'offer-not-found' }
+
+        // Only an URGENT offer carries a justification, and only while it is
+        // still open: a matched offer waits for approval and a closed one is
+        // frozen.
+        if (offer.type !== 'URGENT') return { kind: 'not-urgent', type: offer.type }
+        if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({ message: input.message })
+
+        const updated = await loadOffer(tx, offer.id)
+        if (!updated) throw new Error(`Exchange offer ${offer.id} not found after updating its message`)
+
+        return { kind: 'updated', offer: updated }
       })
     },
   }

@@ -208,6 +208,18 @@ export function createExchangesApp({
       store.set(offer.id, offer)
       return { kind: 'created', offer }
     },
+    // Mirrors the repository's type and status checks, which the message route
+    // relies on.
+    async updateMessage(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+      if (offer.type !== 'URGENT') return { kind: 'not-urgent', type: offer.type }
+      if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+      offer.message = input.message
+      offer.updatedAt = new Date()
+      return { kind: 'updated', offer: structuredClone(offer) }
+    },
     // Only the write: the use case already rejects a non-OPEN or claimed offer
     // before calling this. Flips the offer to MATCHED and attaches a PENDING
     // cycle with the creator's move and its reverse.

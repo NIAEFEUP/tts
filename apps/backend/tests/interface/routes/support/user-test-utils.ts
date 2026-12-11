@@ -67,6 +67,9 @@ export function createUsersApp(
         withdrawClaim: async () => {
           throw new Error('withdrawClaim is not implemented by this fake')
         },
+        updateMessage: async () => {
+          throw new Error('updateMessage is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),
