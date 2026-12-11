@@ -1,32 +1,18 @@
-import { useMemo } from 'react'
-import api from '../../api/backend'
 import useSWR from 'swr'
+import studentService from '../../api/services/studentService'
 
 export default (nmec: string) => {
-  const getSchedule = async () => {
-    try {
-      const res = await fetch(`${api.BACKEND_URL}/student/${nmec}/schedule`, {
-        credentials: 'include',
-      })
-
-      if (res.ok) {
-        return await res.json()
-      }
-
-      return []
-    } catch (e) {
-      console.error(e)
-      return []
-    }
-  }
-
-  const { data, error, mutate, isValidating } = useSWR('schedule-' + nmec, getSchedule, {})
-  const schedule = useMemo(() => (data ? data.schedule : null), [data])
-  const sigarraSynced = data ? data.noChanges : null
+  const { data, error, mutate, isValidating } = useSWR(
+    nmec ? ['v1/students', nmec, 'schedule'] : null,
+    () => studentService.getSchedule(nmec),
+    // Every card on the requests page calls this; a 403/404 must not become a retry storm.
+    { shouldRetryOnError: false },
+  )
 
   return {
-    schedule,
-    sigarraSynced,
+    schedule: data ?? null,
+    // The v1 endpoint dropped legacy `noChanges`; kept for the old return shape, nothing reads it.
+    sigarraSynced: null,
     error,
     loading: !data,
     isValidating,
