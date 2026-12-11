@@ -1,6 +1,7 @@
-import type { CourseInfo } from '../../@types'
+import type { ClassDescriptor, CourseInfo } from '../../@types'
 import { client } from '../client'
 import { edenErrorMessage } from '../errors'
+import { toClassDescriptor } from './scheduleService'
 
 type EligibleOccurrence = NonNullable<
   Awaited<ReturnType<(typeof client.v1.users.me)['eligible-occurrences']['get']>>['data']
@@ -33,8 +34,49 @@ const getEligibleOccurrences = async (): Promise<CourseInfo[]> => {
   return data.map(toCourseInfo)
 }
 
+/** Public student profile (name only) — `GET /v1/students/:nmec`, any signed-in user. */
+const getProfile = async (nmec: string) => {
+  const { data, error } = await client.v1.students({ nmec }).get()
+  if (error) throw error
+  return data
+}
+
+/** Another student's schedule — `GET /v1/students/:nmec/schedule` (admin, the student, or a classmate). */
+const getSchedule = async (nmec: string): Promise<ClassDescriptor[]> => {
+  const { data, error } = await client.v1.students({ nmec }).schedule.get()
+  if (error) throw error
+  return data.map(toClassDescriptor)
+}
+
+/** `fest_id` metadata for one course — `GET /v1/students/:nmec/courses/:courseId/metadata`, admin only. */
+const getCourseMetadata = async (nmec: string, courseId: number) => {
+  const { data, error } = await client.v1.students({ nmec }).courses({ courseId }).metadata.get()
+  if (error) throw error
+  return data
+}
+
+/**
+ * One request per course id — there is no batch endpoint. A failing course is
+ * skipped without discarding the rest of the map.
+ */
+const getCoursesMetadata = async (nmec: string, courseIds: Array<number>) => {
+  const map = new Map<number, Awaited<ReturnType<typeof getCourseMetadata>>>()
+  for (const courseId of courseIds) {
+    try {
+      map.set(courseId, await getCourseMetadata(nmec, courseId))
+    } catch (error) {
+      console.error(`Metadata for student ${nmec}, course ${courseId}:`, error)
+    }
+  }
+  return map
+}
+
 const studentService = {
   getEligibleOccurrences,
+  getProfile,
+  getSchedule,
+  getCourseMetadata,
+  getCoursesMetadata,
 }
 
 export default studentService
