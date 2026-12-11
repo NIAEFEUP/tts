@@ -37,7 +37,8 @@
       "acronym": "LES",
       "name": "Laboratório de Engenharia de Software",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587178",
@@ -45,7 +46,8 @@
       "acronym": "IPC",
       "name": "Interação Pessoa Computador",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587179",
@@ -53,7 +55,8 @@
       "acronym": "ER",
       "name": "Engenharia de Requisitos",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587180",
@@ -61,7 +64,8 @@
       "acronym": "TS",
       "name": "Teste de Software",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587181",
@@ -69,7 +73,8 @@
       "acronym": "ALA",
       "name": "Agilidade em Larga Escala",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587182",
@@ -77,7 +82,8 @@
       "acronym": "DOO",
       "name": "Desenho Orientado por Objetos",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587183",
@@ -85,7 +91,8 @@
       "acronym": "DCN",
       "name": "DevOps e Computação na Nuvem",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587184",
@@ -93,7 +100,8 @@
       "acronym": "GP",
       "name": "Gestão de Produto",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587185",
@@ -101,7 +109,8 @@
       "acronym": "TACS",
       "name": "Técnicas Avançadas de Construção de Software",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587186",
@@ -109,7 +118,8 @@
       "acronym": "PPES",
       "name": "Princípios e Paradigmas de Engenharia de Software",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587187",
@@ -117,7 +127,8 @@
       "acronym": "GPIE",
       "name": "Gestão de Projetos, Inovação e Empreendedorismo",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587188",
@@ -125,7 +136,8 @@
       "acronym": "CM",
       "name": "Computação Móvel",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587189",
@@ -133,7 +145,8 @@
       "acronym": "GQMPS",
       "name": "Gestão de Qualidade e Melhoria de Processos de Software",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587190",
@@ -141,7 +154,8 @@
       "acronym": "AS",
       "name": "Arquitetura de Software",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587191",
@@ -149,7 +163,8 @@
       "acronym": "IAES",
       "name": "Inteligência Artificial em Engenharia de Software",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587192",
@@ -157,7 +172,8 @@
       "acronym": "ESS",
       "name": "Engenharia de Software Seguro",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587193",
@@ -165,7 +181,8 @@
       "acronym": "ESSCIC",
       "name": "Engenharia de Software para Sistemas Ciberfísicos e Internet das Coisas",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587194",
@@ -173,7 +190,8 @@
       "acronym": "SC",
       "name": "Software Confiável",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587195",
@@ -181,7 +199,8 @@
       "acronym": "D",
       "name": "Dissertação",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587196",
@@ -189,7 +208,8 @@
       "acronym": "SES",
       "name": "Seminários em Engenharia de Software",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586980",
@@ -197,7 +217,8 @@
       "acronym": "ALGA",
       "name": "Álgebra Linear e Geometria Analítica",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586981",
@@ -205,7 +226,8 @@
       "acronym": "FP",
       "name": "Fundamentos da Programação",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586982",
@@ -213,7 +235,8 @@
       "acronym": "FSC",
       "name": "Fundamentos de Sistemas Computacionais",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586983",
@@ -221,7 +244,8 @@
       "acronym": "MD",
       "name": "Matemática Discreta",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586984",
@@ -229,7 +253,8 @@
       "acronym": "PUP",
       "name": "Projeto UP",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586985",
@@ -237,7 +262,8 @@
       "acronym": "AC",
       "name": "Arquitetura de Computadores",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586986",
@@ -245,7 +271,8 @@
       "acronym": "F I",
       "name": "Física I",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586987",
@@ -253,7 +280,8 @@
       "acronym": "P",
       "name": "Programação",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586988",
@@ -261,7 +289,8 @@
       "acronym": "TC",
       "name": "Teoria da Computação",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586989",
@@ -269,7 +298,8 @@
       "acronym": "AED",
       "name": "Algoritmos e Estruturas de Dados",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586990",
@@ -277,7 +307,8 @@
       "acronym": "BD",
       "name": "Bases de Dados",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586991",
@@ -285,7 +316,8 @@
       "acronym": "F II",
       "name": "Física II",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586992",
@@ -293,7 +325,8 @@
       "acronym": "LDTS",
       "name": "Laboratório de Desenho e Teste de Software",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586993",
@@ -301,7 +334,8 @@
       "acronym": "SO",
       "name": "Sistemas Operativos",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586994",
@@ -309,7 +343,8 @@
       "acronym": "DA",
       "name": "Desenho de Algoritmos",
       "semester": 2,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586995",
@@ -317,7 +352,8 @@
       "acronym": "ES",
       "name": "Engenharia de Software",
       "semester": 2,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586996",
@@ -325,7 +361,8 @@
       "acronym": "LC",
       "name": "Laboratório de Computadores",
       "semester": 2,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586997",
@@ -333,7 +370,8 @@
       "acronym": "LTW",
       "name": "Linguagens e Tecnologias Web",
       "semester": 2,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586998",
@@ -341,7 +379,8 @@
       "acronym": "ME",
       "name": "Métodos Estatísticos",
       "semester": 2,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586999",
@@ -349,7 +388,8 @@
       "acronym": "FSI",
       "name": "Fundamentos de Segurança Informática",
       "semester": 1,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587000",
@@ -357,7 +397,8 @@
       "acronym": "IPC",
       "name": "Interação Pessoa Computador",
       "semester": 1,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587001",
@@ -365,7 +406,8 @@
       "acronym": "LBAW",
       "name": "Laboratório de Bases de Dados e Aplicações Web",
       "semester": 1,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587002",
@@ -373,7 +415,8 @@
       "acronym": "PFL",
       "name": "Programação Funcional e em Lógica",
       "semester": 1,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587003",
@@ -381,7 +424,8 @@
       "acronym": "RC",
       "name": "Redes de Computadores",
       "semester": 1,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587004",
@@ -389,7 +433,8 @@
       "acronym": "C",
       "name": "Compiladores",
       "semester": 2,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587005",
@@ -397,7 +442,8 @@
       "acronym": "CG",
       "name": "Computação Gráfica",
       "semester": 2,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587006",
@@ -405,7 +451,8 @@
       "acronym": "CPD",
       "name": "Computação Paralela e Distribuída",
       "semester": 2,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587007",
@@ -413,7 +460,8 @@
       "acronym": "IA",
       "name": "Inteligência Artificial",
       "semester": 2,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587008",
@@ -421,7 +469,8 @@
       "acronym": "PI",
       "name": "Projeto Integrador",
       "semester": 2,
-      "courseUnitYear": 3
+      "courseUnitYear": 3,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587960",
@@ -429,7 +478,8 @@
       "acronym": "AM I",
       "name": "Análise Matemática I",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-587961",
@@ -437,7 +487,8 @@
       "acronym": "AM II",
       "name": "Análise Matemática II",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586780",
@@ -445,7 +496,8 @@
       "acronym": "AC",
       "name": "Aprendizagem Computacional",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586781",
@@ -453,7 +505,8 @@
       "acronym": "DS",
       "name": "Desenvolvimento de Software de Larga Escala",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586782",
@@ -461,7 +514,8 @@
       "acronym": "PRI",
       "name": "Processamento e Recuperação de Informação",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586783",
@@ -469,7 +523,8 @@
       "acronym": "SDLE",
       "name": "Sistemas Distribuídos de Larga Escala",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586784",
@@ -477,7 +532,8 @@
       "acronym": "SGI",
       "name": "Sistemas Gráficos Interativos",
       "semester": 1,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586785",
@@ -485,7 +541,8 @@
       "acronym": "LGP",
       "name": "Laboratório de Gestão de Projetos",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586786",
@@ -493,7 +550,8 @@
       "acronym": "ASMA",
       "name": "Agentes e Sistemas Multi-Agente",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586787",
@@ -501,7 +559,8 @@
       "acronym": "ASSO",
       "name": "Arquitetura de Sistemas de Software",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586788",
@@ -509,7 +568,8 @@
       "acronym": "D",
       "name": "Dissertação",
       "semester": 2,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586800",
@@ -517,7 +577,8 @@
       "acronym": "CAC",
       "name": "Complementos de Aprendizagem Computacional",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586801",
@@ -525,7 +586,8 @@
       "acronym": "CPM",
       "name": "Computação Móvel",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586802",
@@ -533,7 +595,8 @@
       "acronym": "DDJD",
       "name": "Desenho e Desenvolvimento de Jogos Digitais",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586803",
@@ -541,7 +604,8 @@
       "acronym": "ER",
       "name": "Engenharia de Requisitos",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586804",
@@ -549,7 +613,8 @@
       "acronym": "EDAA",
       "name": "Estruturas de Dados e Algoritmos Avançados",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586805",
@@ -557,7 +622,8 @@
       "acronym": "GEE",
       "name": "Gestão de Empresas e Empreendedorismo",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586806",
@@ -565,7 +631,8 @@
       "acronym": "GRS",
       "name": "Gestão de Redes e Sistemas",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586808",
@@ -573,7 +640,8 @@
       "acronym": "GSSI",
       "name": "Gestão de Sistemas de Informação",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586809",
@@ -581,7 +649,8 @@
       "acronym": "MK",
       "name": "Marketing",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586810",
@@ -589,7 +658,8 @@
       "acronym": "O",
       "name": "Otimização",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586811",
@@ -597,7 +667,8 @@
       "acronym": "PLN",
       "name": "Processamento de Linguagem Natural",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586812",
@@ -605,7 +676,8 @@
       "acronym": "PLR",
       "name": "Programação em Lógica com Restrições",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586813",
@@ -613,7 +685,8 @@
       "acronym": "SR",
       "name": "Segurança de Redes",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586814",
@@ -621,7 +694,8 @@
       "acronym": "SSI",
       "name": "Segurança em Sistemas Informáticos",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586815",
@@ -629,7 +703,8 @@
       "acronym": "SAM",
       "name": "Serviços e Aplicações Multimédia",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586816",
@@ -637,7 +712,8 @@
       "acronym": "SETR",
       "name": "Sistemas Embutidos e de Tempo Real",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586817",
@@ -645,7 +721,8 @@
       "acronym": "TBD",
       "name": "Tecnologias de Bases de Dados",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586818",
@@ -653,7 +730,8 @@
       "acronym": "VC",
       "name": "Visão por Computador",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586819",
@@ -661,7 +739,8 @@
       "acronym": "BDNR",
       "name": "Bases de Dados Não Relacionais",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586820",
@@ -669,7 +748,8 @@
       "acronym": "API",
       "name": "Análise de Projetos de Investimento",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586821",
@@ -677,7 +757,8 @@
       "acronym": "AID",
       "name": "Análise e Integração de Dados",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586822",
@@ -685,7 +766,8 @@
       "acronym": "CHE",
       "name": "Computação Heterogénea Eficiente",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586824",
@@ -693,7 +775,8 @@
       "acronym": "ELS",
       "name": "Engenharia de Linguagens de Software",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586825",
@@ -701,7 +784,8 @@
       "acronym": "ESS",
       "name": "Engenharia de Software Seguro",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586826",
@@ -709,7 +793,8 @@
       "acronym": "MS",
       "name": "Modelação e Simulação",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586827",
@@ -717,7 +802,8 @@
       "acronym": "MNEC",
       "name": "Modelos de Negócio para a Economia Digital",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586828",
@@ -725,7 +811,8 @@
       "acronym": "RVA",
       "name": "Realidade Virtual e Aumentada",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586829",
@@ -733,7 +820,8 @@
       "acronym": "RI",
       "name": "Robótica Inteligente",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586830",
@@ -741,7 +829,8 @@
       "acronym": "S",
       "name": "Seminários",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586831",
@@ -749,7 +838,8 @@
       "acronym": "SCI",
       "name": "Sistemas Ciberfísicos e Internet das Coisas",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586832",
@@ -757,7 +847,8 @@
       "acronym": "TACS",
       "name": "Técnicas Avançadas de Construção de Software",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586833",
@@ -765,7 +856,8 @@
       "acronym": "TVVS",
       "name": "Teste, Verificação e Validação de Software",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586834",
@@ -773,7 +865,8 @@
       "acronym": "TAIM",
       "name": "Tópicos Avançados de Interação e Multimédia",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586835",
@@ -781,7 +874,8 @@
       "acronym": "WSDL",
       "name": "Web Semântica e Dados Ligados",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-586842",
@@ -789,7 +883,8 @@
       "acronym": "PD",
       "name": "Preparação da Dissertação",
       "semester": 1,
-      "courseUnitYear": 2
+      "courseUnitYear": 2,
+      "sigarraUcId": null
     },
     {
       "key": "unit-590701",
@@ -797,7 +892,8 @@
       "acronym": "CPA",
       "name": "Computação Paralela Avançada",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     },
     {
       "key": "unit-590702",
@@ -805,7 +901,8 @@
       "acronym": "MFS",
       "name": "Métodos Formais para Sistemas Críticos",
       "semester": 2,
-      "courseUnitYear": 1
+      "courseUnitYear": 1,
+      "sigarraUcId": null
     }
   ],
   "occurrences": [

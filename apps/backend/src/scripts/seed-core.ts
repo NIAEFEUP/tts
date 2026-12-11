@@ -141,7 +141,9 @@ async function seedCatalog(tx: Tx): Promise<void> {
   )
 
   // CourseUnit ids are autoincrement, so create them one by one and remember
-  // the generated id for each fixture key.
+  // the generated id for each fixture key. `sigarraUcId` is null until the
+  // fixture is regenerated from a v4 dump (the column is nullable for
+  // exactly that reason).
   const unitIdByKey = new Map<string, number>()
   for (const unit of fixture.courseUnits) {
     const row = await tx.orm.public.CourseUnit.select('id').create({
@@ -150,6 +152,7 @@ async function seedCatalog(tx: Tx): Promise<void> {
       name: unit.name,
       semester: unit.semester,
       courseUnitYear: unit.courseUnitYear,
+      sigarraUcId: unit.sigarraUcId,
     })
     unitIdByKey.set(unit.key, row.id)
   }
