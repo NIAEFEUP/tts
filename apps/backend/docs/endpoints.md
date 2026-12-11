@@ -1534,7 +1534,7 @@ Ordered by `acronym`.
     "id": 22841,
     "acronym": "L.EIC",
     "name": "Licenciatura em Engenharia Informática e Computação",
-    "courseType": "B",
+    "courseType": "L",
     "year": 2026,
     "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_curso_id=22841",
     "faculties": ["feup"]

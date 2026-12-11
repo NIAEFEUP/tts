@@ -206,10 +206,11 @@ skips `--reseed`.
 Both seed scripts **truncate every table first** and produce deterministic ids, so they are safe to
 re-run.
 
-| Command                | Populates                                                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run db:seed`      | **Catalog only** — faculties, courses, course units and occurrences, from the committed fixture.                                    |
-| `bun run db:seed:demo` | **Catalog plus the mock exchange layer** — users, classes, enrollments, exchange windows, sample exchanges and enrollment requests. |
+| Command                  | Populates                                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run db:seed`        | **Catalog only** — faculties, courses, course units and occurrences, from the committed fixture.                                                                                |
+| `bun run db:seed:demo`   | **Catalog plus the mock exchange layer** — users, classes, enrollments, exchange windows, sample exchanges and enrollment requests.                                             |
+| `bun run catalog:ingest` | **The full catalog from the scraper's v4 `database.db`** — a non-destructive upsert (never truncates, never deletes) that runs against any `DATABASE_URL`, production included. |
 
 > ⚠️ **The two are mutually exclusive.** `db:seed` wipes the demo data and `db:seed:demo` re-creates
 > it. Always finish with `db:seed:demo` if you want exchanges.
@@ -220,8 +221,31 @@ at a loopback host.
 
 The catalog is real scraper data in
 [`src/scripts/fixtures/feup-leic-meic-mesw.json`](./apps/backend/src/scripts/fixtures/feup-leic-meic-mesw.json);
-regenerate it from the repo-root `database.db` with `bun run catalog:extract`. The mock layer covers
+regenerate it from the repo-root v4 `database.db` with `bun run catalog:extract`. The mock layer covers
 L.EIC and M.EIC only.
+
+#### Refreshing the catalog
+
+To bring a database's catalog up to date with Sigarra:
+
+```bash
+# 1. Run the scraper (NIAEFEUP/uporto-schedule-scrapper) — it emits a v4 database.db
+# 2. Copy the dump to the repo root
+cp /path/to/database.db .
+# 3. Preview, then ingest (from apps/backend)
+cd apps/backend
+bun run catalog:ingest -- --dry-run
+bun run catalog:ingest
+```
+
+`catalog:ingest` validates the whole dump first — a broken dump exits non-zero before any write —
+then upserts faculties, courses, links, course units and occurrences in one transaction, and prints
+what it created, updated and left untouched plus a stale report (counts only; it never deletes).
+It matches course units by `(courseId, sigarraUcId)`, falling back to the legacy
+`(courseId, acronym, semester)` key so pre-v4 rows are adopted rather than duplicated. Unlike the
+seeds it has **no loopback guard**: it is safe against production precisely because it never
+truncates and never touches users, classes, enrollments, exchanges or planner state. `db:seed` /
+`db:seed:demo` remain what they always were — the loopback-only dev seeds of the committed fixture.
 
 ### Changing the schema
 
@@ -369,7 +393,8 @@ bun run test:coverage       # tests with coverage
 bun run typecheck           # contract:emit + tsc
 bun run lint                # oxlint
 bun run contract:emit       # regenerate contract.json + contract.d.ts
-bun run catalog:extract     # regenerate the scraper fixture from database.db
+bun run catalog:extract     # regenerate the dev fixture from the v4 database.db (repo root)
+bun run catalog:ingest      # upsert the v4 database.db into Postgres (non-destructive, production-safe)
 bun run catalog:sync-years  # repair CourseUnit.courseUnitYear from the fixture (non-destructive)
 bun run db:init             # create tables on an empty DB + write the marker
 bun run db:update           # quick dev-only schema sync (no migration history)

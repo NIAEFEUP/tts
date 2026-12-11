@@ -136,6 +136,22 @@ database's history; if you applied the migration some other way, run the command
 the real years from the fixture. The same command also repairs any `0` rows left by an earlier
 `db:update` without a reset.
 
+### Refreshing the whole catalog — `catalog:ingest`
+
+`catalog:sync-years` repairs one column from the committed fixture; `bun run catalog:ingest` is the
+full-catalog refresh from the scraper's v4 SQLite dump (repo-root `database.db`, or
+`--source <path>`). It is the non-destructive counterpart of the seeds: `db:seed` / `db:seed:demo`
+truncate every table and refuse non-loopback hosts, while `catalog:ingest` only ever creates or
+updates — never deletes — and deliberately has **no loopback guard**, because it must be able to run
+against production. Everything the v4 scraper promises is validated before any write (reference
+integrity, the `L | MI | M | D` course-type vocabulary, curricular years in 1..6, numeric ects,
+duplicate keys); a dump that fails prints every problem and exits non-zero having written nothing.
+Course units are matched by `(courseId, sigarraUcId)`, falling back to the legacy
+`(courseId, acronym, semester)` key so pre-v4 rows are adopted rather than duplicated; an ambiguous
+fallback is skipped with a warning instead of guessed at. The run ends with a stale report (counts
+only — stale rows are never deleted). Validation and planning live in
+`src/scripts/ingest-catalog-core.ts` as pure functions, unit-tested without Postgres.
+
 ## Migration mental model
 
 Prisma 8's migration graph is a set of **edges** between contract hashes — there is no implicit
