@@ -141,9 +141,9 @@ async function seedCatalog(tx: Tx): Promise<void> {
   )
 
   // CourseUnit ids are autoincrement, so create them one by one and remember
-  // the generated id for each fixture key. `sigarraUcId` is null until the
-  // fixture is regenerated from a v4 dump (the column is nullable for
-  // exactly that reason).
+  // the generated id for each fixture key. Every fixture unit carries a
+  // sigarra id; the column stays nullable for databases brought forward from
+  // pre-v4 dumps, whose existing rows have no id to stamp.
   const unitIdByKey = new Map<string, number>()
   for (const unit of fixture.courseUnits) {
     const row = await tx.orm.public.CourseUnit.select('id').create({
