@@ -59,11 +59,11 @@ const ExchangePage = () => {
   // same cached reference when the GET returns deeply equal data, so the
   // `[schedule]` effect above may not run. A refresh is also the new baseline.
   const handleRefreshStudentSchedule = async () => {
-    const result = await forceRefreshStudentSchedule()
-    if (!result?.schedule) return
+    const schedule = await forceRefreshStudentSchedule()
+    if (!schedule) return
 
-    setExchangeSchedule(result.schedule)
-    setOriginalExchangeSchedule(result.schedule)
+    setExchangeSchedule(schedule)
+    setOriginalExchangeSchedule(schedule)
   }
 
   useEffect(() => {

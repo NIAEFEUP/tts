@@ -4,8 +4,8 @@ import scheduleService from '../api/services/scheduleService'
 import SessionContext from '../contexts/SessionContext'
 
 // The user id in the key keeps one account's cached schedule from showing up
-// for the next one. Exported so mutations (schedule refresh) revalidate the
-// exact key this hook reads.
+// for the next one. Exported so mutations (schedule refresh) write the exact
+// key this hook reads.
 export const scheduleKey = (username: string | undefined) => ['schedule', username] as const
 
 export default () => {

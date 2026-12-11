@@ -12,3 +12,10 @@ export const enrollmentErrorToText: Record<string, string> = {
   'occurrence-not-found': 'Uma das unidades curriculares já não está disponível.',
   'validation-error': 'O pedido não é válido. Verifica as unidades curriculares selecionadas.',
 }
+
+export const scheduleRefreshErrorToText: Record<string, string> = {
+  'internal-error': 'Ocorreu um erro ao atualizar o horário. Tenta novamente daqui a pouco.',
+  'schedule-classes-not-found':
+    'As turmas do teu horário no Sigarra ainda não estão disponíveis no TTS. Contacta o NIAEFEUP.',
+  unauthorized: 'A tua sessão expirou. Inicia sessão novamente.',
+}

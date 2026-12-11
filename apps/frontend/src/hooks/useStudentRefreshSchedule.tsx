@@ -2,11 +2,12 @@ import { useContext } from 'react'
 import { useSWRConfig } from 'swr'
 import useSWRMutation from 'swr/mutation'
 
-import { edenErrorMessage } from '../api/errors'
+import { readEdenError } from '../api/errors'
 import scheduleService from '../api/services/scheduleService'
 import studentService from '../api/services/studentService'
 import { toast } from '../components/ui/new/toaster'
 import SessionContext from '../contexts/SessionContext'
+import { scheduleRefreshErrorToText } from '../utils/error'
 import { ELIGIBLE_OCCURRENCES_KEY } from './useStudentCourseUnits'
 import { scheduleKey } from './useSchedule'
 
@@ -19,36 +20,36 @@ export default () => {
   const { user } = useContext(SessionContext)
   const { mutate } = useSWRConfig()
 
+  /** Backend codes mapped to Portuguese copy; unknown codes use the fallback. */
+  const errorMessage = (error: unknown, fallback: string) => {
+    const body = readEdenError(error)
+    if (!body) return fallback
+
+    console.error('Schedule refresh failed:', body.error)
+    return scheduleRefreshErrorToText[body.code] ?? fallback
+  }
+
   const submit = async () => {
-    let refreshed
     try {
-      refreshed = await scheduleService.refreshMySchedule()
+      await scheduleService.refreshMySchedule()
     } catch (error) {
       toast({
         variant: 'negative',
         title: 'Não foi possível atualizar o horário',
-        description: edenErrorMessage(error, 'Tenta novamente daqui a pouco.'),
+        description: errorMessage(error, 'Tenta novamente daqui a pouco.'),
       })
       return null
     }
 
     // Fetch the two views explicitly instead of firing SWR revalidations: SWR
     // resolves a revalidation even when its request failed, so the refresh
-    // action could not tell that the preview is stale. Write the results back
-    // with `revalidate: false` so every mounted consumer still updates.
+    // action could not tell that the preview is stale. Only write the cache
+    // when both loads succeed, otherwise the preview and the sidebar would
+    // disagree about the student's enrollments.
     const [scheduleResult, eligibleResult] = await Promise.allSettled([
       scheduleService.getMySchedule(),
       studentService.getEligibleOccurrences(),
     ])
-
-    const writes: Array<Promise<unknown>> = []
-    if (scheduleResult.status === 'fulfilled') {
-      writes.push(mutate(scheduleKey(user?.username), scheduleResult.value, { revalidate: false }))
-    }
-    if (eligibleResult.status === 'fulfilled') {
-      writes.push(mutate(ELIGIBLE_OCCURRENCES_KEY, eligibleResult.value, { revalidate: false }))
-    }
-    await Promise.all(writes)
 
     if (scheduleResult.status === 'rejected' || eligibleResult.status === 'rejected') {
       toast({
@@ -56,14 +57,15 @@ export default () => {
         title: 'Horário atualizado, mas não foi possível recarregá-lo',
         description: 'Atualiza a página para veres o horário mais recente.',
       })
+      return null
     }
 
-    // SWR keeps the same cached reference when a revalidation returns deeply
-    // equal data, so the caller applies this array to the preview explicitly.
-    return {
-      refreshed,
-      schedule: scheduleResult.status === 'fulfilled' ? scheduleResult.value : null,
-    }
+    await Promise.all([
+      mutate(scheduleKey(user?.username), scheduleResult.value, { revalidate: false }),
+      mutate(ELIGIBLE_OCCURRENCES_KEY, eligibleResult.value, { revalidate: false }),
+    ])
+
+    return scheduleResult.value
   }
 
   const { trigger, isMutating } = useSWRMutation('refresh-student-schedule', submit)
