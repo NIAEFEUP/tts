@@ -34,6 +34,9 @@
 //      already carries the id (a previous v4 ingest wrote it);
 //   2. else by (courseId, acronym, semester) — the pre-v4 natural key, so
 //      units created before the id existed are adopted, not duplicated.
+//      The fallback only claims rows whose sigarraUcId is null: a row that
+//      already carries a different id is never re-matched — the dump unit
+//      creates its own row and the old one surfaces in the stale report.
 //
 // A match is only taken when it is unambiguous: two or more candidate rows
 // mean the dump unit is skipped with a reason instead of guessed at. A
@@ -367,8 +370,11 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
   const facultyCourseCreates = dump.facultyCourses.filter((link) => !dbLinks.has(`${link.facultyId}:${link.courseId}`))
   const facultyCourseLinksAlreadyPresent = dump.facultyCourses.length - facultyCourseCreates.length
 
-  // Index the existing units by both natural keys. The sigarra index only
-  // holds rows that carry the id; the legacy index holds every row.
+  // Index the existing units by both natural keys. The sigarra index holds
+  // rows that carry the id; the legacy index holds only true pre-v4 rows
+  // (sigarraUcId null) — a row that already has an id is never re-matched
+  // through the fallback, so a dump unit with a reissued id creates its own
+  // row and the old one is left for the stale report.
   const unitsBySigarra = new Map<string, DbState['courseUnits']>()
   const unitsByNatural = new Map<string, DbState['courseUnits']>()
   for (const row of db.courseUnits) {
@@ -377,6 +383,7 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
       const list = unitsBySigarra.get(key) ?? []
       list.push(row)
       unitsBySigarra.set(key, list)
+      continue
     }
     const naturalKey = naturalUnitKey(row.courseId, row.acronym, row.semester)
     const list = unitsByNatural.get(naturalKey) ?? []

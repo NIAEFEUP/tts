@@ -523,6 +523,31 @@ describe('catalog ingest', () => {
     expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 99999)?.action).toEqual({ kind: 'create' })
   })
 
+  it('never re-matches a row that already carries a different sigarraUcId', () => {
+    const db: DbState = {
+      ...EMPTY_DB,
+      courseUnits: [
+        // The legacy natural key (courseId, acronym, semester) would match,
+        // but this row already carries id 111 while the dump says 12345 —
+        // Sigarra reissued the id, and re-stamping would absorb row 7's
+        // identity instead of leaving it for the stale report.
+        {
+          id: 7,
+          courseId: 22841,
+          acronym: 'BD',
+          name: 'Bases de Dados',
+          semester: 1,
+          courseUnitYear: 2,
+          sigarraUcId: 111,
+        },
+      ],
+    }
+    const plan = planCatalog(db, loadDump(tempDump(VALID_DUMP)))
+
+    expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 12345)?.action).toEqual({ kind: 'create' })
+    expect(plan.stale.courseUnits).toBe(1)
+  })
+
   it('reports occurrences that already exist as updates carrying their unit key', () => {
     const db: DbState = {
       ...EMPTY_DB,
