@@ -140,11 +140,45 @@ function createSigarraSession({
   }
 }
 
+/**
+ * Runs `fn` over `items` with at most `limit` in flight, preserving the result
+ * order. A rejected task stops new work; already-running tasks settle before
+ * the whole call rejects, so a retry cannot overlap them.
+ */
+async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = []
+  const requested = Number.isFinite(limit) ? Math.floor(limit) : 1
+  const bounded = Math.max(1, Math.min(requested, items.length))
+  let next = 0
+  let stopped = false
+
+  const workers = Array.from({ length: bounded }, async () => {
+    while (!stopped) {
+      const index = next++
+      if (index >= items.length) return
+
+      try {
+        results[index] = await fn(items[index]!)
+      } catch (error) {
+        stopped = true
+        throw error
+      }
+    }
+  })
+
+  const settled = await Promise.allSettled(workers)
+  const failure = settled.find((result) => result.status === 'rejected')
+  if (failure?.status === 'rejected') throw failure.reason
+
+  return results
+}
+
 export function createSigarraScheduleSync({
   username,
   password,
   fetch: fetchImpl = fetch,
   now = () => new Date(),
+  concurrency = 4,
 }: {
   /** Sigarra service account. Both login and the schedule read use it. */
   username: string
@@ -153,6 +187,12 @@ export function createSigarraScheduleSync({
   fetch?: Fetch
   /** Injected in tests; defaults to the current time. */
   now?: () => Date
+  /**
+   * Weekly schedule requests in flight. Bounded on purpose: the service
+   * account is shared, but sequential calls over a full semester exceed the
+   * proxy timeout in front of the API.
+   */
+  concurrency?: number
 }): ScheduleSync {
   const session = createSigarraSession({ username, password, fetchImpl })
 
@@ -164,11 +204,10 @@ export function createSigarraScheduleSync({
       // The endpoint returns only the week that contains `pv_semana_ini`
       // (see packages/sigarra/openapi.json). Walk every week of the semester
       // and union the classes, so a biweekly or part-term class cannot be
-      // missed and then deleted by the replacement. Sequential on purpose:
-      // the service account is shared and a manual refresh does not need to
-      // hammer Sigarra with parallel requests.
-      const enrollments = new Map<string, ScheduleEnrollment>()
-      for (const week of semesterWeeks(semester)) {
+      // missed and then deleted by the replacement. Fan the weeks out with a
+      // small bound: 26 sequential calls took ~3 minutes and exceeded the
+      // proxy timeout, while the shared service account must not be hammered.
+      const weekly = await mapWithConcurrency(semesterWeeks(semester), concurrency, async (week) => {
         const url = new URL(SIGARRA_SCHEDULE_ENDPOINT)
         url.searchParams.set('pv_codigo', student)
         url.searchParams.set('pv_semana_ini', formatSigarraDate(week))
@@ -177,6 +216,7 @@ export function createSigarraScheduleSync({
         const response = await session.get(url)
         if (!response.ok) throw new Error(`Sigarra schedule returned ${response.status}`)
 
+        const enrollments: ScheduleEnrollment[] = []
         for (const item of parseWeeklySchedule(await response.json())) {
           // An item without a lesson type cannot be classified. Dropping it
           // silently would let a Sigarra contract change clear enrollments
@@ -199,15 +239,20 @@ export function createSigarraScheduleSync({
             throw new Error(`Sigarra ${lessonType} assignment has no usable occurrence id or class name`)
           }
 
-          enrollments.set(`${occurrenceId}:${className}`, {
-            occurrenceId,
-            occurrenceYear: semester.academicYear,
-            className,
-          })
+          enrollments.push({ occurrenceId, occurrenceYear: semester.academicYear, className })
+        }
+
+        return enrollments
+      })
+
+      const unique = new Map<string, ScheduleEnrollment>()
+      for (const week of weekly) {
+        for (const enrollment of week) {
+          unique.set(`${enrollment.occurrenceId}:${enrollment.className}`, enrollment)
         }
       }
 
-      return [...enrollments.values()]
+      return [...unique.values()]
     },
   }
 }
