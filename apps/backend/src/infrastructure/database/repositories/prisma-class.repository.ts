@@ -1,6 +1,11 @@
 import { and } from '@prisma/orm-postgres/orm-client'
 
-import type { ClassRepository, ClassWithSlots, EnrolledStudent } from '@/domain/ports/class.repository'
+import type {
+  ClassRepository,
+  ClassWithSlots,
+  EnrolledStudent,
+  OccurrenceStudent,
+} from '@/domain/ports/class.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
 type ClassRow = Pick<ClassWithSlots, 'id' | 'occurrenceId' | 'occurrenceYear' | 'name' | 'vacancies'>
@@ -80,6 +85,11 @@ async function loadClassDetails(db: Db, classes: ClassRow[]): Promise<ClassWithS
   })
 }
 
+/** Deterministic roster order: class name, then student name, then NMEC. */
+function compareOccurrenceStudents(a: OccurrenceStudent, b: OccurrenceStudent): number {
+  return a.className.localeCompare(b.className) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+}
+
 export function createClassRepository({ db }: { db: Db }): ClassRepository {
   return {
     // GET /v1/classes/:id — one class, with its slots and professors
@@ -134,6 +144,51 @@ export function createClassRepository({ db }: { db: Db }): ClassRepository {
 
         return { id: user.id, name: user.name }
       })
+    },
+
+    // GET /v1/occurrences/:id/students — the student-facing roster used by the
+    // direct-exchange picker. Enrollments point at classes, and the class
+    // carries the occurrence `(id, year)`, so the occurrence's classes are
+    // resolved first and enrollments are then filtered through their ids.
+    async findStudentsByOccurrence(occurrenceId, occurrenceYear, options): Promise<OccurrenceStudent[]> {
+      const classes = await db.orm.public.Class.where((classRow) =>
+        and(classRow.occurrenceId.eq(occurrenceId), classRow.occurrenceYear.eq(occurrenceYear)),
+      )
+        .select('id', 'name')
+        .all()
+      if (classes.length === 0) return []
+
+      const enrollments = await db.orm.public.Enrollment.where((enrollment) =>
+        enrollment.classId.in(classes.map((classRow) => classRow.id)),
+      )
+        .select('userId', 'classId')
+        .all()
+
+      const excludeUserId = options?.excludeUserId
+      const roster =
+        excludeUserId === undefined
+          ? enrollments
+          : enrollments.filter((enrollment) => enrollment.userId !== excludeUserId)
+      if (roster.length === 0) return []
+
+      const userIds = [...new Set(roster.map((enrollment) => enrollment.userId))]
+      const users = await db.orm.public.User.where((user) => user.id.in(userIds))
+        .select('id', 'name')
+        .all()
+      const usersById = new Map(users.map((user) => [user.id, user] as const))
+      const classNamesById = new Map(classes.map((classRow) => [classRow.id, classRow.name] as const))
+
+      return roster
+        .map((enrollment) => {
+          const user = usersById.get(enrollment.userId)
+          if (!user) throw new Error(`User ${enrollment.userId} not found`)
+
+          const className = classNamesById.get(enrollment.classId)
+          if (className === undefined) throw new Error(`Class ${enrollment.classId} not found`)
+
+          return { id: user.id, name: user.name, classId: enrollment.classId, className }
+        })
+        .sort(compareOccurrenceStudents)
     },
   }
 }

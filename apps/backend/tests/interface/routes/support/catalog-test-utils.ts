@@ -536,6 +536,25 @@ export function createFakeClassRepository({
       if (!classes.some((classRow) => classRow.id === classId)) return null
       return classStudents[classId] ?? []
     },
+
+    async findStudentsByOccurrence(occurrenceId, occurrenceYear, options) {
+      const excludeUserId = options?.excludeUserId
+
+      return classes
+        .filter((classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear)
+        .flatMap((classRow) =>
+          (classStudents[classRow.id] ?? []).map((student) => ({
+            id: student.id,
+            name: student.name,
+            classId: classRow.id,
+            className: classRow.name,
+          })),
+        )
+        .filter((student) => student.id !== excludeUserId)
+        .sort(
+          (a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+        )
+    },
   }
 }
 
