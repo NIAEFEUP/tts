@@ -568,7 +568,9 @@ enrollment sync covers Sigarra's full class listing, the roster may be smaller
 than the class list on Sigarra's page.
 
 The session user is excluded, so a student cannot exchange with themselves.
-Ordering is deterministic: class name, then student name, then NMEC.
+Ordering is deterministic: class name, then student name, then NMEC. A student
+who holds several classes in the occurrence (T + TP) appears once, with the
+first class in that order.
 
 ```json
 [
@@ -1657,6 +1659,7 @@ These are called by the current frontend but should be removed once the frontend
 | `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                   |
 | `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
 | `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                   |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student     |
 | `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template  |
 | `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                   |
 | `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                   |
