@@ -184,6 +184,68 @@ describe('sigarra schedule sync', () => {
     expect(maxInFlight).toBeLessThanOrEqual(4)
   })
 
+  it('falls back to one worker when concurrency is not finite', async () => {
+    const { stub, requests } = createSigarraFetch({ schedule: () => ({ horario: [] }) })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: Number.NaN,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(requests).toHaveLength(26)
+  })
+
+  it('shares one re-login when concurrent weeks expire at once', async () => {
+    let logins = 0
+    let firstAttempts = 0
+    let releaseFirstAttempts: () => void = () => {}
+    const allFirstAttempts = new Promise<void>((resolve) => {
+      releaseFirstAttempts = resolve
+    })
+    const requests: Array<{ cookie: string | null }> = []
+
+    const stub = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      const cookie = new Headers(init?.headers).get('cookie')
+
+      if (url.pathname.endsWith('/vld_validacao.validacao')) {
+        logins++
+        return new Response(null, {
+          status: 200,
+          headers: { 'Set-Cookie': `SI_SECURITY=secret-${logins}; Path=/` },
+        })
+      }
+
+      requests.push({ cookie })
+      if (cookie === 'SI_SECURITY=secret-1') {
+        firstAttempts++
+        if (firstAttempts === 4) releaseFirstAttempts()
+        await allFirstAttempts
+        return new Response(null, { status: 403 })
+      }
+
+      return Response.json({ horario: [] })
+    }) as typeof fetch
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: 4,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(logins).toBe(2)
+    expect(requests.filter((request) => request.cookie === 'SI_SECURITY=secret-1')).toHaveLength(4)
+    expect(requests.filter((request) => request.cookie === 'SI_SECURITY=secret-2')).toHaveLength(26)
+    expect(requests).toHaveLength(30)
+  })
+
   it('waits for in-flight requests before rejecting', async () => {
     const WEEK_MS = 7 * 24 * 60 * 60 * 1000
     const SEMESTER_START = Date.UTC(2026, 1, 1)
