@@ -27,6 +27,11 @@ export type ExchangeItem = {
   toClassId: number
   status: ExchangeItemStatus
   acceptedAt: Date | null
+  /**
+   * Why the move left `PENDING`/`ACCEPTED` — cancelled by whom, or the reason a
+   * revalidation found it invalid. `null` while the item is still live.
+   */
+  statusReason: string | null
 }
 
 /** The approved swap an offer produced, with the admin decision on the cycle. */

@@ -116,6 +116,7 @@ export const exchangeItemSchema = t.Object({
   toClassId: t.Number(),
   status: t.Union([t.Literal('PENDING'), t.Literal('ACCEPTED'), t.Literal('CANCELLED'), t.Literal('INVALID')]),
   acceptedAt: t.Union([t.String({ format: 'date-time' }), t.Null()]),
+  statusReason: t.Union([t.String(), t.Null()]),
 })
 
 /** A materialised swap: returned by the claim and accept routes and nested in an offer by `/users/me/exchanges`. */

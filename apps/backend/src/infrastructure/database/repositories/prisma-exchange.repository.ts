@@ -34,6 +34,7 @@ type ExchangeItemRow = {
   toClassId: number
   status: ExchangeItem['status']
   acceptedAt: InstantLike | null
+  statusReason: string | null
 }
 
 type ExchangeCycleRow = {
@@ -76,6 +77,7 @@ const EXCHANGE_ITEM_COLUMNS = [
   'toClassId',
   'status',
   'acceptedAt',
+  'statusReason',
 ] as const
 
 const toDate = (instant: InstantLike) => new Date(instant.epochMilliseconds)
@@ -91,6 +93,7 @@ function mapItem(row: ExchangeItemRow): ExchangeItem {
     toClassId: row.toClassId,
     status: row.status,
     acceptedAt: toNullableDate(row.acceptedAt),
+    statusReason: row.statusReason,
   }
 }
 

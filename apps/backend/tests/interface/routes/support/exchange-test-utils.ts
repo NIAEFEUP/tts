@@ -129,6 +129,7 @@ function buildCycle(
         toClassId: offer.toClassId,
         status: 'PENDING',
         acceptedAt: null,
+        statusReason: null,
       },
       {
         ...move,
@@ -137,6 +138,7 @@ function buildCycle(
         toClassId: offer.fromClassId,
         status: 'PENDING',
         acceptedAt: null,
+        statusReason: null,
       },
     ],
   }
