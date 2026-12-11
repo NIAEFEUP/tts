@@ -536,6 +536,32 @@ describe('catalog ingest', () => {
     expect(action).toEqual({ kind: 'update', unitKey: '22841:12345' })
   })
 
+  it('counts an occurrence that differs only in hash as unchanged', () => {
+    const db: DbState = {
+      ...EMPTY_DB,
+      courseUnits: [
+        {
+          id: 7,
+          courseId: 22841,
+          acronym: 'BD',
+          name: 'Bases de Dados',
+          semester: 1,
+          courseUnitYear: 2,
+          sigarraUcId: 12345,
+        },
+      ],
+      // A hash a future schedule sync would store; the dump carries ''.
+      occurrences: [
+        { id: 586990, year: 2026, courseUnitId: 7, courseId: 22841, ects: 6, url: OCC_BD.url, hash: 'a-real-hash' },
+      ],
+    }
+    const plan = planCatalog(db, loadDump(tempDump(VALID_DUMP)))
+
+    expect(
+      plan.occurrences.find(({ occurrence }) => occurrence.id === 586990 && occurrence.year === 2026)?.action,
+    ).toEqual({ kind: 'unchanged' })
+  })
+
   // -- stale reporting --------------------------------------------------------
 
   it('counts stale courses and stale sigarra-tagged units without ever deleting them', () => {

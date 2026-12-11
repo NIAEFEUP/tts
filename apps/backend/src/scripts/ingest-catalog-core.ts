@@ -21,8 +21,10 @@
 // `course_unit_year` is an integer in 1..6; `course_type` is one of
 // L | MI | M | D (Sigarra's pv_tipo_cur_sigla, degree cycles only); every
 // occurrence has a matching course_unit row on (course_id, sigarra_uc_id);
-// `hash` is currently always '' (real per-occurrence hashes belong to the
-// schedule sync, not to this catalog ingest). The `meta` table is read for
+// `hash` is currently always '' (no producer exists yet — real
+// per-occurrence hashes belong to the schedule sync, not to this catalog
+// ingest), so the ingest neither compares nor writes it and any hash a
+// future sync stores survives an ingest. The `meta` table is read for
 // logging (scrape_year) and never ingested.
 //
 // COURSE-UNIT MATCHING (the one delicate rule). The ingest never deletes, so
@@ -456,12 +458,15 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
     // existing occurrence's courseUnitId necessarily changes; for a matched
     // unit compare against the matched row id.
     const courseUnitChanges = unitAction.kind === 'create' || existing.courseUnitId !== unitAction.rowId
+    // `hash` is deliberately excluded: the v4 dump always carries '' (no
+    // producer exists), so comparing it would flag — and writing it (see
+    // `applyPlan`) would wipe — any real hash a future schedule sync stores.
+    // An occurrence that differs only in hash is unchanged.
     const changed =
       courseUnitChanges ||
       existing.courseId !== occurrence.courseId ||
       existing.ects !== occurrence.ects ||
-      existing.url !== occurrence.url ||
-      existing.hash !== occurrence.hash
+      existing.url !== occurrence.url
     const action: OccurrenceAction = changed ? { kind: 'update', unitKey: key } : { kind: 'unchanged' }
     return { occurrence, action }
   })

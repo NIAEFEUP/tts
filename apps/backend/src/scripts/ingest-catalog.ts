@@ -20,8 +20,8 @@
 //   (courseId, sigarraUcId), else by the legacy (courseId, acronym,
 //   semester) key; an ambiguous match is skipped with a warning instead of
 //   guessed at (see ingest-catalog-core.ts for the full rule). Occurrences
-//   follow their unit. A stale report closes the run: counts only, no
-//   deletes.
+//   follow their unit, and Occurrence.hash is never written — the schedule
+//   sync owns it. A stale report closes the run: counts only, no deletes.
 //
 // Usage:
 //   bun run catalog:ingest                  # upsert repo-root database.db
@@ -200,12 +200,14 @@ async function applyPlan(tx: Tx, plan: CatalogPlan): Promise<void> {
         `No Postgres CourseUnit for occurrence ${occurrence.id}/${occurrence.year} — plan is inconsistent`,
       )
     }
+    // `hash` is never written: the dump always carries '' and the column's
+    // default covers new rows, so a real hash stored by a future schedule
+    // sync survives the ingest (the planner ignores it too).
     const values = {
       courseUnitId,
       courseId: occurrence.courseId,
       ects: occurrence.ects,
       url: occurrence.url,
-      hash: occurrence.hash,
     }
     if (action.kind === 'create') {
       await tx.orm.public.Occurrence.create({ id: occurrence.id, year: occurrence.year, ...values })
