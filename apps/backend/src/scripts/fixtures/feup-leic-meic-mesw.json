@@ -11,15 +11,15 @@
       "name": "Mestrado em Engenharia de Software",
       "courseType": "M",
       "year": 2026,
-      "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_curso_id=10861"
+      "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_origem=CUR&pv_tipo_cur_sigla=M&pv_curso_id=10861"
     },
     {
       "id": 22841,
       "acronym": "L.EIC",
       "name": "Licenciatura em Engenharia Informática e Computação",
-      "courseType": "B",
+      "courseType": "L",
       "year": 2026,
-      "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_curso_id=22841"
+      "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_origem=CUR&pv_tipo_cur_sigla=L&pv_curso_id=22841"
     },
     {
       "id": 22862,
@@ -27,888 +27,1059 @@
       "name": "Mestrado em Engenharia Informática e Computação",
       "courseType": "M",
       "year": 2026,
-      "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_curso_id=22862"
+      "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_origem=CUR&pv_tipo_cur_sigla=M&pv_curso_id=22862"
     }
   ],
   "courseUnits": [
     {
-      "key": "unit-587177",
+      "key": "unit-10861-252645",
       "courseId": 10861,
       "acronym": "LES",
       "name": "Laboratório de Engenharia de Software",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 252645
     },
     {
-      "key": "unit-587178",
-      "courseId": 10861,
-      "acronym": "IPC",
-      "name": "Interação Pessoa Computador",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587179",
-      "courseId": 10861,
-      "acronym": "ER",
-      "name": "Engenharia de Requisitos",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587180",
-      "courseId": 10861,
-      "acronym": "TS",
-      "name": "Teste de Software",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587181",
-      "courseId": 10861,
-      "acronym": "ALA",
-      "name": "Agilidade em Larga Escala",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587182",
-      "courseId": 10861,
-      "acronym": "DOO",
-      "name": "Desenho Orientado por Objetos",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587183",
-      "courseId": 10861,
-      "acronym": "DCN",
-      "name": "DevOps e Computação na Nuvem",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587184",
-      "courseId": 10861,
-      "acronym": "GP",
-      "name": "Gestão de Produto",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587185",
-      "courseId": 10861,
-      "acronym": "TACS",
-      "name": "Técnicas Avançadas de Construção de Software",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587186",
-      "courseId": 10861,
-      "acronym": "PPES",
-      "name": "Princípios e Paradigmas de Engenharia de Software",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587187",
-      "courseId": 10861,
-      "acronym": "GPIE",
-      "name": "Gestão de Projetos, Inovação e Empreendedorismo",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587188",
-      "courseId": 10861,
-      "acronym": "CM",
-      "name": "Computação Móvel",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587189",
-      "courseId": 10861,
-      "acronym": "GQMPS",
-      "name": "Gestão de Qualidade e Melhoria de Processos de Software",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587190",
-      "courseId": 10861,
-      "acronym": "AS",
-      "name": "Arquitetura de Software",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587191",
-      "courseId": 10861,
-      "acronym": "IAES",
-      "name": "Inteligência Artificial em Engenharia de Software",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587192",
-      "courseId": 10861,
-      "acronym": "ESS",
-      "name": "Engenharia de Software Seguro",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587193",
-      "courseId": 10861,
-      "acronym": "ESSCIC",
-      "name": "Engenharia de Software para Sistemas Ciberfísicos e Internet das Coisas",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587194",
-      "courseId": 10861,
-      "acronym": "SC",
-      "name": "Software Confiável",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587195",
-      "courseId": 10861,
-      "acronym": "D",
-      "name": "Dissertação",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587196",
+      "key": "unit-10861-252646",
       "courseId": 10861,
       "acronym": "SES",
       "name": "Seminários em Engenharia de Software",
       "semester": 1,
       "courseUnitYear": 2,
-      "sigarraUcId": null
+      "sigarraUcId": 252646
     },
     {
-      "key": "unit-586980",
+      "key": "unit-10861-252647",
+      "courseId": 10861,
+      "acronym": "IPC",
+      "name": "Interação Pessoa Computador",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 252647
+    },
+    {
+      "key": "unit-10861-252648",
+      "courseId": 10861,
+      "acronym": "D",
+      "name": "Dissertação",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 252648
+    },
+    {
+      "key": "unit-10861-252665",
+      "courseId": 10861,
+      "acronym": "GPIE",
+      "name": "Gestão de Projetos, Inovação e Empreendedorismo",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 252665
+    },
+    {
+      "key": "unit-10861-252688",
+      "courseId": 10861,
+      "acronym": "CM",
+      "name": "Computação Móvel",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 252688
+    },
+    {
+      "key": "unit-10861-252689",
+      "courseId": 10861,
+      "acronym": "GQMPS",
+      "name": "Gestão de Qualidade e Melhoria de Processos de Software",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 252689
+    },
+    {
+      "key": "unit-10861-331749",
+      "courseId": 10861,
+      "acronym": "ER",
+      "name": "Engenharia de Requisitos",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331749
+    },
+    {
+      "key": "unit-10861-331750",
+      "courseId": 10861,
+      "acronym": "TS",
+      "name": "Teste de Software",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331750
+    },
+    {
+      "key": "unit-10861-331751",
+      "courseId": 10861,
+      "acronym": "AS",
+      "name": "Arquitetura de Software",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331751
+    },
+    {
+      "key": "unit-10861-331753",
+      "courseId": 10861,
+      "acronym": "GP",
+      "name": "Gestão de Produto",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331753
+    },
+    {
+      "key": "unit-10861-331770",
+      "courseId": 10861,
+      "acronym": "IAES",
+      "name": "Inteligência Artificial em Engenharia de Software",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331770
+    },
+    {
+      "key": "unit-10861-331772",
+      "courseId": 10861,
+      "acronym": "ESS",
+      "name": "Engenharia de Software Seguro",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331772
+    },
+    {
+      "key": "unit-10861-331774",
+      "courseId": 10861,
+      "acronym": "DOO",
+      "name": "Desenho Orientado por Objetos",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331774
+    },
+    {
+      "key": "unit-10861-331775",
+      "courseId": 10861,
+      "acronym": "DCN",
+      "name": "DevOps e Computação na Nuvem",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331775
+    },
+    {
+      "key": "unit-10861-331777",
+      "courseId": 10861,
+      "acronym": "TACS",
+      "name": "Técnicas Avançadas de Construção de Software",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331777
+    },
+    {
+      "key": "unit-10861-331778",
+      "courseId": 10861,
+      "acronym": "ESSCIC",
+      "name": "Engenharia de Software para Sistemas Ciberfísicos e Internet das Coisas",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331778
+    },
+    {
+      "key": "unit-10861-331791",
+      "courseId": 10861,
+      "acronym": "SC",
+      "name": "Software Confiável",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 331791
+    },
+    {
+      "key": "unit-22841-226784",
+      "courseId": 22841,
+      "acronym": "CTLGE01",
+      "name": "Competências Transversais: Liderança e Gestão de Equipas",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 226784
+    },
+    {
+      "key": "unit-22841-288844",
       "courseId": 22841,
       "acronym": "ALGA",
       "name": "Álgebra Linear e Geometria Analítica",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288844
     },
     {
-      "key": "unit-586981",
-      "courseId": 22841,
-      "acronym": "FP",
-      "name": "Fundamentos da Programação",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586982",
-      "courseId": 22841,
-      "acronym": "FSC",
-      "name": "Fundamentos de Sistemas Computacionais",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586983",
-      "courseId": 22841,
-      "acronym": "MD",
-      "name": "Matemática Discreta",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586984",
-      "courseId": 22841,
-      "acronym": "PUP",
-      "name": "Projeto UP",
-      "semester": 1,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586985",
-      "courseId": 22841,
-      "acronym": "AC",
-      "name": "Arquitetura de Computadores",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586986",
-      "courseId": 22841,
-      "acronym": "F I",
-      "name": "Física I",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586987",
-      "courseId": 22841,
-      "acronym": "P",
-      "name": "Programação",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586988",
-      "courseId": 22841,
-      "acronym": "TC",
-      "name": "Teoria da Computação",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586989",
-      "courseId": 22841,
-      "acronym": "AED",
-      "name": "Algoritmos e Estruturas de Dados",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586990",
-      "courseId": 22841,
-      "acronym": "BD",
-      "name": "Bases de Dados",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586991",
-      "courseId": 22841,
-      "acronym": "F II",
-      "name": "Física II",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586992",
-      "courseId": 22841,
-      "acronym": "LDTS",
-      "name": "Laboratório de Desenho e Teste de Software",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586993",
-      "courseId": 22841,
-      "acronym": "SO",
-      "name": "Sistemas Operativos",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586994",
-      "courseId": 22841,
-      "acronym": "DA",
-      "name": "Desenho de Algoritmos",
-      "semester": 2,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586995",
-      "courseId": 22841,
-      "acronym": "ES",
-      "name": "Engenharia de Software",
-      "semester": 2,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586996",
-      "courseId": 22841,
-      "acronym": "LC",
-      "name": "Laboratório de Computadores",
-      "semester": 2,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586997",
-      "courseId": 22841,
-      "acronym": "LTW",
-      "name": "Linguagens e Tecnologias Web",
-      "semester": 2,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586998",
-      "courseId": 22841,
-      "acronym": "ME",
-      "name": "Métodos Estatísticos",
-      "semester": 2,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586999",
-      "courseId": 22841,
-      "acronym": "FSI",
-      "name": "Fundamentos de Segurança Informática",
-      "semester": 1,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587000",
-      "courseId": 22841,
-      "acronym": "IPC",
-      "name": "Interação Pessoa Computador",
-      "semester": 1,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587001",
-      "courseId": 22841,
-      "acronym": "LBAW",
-      "name": "Laboratório de Bases de Dados e Aplicações Web",
-      "semester": 1,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587002",
-      "courseId": 22841,
-      "acronym": "PFL",
-      "name": "Programação Funcional e em Lógica",
-      "semester": 1,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587003",
-      "courseId": 22841,
-      "acronym": "RC",
-      "name": "Redes de Computadores",
-      "semester": 1,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587004",
-      "courseId": 22841,
-      "acronym": "C",
-      "name": "Compiladores",
-      "semester": 2,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587005",
-      "courseId": 22841,
-      "acronym": "CG",
-      "name": "Computação Gráfica",
-      "semester": 2,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587006",
-      "courseId": 22841,
-      "acronym": "CPD",
-      "name": "Computação Paralela e Distribuída",
-      "semester": 2,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587007",
-      "courseId": 22841,
-      "acronym": "IA",
-      "name": "Inteligência Artificial",
-      "semester": 2,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587008",
-      "courseId": 22841,
-      "acronym": "PI",
-      "name": "Projeto Integrador",
-      "semester": 2,
-      "courseUnitYear": 3,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-587960",
+      "key": "unit-22841-288845",
       "courseId": 22841,
       "acronym": "AM I",
       "name": "Análise Matemática I",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288845
     },
     {
-      "key": "unit-587961",
+      "key": "unit-22841-288846",
+      "courseId": 22841,
+      "acronym": "FP",
+      "name": "Fundamentos da Programação",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288846
+    },
+    {
+      "key": "unit-22841-288847",
+      "courseId": 22841,
+      "acronym": "FSC",
+      "name": "Fundamentos de Sistemas Computacionais",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288847
+    },
+    {
+      "key": "unit-22841-288848",
+      "courseId": 22841,
+      "acronym": "MD",
+      "name": "Matemática Discreta",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288848
+    },
+    {
+      "key": "unit-22841-288849",
+      "courseId": 22841,
+      "acronym": "PUP",
+      "name": "Projeto UP",
+      "semester": 1,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288849
+    },
+    {
+      "key": "unit-22841-288850",
+      "courseId": 22841,
+      "acronym": "AC",
+      "name": "Arquitetura de Computadores",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288850
+    },
+    {
+      "key": "unit-22841-288851",
       "courseId": 22841,
       "acronym": "AM II",
       "name": "Análise Matemática II",
       "semester": 2,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288851
     },
     {
-      "key": "unit-586780",
+      "key": "unit-22841-288852",
+      "courseId": 22841,
+      "acronym": "F I",
+      "name": "Física I",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288852
+    },
+    {
+      "key": "unit-22841-288853",
+      "courseId": 22841,
+      "acronym": "P",
+      "name": "Programação",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288853
+    },
+    {
+      "key": "unit-22841-288854",
+      "courseId": 22841,
+      "acronym": "TC",
+      "name": "Teoria da Computação",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288854
+    },
+    {
+      "key": "unit-22841-288855",
+      "courseId": 22841,
+      "acronym": "AED",
+      "name": "Algoritmos e Estruturas de Dados",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288855
+    },
+    {
+      "key": "unit-22841-288856",
+      "courseId": 22841,
+      "acronym": "BD",
+      "name": "Bases de Dados",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288856
+    },
+    {
+      "key": "unit-22841-288857",
+      "courseId": 22841,
+      "acronym": "F II",
+      "name": "Física II",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288857
+    },
+    {
+      "key": "unit-22841-288858",
+      "courseId": 22841,
+      "acronym": "LDTS",
+      "name": "Laboratório de Desenho e Teste de Software",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288858
+    },
+    {
+      "key": "unit-22841-288859",
+      "courseId": 22841,
+      "acronym": "SO",
+      "name": "Sistemas Operativos",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288859
+    },
+    {
+      "key": "unit-22841-288860",
+      "courseId": 22841,
+      "acronym": "DA",
+      "name": "Desenho de Algoritmos",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288860
+    },
+    {
+      "key": "unit-22841-288861",
+      "courseId": 22841,
+      "acronym": "ES",
+      "name": "Engenharia de Software",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288861
+    },
+    {
+      "key": "unit-22841-288862",
+      "courseId": 22841,
+      "acronym": "LC",
+      "name": "Laboratório de Computadores",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288862
+    },
+    {
+      "key": "unit-22841-288863",
+      "courseId": 22841,
+      "acronym": "LTW",
+      "name": "Linguagens e Tecnologias Web",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288863
+    },
+    {
+      "key": "unit-22841-288864",
+      "courseId": 22841,
+      "acronym": "ME",
+      "name": "Métodos Estatísticos",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288864
+    },
+    {
+      "key": "unit-22841-288865",
+      "courseId": 22841,
+      "acronym": "FSI",
+      "name": "Fundamentos de Segurança Informática",
+      "semester": 1,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288865
+    },
+    {
+      "key": "unit-22841-288866",
+      "courseId": 22841,
+      "acronym": "IPC",
+      "name": "Interação Pessoa Computador",
+      "semester": 1,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288866
+    },
+    {
+      "key": "unit-22841-288867",
+      "courseId": 22841,
+      "acronym": "LBAW",
+      "name": "Laboratório de Bases de Dados e Aplicações Web",
+      "semester": 1,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288867
+    },
+    {
+      "key": "unit-22841-288868",
+      "courseId": 22841,
+      "acronym": "PFL",
+      "name": "Programação Funcional e em Lógica",
+      "semester": 1,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288868
+    },
+    {
+      "key": "unit-22841-288869",
+      "courseId": 22841,
+      "acronym": "RC",
+      "name": "Redes de Computadores",
+      "semester": 1,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288869
+    },
+    {
+      "key": "unit-22841-288870",
+      "courseId": 22841,
+      "acronym": "C",
+      "name": "Compiladores",
+      "semester": 2,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288870
+    },
+    {
+      "key": "unit-22841-288871",
+      "courseId": 22841,
+      "acronym": "CG",
+      "name": "Computação Gráfica",
+      "semester": 2,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288871
+    },
+    {
+      "key": "unit-22841-288872",
+      "courseId": 22841,
+      "acronym": "CPD",
+      "name": "Computação Paralela e Distribuída",
+      "semester": 2,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288872
+    },
+    {
+      "key": "unit-22841-288873",
+      "courseId": 22841,
+      "acronym": "IA",
+      "name": "Inteligência Artificial",
+      "semester": 2,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288873
+    },
+    {
+      "key": "unit-22841-288874",
+      "courseId": 22841,
+      "acronym": "PI",
+      "name": "Projeto Integrador",
+      "semester": 2,
+      "courseUnitYear": 3,
+      "sigarraUcId": 288874
+    },
+    {
+      "key": "unit-22841-290566",
+      "courseId": 22841,
+      "acronym": "IADE",
+      "name": "Introdução à análise de dados em Excel",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 290566
+    },
+    {
+      "key": "unit-22841-294106",
+      "courseId": 22841,
+      "acronym": "MTIL",
+      "name": "Competências Transversais: Montagem e Teste de Instalações Laboratoriais",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294106
+    },
+    {
+      "key": "unit-22841-294126",
+      "courseId": 22841,
+      "acronym": "AADL",
+      "name": "Competências transversais: aquisição automatizada de dados laboratoriais",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294126
+    },
+    {
+      "key": "unit-22841-294146",
+      "courseId": 22841,
+      "acronym": "CP",
+      "name": "Competências Transversais: Comunicação Profissional",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294146
+    },
+    {
+      "key": "unit-22841-294167",
+      "courseId": 22841,
+      "acronym": "IADP",
+      "name": "Introdução à análise de dados em Python",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294167
+    },
+    {
+      "key": "unit-22841-294168",
+      "courseId": 22841,
+      "acronym": "IR",
+      "name": "Introdução à Robótica",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294168
+    },
+    {
+      "key": "unit-22841-294169",
+      "courseId": 22841,
+      "acronym": "MPSAC",
+      "name": "Mini-projetos de sistemas de aprendizagem e controlo",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294169
+    },
+    {
+      "key": "unit-22841-294187",
+      "courseId": 22841,
+      "acronym": "CSR",
+      "name": "Competições de Swarm Robotics",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294187
+    },
+    {
+      "key": "unit-22841-294586",
+      "courseId": 22841,
+      "acronym": "SAFE",
+      "name": "SAFE - Segurança química e microbiológica em laboratórios de investigação",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294586
+    },
+    {
+      "key": "unit-22841-296926",
+      "courseId": 22841,
+      "acronym": "RNMOG01",
+      "name": "Radiação natural em materiais de origem geológica",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 296926
+    },
+    {
+      "key": "unit-22841-310567",
+      "courseId": 22841,
+      "acronym": "DDS",
+      "name": "Os Desafios do Desenvolvimento Sustentável",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 310567
+    },
+    {
+      "key": "unit-22841-312326",
+      "courseId": 22841,
+      "acronym": "IMQ",
+      "name": "Introdução à Mecânica Quântica",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 312326
+    },
+    {
+      "key": "unit-22841-329809",
+      "courseId": 22841,
+      "acronym": "IPI",
+      "name": "Introduçâo à programação em Internet-of-Things",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 329809
+    },
+    {
+      "key": "unit-22862-251364",
+      "courseId": 22862,
+      "acronym": "LATEX",
+      "name": "Competências transversais para engenharia: LaTeX",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 251364
+    },
+    {
+      "key": "unit-22862-288884",
       "courseId": 22862,
       "acronym": "AC",
       "name": "Aprendizagem Computacional",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288884
     },
     {
-      "key": "unit-586781",
+      "key": "unit-22862-288885",
       "courseId": 22862,
       "acronym": "DS",
       "name": "Desenvolvimento de Software de Larga Escala",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288885
     },
     {
-      "key": "unit-586782",
+      "key": "unit-22862-288886",
       "courseId": 22862,
       "acronym": "PRI",
       "name": "Processamento e Recuperação de Informação",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288886
     },
     {
-      "key": "unit-586783",
+      "key": "unit-22862-288887",
       "courseId": 22862,
       "acronym": "SDLE",
       "name": "Sistemas Distribuídos de Larga Escala",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288887
     },
     {
-      "key": "unit-586784",
+      "key": "unit-22862-288888",
       "courseId": 22862,
       "acronym": "SGI",
       "name": "Sistemas Gráficos Interativos",
       "semester": 1,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288888
     },
     {
-      "key": "unit-586785",
+      "key": "unit-22862-288889",
       "courseId": 22862,
       "acronym": "LGP",
       "name": "Laboratório de Gestão de Projetos",
       "semester": 2,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288889
     },
     {
-      "key": "unit-586786",
-      "courseId": 22862,
-      "acronym": "ASMA",
-      "name": "Agentes e Sistemas Multi-Agente",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586787",
-      "courseId": 22862,
-      "acronym": "ASSO",
-      "name": "Arquitetura de Sistemas de Software",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586788",
-      "courseId": 22862,
-      "acronym": "D",
-      "name": "Dissertação",
-      "semester": 2,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586800",
-      "courseId": 22862,
-      "acronym": "CAC",
-      "name": "Complementos de Aprendizagem Computacional",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586801",
-      "courseId": 22862,
-      "acronym": "CPM",
-      "name": "Computação Móvel",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586802",
-      "courseId": 22862,
-      "acronym": "DDJD",
-      "name": "Desenho e Desenvolvimento de Jogos Digitais",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586803",
-      "courseId": 22862,
-      "acronym": "ER",
-      "name": "Engenharia de Requisitos",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586804",
-      "courseId": 22862,
-      "acronym": "EDAA",
-      "name": "Estruturas de Dados e Algoritmos Avançados",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586805",
-      "courseId": 22862,
-      "acronym": "GEE",
-      "name": "Gestão de Empresas e Empreendedorismo",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586806",
-      "courseId": 22862,
-      "acronym": "GRS",
-      "name": "Gestão de Redes e Sistemas",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586808",
-      "courseId": 22862,
-      "acronym": "GSSI",
-      "name": "Gestão de Sistemas de Informação",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586809",
-      "courseId": 22862,
-      "acronym": "MK",
-      "name": "Marketing",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586810",
-      "courseId": 22862,
-      "acronym": "O",
-      "name": "Otimização",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586811",
-      "courseId": 22862,
-      "acronym": "PLN",
-      "name": "Processamento de Linguagem Natural",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586812",
-      "courseId": 22862,
-      "acronym": "PLR",
-      "name": "Programação em Lógica com Restrições",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586813",
-      "courseId": 22862,
-      "acronym": "SR",
-      "name": "Segurança de Redes",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586814",
-      "courseId": 22862,
-      "acronym": "SSI",
-      "name": "Segurança em Sistemas Informáticos",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586815",
-      "courseId": 22862,
-      "acronym": "SAM",
-      "name": "Serviços e Aplicações Multimédia",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586816",
-      "courseId": 22862,
-      "acronym": "SETR",
-      "name": "Sistemas Embutidos e de Tempo Real",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586817",
-      "courseId": 22862,
-      "acronym": "TBD",
-      "name": "Tecnologias de Bases de Dados",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586818",
-      "courseId": 22862,
-      "acronym": "VC",
-      "name": "Visão por Computador",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586819",
-      "courseId": 22862,
-      "acronym": "BDNR",
-      "name": "Bases de Dados Não Relacionais",
-      "semester": 2,
-      "courseUnitYear": 1,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586820",
-      "courseId": 22862,
-      "acronym": "API",
-      "name": "Análise de Projetos de Investimento",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586821",
-      "courseId": 22862,
-      "acronym": "AID",
-      "name": "Análise e Integração de Dados",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586822",
-      "courseId": 22862,
-      "acronym": "CHE",
-      "name": "Computação Heterogénea Eficiente",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586824",
-      "courseId": 22862,
-      "acronym": "ELS",
-      "name": "Engenharia de Linguagens de Software",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586825",
-      "courseId": 22862,
-      "acronym": "ESS",
-      "name": "Engenharia de Software Seguro",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586826",
-      "courseId": 22862,
-      "acronym": "MS",
-      "name": "Modelação e Simulação",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586827",
-      "courseId": 22862,
-      "acronym": "MNEC",
-      "name": "Modelos de Negócio para a Economia Digital",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586828",
-      "courseId": 22862,
-      "acronym": "RVA",
-      "name": "Realidade Virtual e Aumentada",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586829",
-      "courseId": 22862,
-      "acronym": "RI",
-      "name": "Robótica Inteligente",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586830",
-      "courseId": 22862,
-      "acronym": "S",
-      "name": "Seminários",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586831",
-      "courseId": 22862,
-      "acronym": "SCI",
-      "name": "Sistemas Ciberfísicos e Internet das Coisas",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586832",
-      "courseId": 22862,
-      "acronym": "TACS",
-      "name": "Técnicas Avançadas de Construção de Software",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586833",
-      "courseId": 22862,
-      "acronym": "TVVS",
-      "name": "Teste, Verificação e Validação de Software",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586834",
-      "courseId": 22862,
-      "acronym": "TAIM",
-      "name": "Tópicos Avançados de Interação e Multimédia",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586835",
-      "courseId": 22862,
-      "acronym": "WSDL",
-      "name": "Web Semântica e Dados Ligados",
-      "semester": 1,
-      "courseUnitYear": 2,
-      "sigarraUcId": null
-    },
-    {
-      "key": "unit-586842",
+      "key": "unit-22862-288890",
       "courseId": 22862,
       "acronym": "PD",
       "name": "Preparação da Dissertação",
       "semester": 1,
       "courseUnitYear": 2,
-      "sigarraUcId": null
+      "sigarraUcId": 288890
     },
     {
-      "key": "unit-590701",
+      "key": "unit-22862-288891",
+      "courseId": 22862,
+      "acronym": "D",
+      "name": "Dissertação",
+      "semester": 2,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288891
+    },
+    {
+      "key": "unit-22862-288892",
+      "courseId": 22862,
+      "acronym": "ASMA",
+      "name": "Agentes e Sistemas Multi-Agente",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288892
+    },
+    {
+      "key": "unit-22862-288893",
+      "courseId": 22862,
+      "acronym": "ASSO",
+      "name": "Arquitetura de Sistemas de Software",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288893
+    },
+    {
+      "key": "unit-22862-288894",
+      "courseId": 22862,
+      "acronym": "CAC",
+      "name": "Complementos de Aprendizagem Computacional",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288894
+    },
+    {
+      "key": "unit-22862-288895",
+      "courseId": 22862,
+      "acronym": "CPM",
+      "name": "Computação Móvel",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288895
+    },
+    {
+      "key": "unit-22862-288896",
+      "courseId": 22862,
+      "acronym": "DDJD",
+      "name": "Desenho e Desenvolvimento de Jogos Digitais",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288896
+    },
+    {
+      "key": "unit-22862-288897",
+      "courseId": 22862,
+      "acronym": "ER",
+      "name": "Engenharia de Requisitos",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288897
+    },
+    {
+      "key": "unit-22862-288898",
+      "courseId": 22862,
+      "acronym": "EDAA",
+      "name": "Estruturas de Dados e Algoritmos Avançados",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288898
+    },
+    {
+      "key": "unit-22862-288899",
+      "courseId": 22862,
+      "acronym": "GEE",
+      "name": "Gestão de Empresas e Empreendedorismo",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288899
+    },
+    {
+      "key": "unit-22862-288900",
+      "courseId": 22862,
+      "acronym": "GRS",
+      "name": "Gestão de Redes e Sistemas",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288900
+    },
+    {
+      "key": "unit-22862-288902",
+      "courseId": 22862,
+      "acronym": "GSSI",
+      "name": "Gestão de Sistemas de Informação",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288902
+    },
+    {
+      "key": "unit-22862-288903",
+      "courseId": 22862,
+      "acronym": "MK",
+      "name": "Marketing",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288903
+    },
+    {
+      "key": "unit-22862-288904",
+      "courseId": 22862,
+      "acronym": "O",
+      "name": "Otimização",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288904
+    },
+    {
+      "key": "unit-22862-288905",
+      "courseId": 22862,
+      "acronym": "PLN",
+      "name": "Processamento de Linguagem Natural",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288905
+    },
+    {
+      "key": "unit-22862-288906",
+      "courseId": 22862,
+      "acronym": "PLR",
+      "name": "Programação em Lógica com Restrições",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288906
+    },
+    {
+      "key": "unit-22862-288907",
+      "courseId": 22862,
+      "acronym": "SR",
+      "name": "Segurança de Redes",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288907
+    },
+    {
+      "key": "unit-22862-288908",
+      "courseId": 22862,
+      "acronym": "SSI",
+      "name": "Segurança em Sistemas Informáticos",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288908
+    },
+    {
+      "key": "unit-22862-288909",
+      "courseId": 22862,
+      "acronym": "SAM",
+      "name": "Serviços e Aplicações Multimédia",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288909
+    },
+    {
+      "key": "unit-22862-288910",
+      "courseId": 22862,
+      "acronym": "SETR",
+      "name": "Sistemas Embutidos e de Tempo Real",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288910
+    },
+    {
+      "key": "unit-22862-288911",
+      "courseId": 22862,
+      "acronym": "TBD",
+      "name": "Tecnologias de Bases de Dados",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288911
+    },
+    {
+      "key": "unit-22862-288912",
+      "courseId": 22862,
+      "acronym": "VC",
+      "name": "Visão por Computador",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288912
+    },
+    {
+      "key": "unit-22862-288913",
+      "courseId": 22862,
+      "acronym": "API",
+      "name": "Análise de Projetos de Investimento",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288913
+    },
+    {
+      "key": "unit-22862-288914",
+      "courseId": 22862,
+      "acronym": "AID",
+      "name": "Análise e Integração de Dados",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288914
+    },
+    {
+      "key": "unit-22862-288915",
+      "courseId": 22862,
+      "acronym": "BDNR",
+      "name": "Bases de Dados Não Relacionais",
+      "semester": 2,
+      "courseUnitYear": 1,
+      "sigarraUcId": 288915
+    },
+    {
+      "key": "unit-22862-288916",
+      "courseId": 22862,
+      "acronym": "CHE",
+      "name": "Computação Heterogénea Eficiente",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288916
+    },
+    {
+      "key": "unit-22862-288917",
       "courseId": 22862,
       "acronym": "CPA",
       "name": "Computação Paralela Avançada",
       "semester": 2,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288917
     },
     {
-      "key": "unit-590702",
+      "key": "unit-22862-288918",
+      "courseId": 22862,
+      "acronym": "ELS",
+      "name": "Engenharia de Linguagens de Software",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288918
+    },
+    {
+      "key": "unit-22862-288919",
+      "courseId": 22862,
+      "acronym": "ESS",
+      "name": "Engenharia de Software Seguro",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288919
+    },
+    {
+      "key": "unit-22862-288920",
       "courseId": 22862,
       "acronym": "MFS",
       "name": "Métodos Formais para Sistemas Críticos",
       "semester": 2,
       "courseUnitYear": 1,
-      "sigarraUcId": null
+      "sigarraUcId": 288920
+    },
+    {
+      "key": "unit-22862-288921",
+      "courseId": 22862,
+      "acronym": "MS",
+      "name": "Modelação e Simulação",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288921
+    },
+    {
+      "key": "unit-22862-288922",
+      "courseId": 22862,
+      "acronym": "MNEC",
+      "name": "Modelos de Negócio para a Economia Digital",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288922
+    },
+    {
+      "key": "unit-22862-288923",
+      "courseId": 22862,
+      "acronym": "RVA",
+      "name": "Realidade Virtual e Aumentada",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288923
+    },
+    {
+      "key": "unit-22862-288924",
+      "courseId": 22862,
+      "acronym": "RI",
+      "name": "Robótica Inteligente",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288924
+    },
+    {
+      "key": "unit-22862-288925",
+      "courseId": 22862,
+      "acronym": "S",
+      "name": "Seminários",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288925
+    },
+    {
+      "key": "unit-22862-288926",
+      "courseId": 22862,
+      "acronym": "SCI",
+      "name": "Sistemas Ciberfísicos e Internet das Coisas",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288926
+    },
+    {
+      "key": "unit-22862-288927",
+      "courseId": 22862,
+      "acronym": "TACS",
+      "name": "Técnicas Avançadas de Construção de Software",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288927
+    },
+    {
+      "key": "unit-22862-288928",
+      "courseId": 22862,
+      "acronym": "TVVS",
+      "name": "Teste, Verificação e Validação de Software",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288928
+    },
+    {
+      "key": "unit-22862-288929",
+      "courseId": 22862,
+      "acronym": "TAIM",
+      "name": "Tópicos Avançados de Interação e Multimédia",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288929
+    },
+    {
+      "key": "unit-22862-288930",
+      "courseId": 22862,
+      "acronym": "WSDL",
+      "name": "Web Semântica e Dados Ligados",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 288930
+    },
+    {
+      "key": "unit-22862-294127",
+      "courseId": 22862,
+      "acronym": "CVCC",
+      "name": "Competências Transversais: CiênciaVitae - o currículo científico",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 294127
+    },
+    {
+      "key": "unit-22862-300086",
+      "courseId": 22862,
+      "acronym": "DSEPASE",
+      "name": "Descarbonizar o Setor dos Edifícios para atingir a Sustentabilidade Energética",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 300086
+    },
+    {
+      "key": "unit-22862-310546",
+      "courseId": 22862,
+      "acronym": "SEESTE",
+      "name": "Os Sistemas Elétricos de Energia na Sustentabilidade e Transição Energética",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 310546
+    },
+    {
+      "key": "unit-22862-310566",
+      "courseId": 22862,
+      "acronym": "ES",
+      "name": "Engenharia para a Sustentabilidade",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 310566
+    },
+    {
+      "key": "unit-22862-314806",
+      "courseId": 22862,
+      "acronym": "SALM",
+      "name": "Spinoff Académica: Do Laboratório ao Mercado",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 314806
+    },
+    {
+      "key": "unit-22862-324049",
+      "courseId": 22862,
+      "acronym": "PECIA",
+      "name": "Publicação e Escrita Científica: da investigação à escrita de um artigo",
+      "semester": 1,
+      "courseUnitYear": 2,
+      "sigarraUcId": 324049
     }
   ],
   "occurrences": [
     {
       "id": 587177,
-      "courseUnitKey": "unit-587177",
+      "courseUnitKey": "unit-10861-252645",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -917,7 +1088,7 @@
     },
     {
       "id": 587178,
-      "courseUnitKey": "unit-587178",
+      "courseUnitKey": "unit-10861-252647",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -926,7 +1097,7 @@
     },
     {
       "id": 587179,
-      "courseUnitKey": "unit-587179",
+      "courseUnitKey": "unit-10861-331749",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -935,7 +1106,7 @@
     },
     {
       "id": 587180,
-      "courseUnitKey": "unit-587180",
+      "courseUnitKey": "unit-10861-331750",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -943,17 +1114,8 @@
       "hash": ""
     },
     {
-      "id": 587181,
-      "courseUnitKey": "unit-587181",
-      "courseId": 10861,
-      "year": 2026,
-      "ects": 6,
-      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587181",
-      "hash": ""
-    },
-    {
       "id": 587182,
-      "courseUnitKey": "unit-587182",
+      "courseUnitKey": "unit-10861-331774",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -962,7 +1124,7 @@
     },
     {
       "id": 587183,
-      "courseUnitKey": "unit-587183",
+      "courseUnitKey": "unit-10861-331775",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -971,7 +1133,7 @@
     },
     {
       "id": 587184,
-      "courseUnitKey": "unit-587184",
+      "courseUnitKey": "unit-10861-331753",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -980,7 +1142,7 @@
     },
     {
       "id": 587185,
-      "courseUnitKey": "unit-587185",
+      "courseUnitKey": "unit-10861-331777",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -988,17 +1150,8 @@
       "hash": ""
     },
     {
-      "id": 587186,
-      "courseUnitKey": "unit-587186",
-      "courseId": 10861,
-      "year": 2026,
-      "ects": 6,
-      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587186",
-      "hash": ""
-    },
-    {
       "id": 587187,
-      "courseUnitKey": "unit-587187",
+      "courseUnitKey": "unit-10861-252665",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1007,7 +1160,7 @@
     },
     {
       "id": 587188,
-      "courseUnitKey": "unit-587188",
+      "courseUnitKey": "unit-10861-252688",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1016,7 +1169,7 @@
     },
     {
       "id": 587189,
-      "courseUnitKey": "unit-587189",
+      "courseUnitKey": "unit-10861-252689",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1025,7 +1178,7 @@
     },
     {
       "id": 587190,
-      "courseUnitKey": "unit-587190",
+      "courseUnitKey": "unit-10861-331751",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1034,7 +1187,7 @@
     },
     {
       "id": 587191,
-      "courseUnitKey": "unit-587191",
+      "courseUnitKey": "unit-10861-331770",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1043,7 +1196,7 @@
     },
     {
       "id": 587192,
-      "courseUnitKey": "unit-587192",
+      "courseUnitKey": "unit-10861-331772",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1052,7 +1205,7 @@
     },
     {
       "id": 587193,
-      "courseUnitKey": "unit-587193",
+      "courseUnitKey": "unit-10861-331778",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1061,7 +1214,7 @@
     },
     {
       "id": 587194,
-      "courseUnitKey": "unit-587194",
+      "courseUnitKey": "unit-10861-331791",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1070,7 +1223,7 @@
     },
     {
       "id": 587195,
-      "courseUnitKey": "unit-587195",
+      "courseUnitKey": "unit-10861-252648",
       "courseId": 10861,
       "year": 2026,
       "ects": 48,
@@ -1079,7 +1232,7 @@
     },
     {
       "id": 587196,
-      "courseUnitKey": "unit-587196",
+      "courseUnitKey": "unit-10861-252646",
       "courseId": 10861,
       "year": 2026,
       "ects": 6,
@@ -1088,7 +1241,7 @@
     },
     {
       "id": 586980,
-      "courseUnitKey": "unit-586980",
+      "courseUnitKey": "unit-22841-288844",
       "courseId": 22841,
       "year": 2026,
       "ects": 4.5,
@@ -1097,7 +1250,7 @@
     },
     {
       "id": 586981,
-      "courseUnitKey": "unit-586981",
+      "courseUnitKey": "unit-22841-288846",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1106,7 +1259,7 @@
     },
     {
       "id": 586982,
-      "courseUnitKey": "unit-586982",
+      "courseUnitKey": "unit-22841-288847",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1115,7 +1268,7 @@
     },
     {
       "id": 586983,
-      "courseUnitKey": "unit-586983",
+      "courseUnitKey": "unit-22841-288848",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1124,7 +1277,7 @@
     },
     {
       "id": 586984,
-      "courseUnitKey": "unit-586984",
+      "courseUnitKey": "unit-22841-288849",
       "courseId": 22841,
       "year": 2026,
       "ects": 1.5,
@@ -1133,7 +1286,7 @@
     },
     {
       "id": 586985,
-      "courseUnitKey": "unit-586985",
+      "courseUnitKey": "unit-22841-288850",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1142,7 +1295,7 @@
     },
     {
       "id": 586986,
-      "courseUnitKey": "unit-586986",
+      "courseUnitKey": "unit-22841-288852",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1151,7 +1304,7 @@
     },
     {
       "id": 586987,
-      "courseUnitKey": "unit-586987",
+      "courseUnitKey": "unit-22841-288853",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1160,7 +1313,7 @@
     },
     {
       "id": 586988,
-      "courseUnitKey": "unit-586988",
+      "courseUnitKey": "unit-22841-288854",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1169,7 +1322,7 @@
     },
     {
       "id": 586989,
-      "courseUnitKey": "unit-586989",
+      "courseUnitKey": "unit-22841-288855",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1178,7 +1331,7 @@
     },
     {
       "id": 586990,
-      "courseUnitKey": "unit-586990",
+      "courseUnitKey": "unit-22841-288856",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1187,7 +1340,7 @@
     },
     {
       "id": 586991,
-      "courseUnitKey": "unit-586991",
+      "courseUnitKey": "unit-22841-288857",
       "courseId": 22841,
       "year": 2026,
       "ects": 4.5,
@@ -1196,7 +1349,7 @@
     },
     {
       "id": 586992,
-      "courseUnitKey": "unit-586992",
+      "courseUnitKey": "unit-22841-288858",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1205,7 +1358,7 @@
     },
     {
       "id": 586993,
-      "courseUnitKey": "unit-586993",
+      "courseUnitKey": "unit-22841-288859",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1214,7 +1367,7 @@
     },
     {
       "id": 586994,
-      "courseUnitKey": "unit-586994",
+      "courseUnitKey": "unit-22841-288860",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1223,7 +1376,7 @@
     },
     {
       "id": 586995,
-      "courseUnitKey": "unit-586995",
+      "courseUnitKey": "unit-22841-288861",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1232,7 +1385,7 @@
     },
     {
       "id": 586996,
-      "courseUnitKey": "unit-586996",
+      "courseUnitKey": "unit-22841-288862",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1241,7 +1394,7 @@
     },
     {
       "id": 586997,
-      "courseUnitKey": "unit-586997",
+      "courseUnitKey": "unit-22841-288863",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1250,7 +1403,7 @@
     },
     {
       "id": 586998,
-      "courseUnitKey": "unit-586998",
+      "courseUnitKey": "unit-22841-288864",
       "courseId": 22841,
       "year": 2026,
       "ects": 4.5,
@@ -1259,7 +1412,7 @@
     },
     {
       "id": 586999,
-      "courseUnitKey": "unit-586999",
+      "courseUnitKey": "unit-22841-288865",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1268,7 +1421,7 @@
     },
     {
       "id": 587000,
-      "courseUnitKey": "unit-587000",
+      "courseUnitKey": "unit-22841-288866",
       "courseId": 22841,
       "year": 2026,
       "ects": 4.5,
@@ -1277,7 +1430,7 @@
     },
     {
       "id": 587001,
-      "courseUnitKey": "unit-587001",
+      "courseUnitKey": "unit-22841-288867",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1286,7 +1439,7 @@
     },
     {
       "id": 587002,
-      "courseUnitKey": "unit-587002",
+      "courseUnitKey": "unit-22841-288868",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1295,7 +1448,7 @@
     },
     {
       "id": 587003,
-      "courseUnitKey": "unit-587003",
+      "courseUnitKey": "unit-22841-288869",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1304,7 +1457,7 @@
     },
     {
       "id": 587004,
-      "courseUnitKey": "unit-587004",
+      "courseUnitKey": "unit-22841-288870",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1313,7 +1466,7 @@
     },
     {
       "id": 587005,
-      "courseUnitKey": "unit-587005",
+      "courseUnitKey": "unit-22841-288871",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1322,7 +1475,7 @@
     },
     {
       "id": 587006,
-      "courseUnitKey": "unit-587006",
+      "courseUnitKey": "unit-22841-288872",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1331,7 +1484,7 @@
     },
     {
       "id": 587007,
-      "courseUnitKey": "unit-587007",
+      "courseUnitKey": "unit-22841-288873",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1340,7 +1493,7 @@
     },
     {
       "id": 587008,
-      "courseUnitKey": "unit-587008",
+      "courseUnitKey": "unit-22841-288874",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1349,7 +1502,7 @@
     },
     {
       "id": 587960,
-      "courseUnitKey": "unit-587960",
+      "courseUnitKey": "unit-22841-288845",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1358,7 +1511,7 @@
     },
     {
       "id": 587961,
-      "courseUnitKey": "unit-587961",
+      "courseUnitKey": "unit-22841-288851",
       "courseId": 22841,
       "year": 2026,
       "ects": 6,
@@ -1366,8 +1519,134 @@
       "hash": ""
     },
     {
+      "id": 588980,
+      "courseUnitKey": "unit-22841-329809",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=588980",
+      "hash": ""
+    },
+    {
+      "id": 589462,
+      "courseUnitKey": "unit-22841-294146",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=589462",
+      "hash": ""
+    },
+    {
+      "id": 590452,
+      "courseUnitKey": "unit-22841-294167",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590452",
+      "hash": ""
+    },
+    {
+      "id": 590454,
+      "courseUnitKey": "unit-22841-294106",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590454",
+      "hash": ""
+    },
+    {
+      "id": 590460,
+      "courseUnitKey": "unit-22841-294126",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590460",
+      "hash": ""
+    },
+    {
+      "id": 590478,
+      "courseUnitKey": "unit-22841-226784",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590478",
+      "hash": ""
+    },
+    {
+      "id": 590480,
+      "courseUnitKey": "unit-22841-290566",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590480",
+      "hash": ""
+    },
+    {
+      "id": 590482,
+      "courseUnitKey": "unit-22841-294168",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590482",
+      "hash": ""
+    },
+    {
+      "id": 590484,
+      "courseUnitKey": "unit-22841-294169",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590484",
+      "hash": ""
+    },
+    {
+      "id": 590488,
+      "courseUnitKey": "unit-22841-310567",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590488",
+      "hash": ""
+    },
+    {
+      "id": 590490,
+      "courseUnitKey": "unit-22841-294187",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590490",
+      "hash": ""
+    },
+    {
+      "id": 590494,
+      "courseUnitKey": "unit-22841-296926",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590494",
+      "hash": ""
+    },
+    {
+      "id": 590500,
+      "courseUnitKey": "unit-22841-294586",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590500",
+      "hash": ""
+    },
+    {
+      "id": 590502,
+      "courseUnitKey": "unit-22841-312326",
+      "courseId": 22841,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590502",
+      "hash": ""
+    },
+    {
       "id": 586780,
-      "courseUnitKey": "unit-586780",
+      "courseUnitKey": "unit-22862-288884",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1376,7 +1655,7 @@
     },
     {
       "id": 586781,
-      "courseUnitKey": "unit-586781",
+      "courseUnitKey": "unit-22862-288885",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1385,7 +1664,7 @@
     },
     {
       "id": 586782,
-      "courseUnitKey": "unit-586782",
+      "courseUnitKey": "unit-22862-288886",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1394,7 +1673,7 @@
     },
     {
       "id": 586783,
-      "courseUnitKey": "unit-586783",
+      "courseUnitKey": "unit-22862-288887",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1403,7 +1682,7 @@
     },
     {
       "id": 586784,
-      "courseUnitKey": "unit-586784",
+      "courseUnitKey": "unit-22862-288888",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1412,7 +1691,7 @@
     },
     {
       "id": 586785,
-      "courseUnitKey": "unit-586785",
+      "courseUnitKey": "unit-22862-288889",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1421,7 +1700,7 @@
     },
     {
       "id": 586786,
-      "courseUnitKey": "unit-586786",
+      "courseUnitKey": "unit-22862-288892",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1430,7 +1709,7 @@
     },
     {
       "id": 586787,
-      "courseUnitKey": "unit-586787",
+      "courseUnitKey": "unit-22862-288893",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1439,7 +1718,7 @@
     },
     {
       "id": 586788,
-      "courseUnitKey": "unit-586788",
+      "courseUnitKey": "unit-22862-288891",
       "courseId": 22862,
       "year": 2026,
       "ects": 30,
@@ -1448,7 +1727,7 @@
     },
     {
       "id": 586800,
-      "courseUnitKey": "unit-586800",
+      "courseUnitKey": "unit-22862-288894",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1457,7 +1736,7 @@
     },
     {
       "id": 586801,
-      "courseUnitKey": "unit-586801",
+      "courseUnitKey": "unit-22862-288895",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1466,7 +1745,7 @@
     },
     {
       "id": 586802,
-      "courseUnitKey": "unit-586802",
+      "courseUnitKey": "unit-22862-288896",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1475,7 +1754,7 @@
     },
     {
       "id": 586803,
-      "courseUnitKey": "unit-586803",
+      "courseUnitKey": "unit-22862-288897",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1484,7 +1763,7 @@
     },
     {
       "id": 586804,
-      "courseUnitKey": "unit-586804",
+      "courseUnitKey": "unit-22862-288898",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1493,7 +1772,7 @@
     },
     {
       "id": 586805,
-      "courseUnitKey": "unit-586805",
+      "courseUnitKey": "unit-22862-288899",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1502,7 +1781,7 @@
     },
     {
       "id": 586806,
-      "courseUnitKey": "unit-586806",
+      "courseUnitKey": "unit-22862-288900",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1511,7 +1790,7 @@
     },
     {
       "id": 586808,
-      "courseUnitKey": "unit-586808",
+      "courseUnitKey": "unit-22862-288902",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1520,7 +1799,7 @@
     },
     {
       "id": 586809,
-      "courseUnitKey": "unit-586809",
+      "courseUnitKey": "unit-22862-288903",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1529,7 +1808,7 @@
     },
     {
       "id": 586810,
-      "courseUnitKey": "unit-586810",
+      "courseUnitKey": "unit-22862-288904",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1538,7 +1817,7 @@
     },
     {
       "id": 586811,
-      "courseUnitKey": "unit-586811",
+      "courseUnitKey": "unit-22862-288905",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1547,7 +1826,7 @@
     },
     {
       "id": 586812,
-      "courseUnitKey": "unit-586812",
+      "courseUnitKey": "unit-22862-288906",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1556,7 +1835,7 @@
     },
     {
       "id": 586813,
-      "courseUnitKey": "unit-586813",
+      "courseUnitKey": "unit-22862-288907",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1565,7 +1844,7 @@
     },
     {
       "id": 586814,
-      "courseUnitKey": "unit-586814",
+      "courseUnitKey": "unit-22862-288908",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1574,7 +1853,7 @@
     },
     {
       "id": 586815,
-      "courseUnitKey": "unit-586815",
+      "courseUnitKey": "unit-22862-288909",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1583,7 +1862,7 @@
     },
     {
       "id": 586816,
-      "courseUnitKey": "unit-586816",
+      "courseUnitKey": "unit-22862-288910",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1592,7 +1871,7 @@
     },
     {
       "id": 586817,
-      "courseUnitKey": "unit-586817",
+      "courseUnitKey": "unit-22862-288911",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1601,7 +1880,7 @@
     },
     {
       "id": 586818,
-      "courseUnitKey": "unit-586818",
+      "courseUnitKey": "unit-22862-288912",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1610,7 +1889,7 @@
     },
     {
       "id": 586819,
-      "courseUnitKey": "unit-586819",
+      "courseUnitKey": "unit-22862-288915",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1619,7 +1898,7 @@
     },
     {
       "id": 586820,
-      "courseUnitKey": "unit-586820",
+      "courseUnitKey": "unit-22862-288913",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1628,7 +1907,7 @@
     },
     {
       "id": 586821,
-      "courseUnitKey": "unit-586821",
+      "courseUnitKey": "unit-22862-288914",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1637,7 +1916,7 @@
     },
     {
       "id": 586822,
-      "courseUnitKey": "unit-586822",
+      "courseUnitKey": "unit-22862-288916",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1646,7 +1925,7 @@
     },
     {
       "id": 586824,
-      "courseUnitKey": "unit-586824",
+      "courseUnitKey": "unit-22862-288918",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1655,7 +1934,7 @@
     },
     {
       "id": 586825,
-      "courseUnitKey": "unit-586825",
+      "courseUnitKey": "unit-22862-288919",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1664,7 +1943,7 @@
     },
     {
       "id": 586826,
-      "courseUnitKey": "unit-586826",
+      "courseUnitKey": "unit-22862-288921",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1673,7 +1952,7 @@
     },
     {
       "id": 586827,
-      "courseUnitKey": "unit-586827",
+      "courseUnitKey": "unit-22862-288922",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1682,7 +1961,7 @@
     },
     {
       "id": 586828,
-      "courseUnitKey": "unit-586828",
+      "courseUnitKey": "unit-22862-288923",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1691,7 +1970,7 @@
     },
     {
       "id": 586829,
-      "courseUnitKey": "unit-586829",
+      "courseUnitKey": "unit-22862-288924",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1700,7 +1979,7 @@
     },
     {
       "id": 586830,
-      "courseUnitKey": "unit-586830",
+      "courseUnitKey": "unit-22862-288925",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1709,7 +1988,7 @@
     },
     {
       "id": 586831,
-      "courseUnitKey": "unit-586831",
+      "courseUnitKey": "unit-22862-288926",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1718,7 +1997,7 @@
     },
     {
       "id": 586832,
-      "courseUnitKey": "unit-586832",
+      "courseUnitKey": "unit-22862-288927",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1727,7 +2006,7 @@
     },
     {
       "id": 586833,
-      "courseUnitKey": "unit-586833",
+      "courseUnitKey": "unit-22862-288928",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1736,7 +2015,7 @@
     },
     {
       "id": 586834,
-      "courseUnitKey": "unit-586834",
+      "courseUnitKey": "unit-22862-288929",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1745,7 +2024,7 @@
     },
     {
       "id": 586835,
-      "courseUnitKey": "unit-586835",
+      "courseUnitKey": "unit-22862-288930",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1754,7 +2033,7 @@
     },
     {
       "id": 586842,
-      "courseUnitKey": "unit-586842",
+      "courseUnitKey": "unit-22862-288890",
       "courseId": 22862,
       "year": 2026,
       "ects": 4.5,
@@ -1762,8 +2041,26 @@
       "hash": ""
     },
     {
+      "id": 587200,
+      "courseUnitKey": "unit-22862-324049",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587200",
+      "hash": ""
+    },
+    {
+      "id": 589000,
+      "courseUnitKey": "unit-22862-314806",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=589000",
+      "hash": ""
+    },
+    {
       "id": 590701,
-      "courseUnitKey": "unit-590701",
+      "courseUnitKey": "unit-22862-288917",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
@@ -1772,11 +2069,56 @@
     },
     {
       "id": 590702,
-      "courseUnitKey": "unit-590702",
+      "courseUnitKey": "unit-22862-288920",
       "courseId": 22862,
       "year": 2026,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590702",
+      "hash": ""
+    },
+    {
+      "id": 598940,
+      "courseUnitKey": "unit-22862-294127",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=598940",
+      "hash": ""
+    },
+    {
+      "id": 599000,
+      "courseUnitKey": "unit-22862-300086",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599000",
+      "hash": ""
+    },
+    {
+      "id": 599002,
+      "courseUnitKey": "unit-22862-310566",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599002",
+      "hash": ""
+    },
+    {
+      "id": 599020,
+      "courseUnitKey": "unit-22862-251364",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599020",
+      "hash": ""
+    },
+    {
+      "id": 599040,
+      "courseUnitKey": "unit-22862-310546",
+      "courseId": 22862,
+      "year": 2026,
+      "ects": 1.5,
+      "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599040",
       "hash": ""
     }
   ]
