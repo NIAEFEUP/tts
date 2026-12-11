@@ -184,6 +184,41 @@ describe('sigarra schedule sync', () => {
     expect(maxInFlight).toBeLessThanOrEqual(4)
   })
 
+  it('waits for in-flight requests before rejecting', async () => {
+    const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+    const SEMESTER_START = Date.UTC(2026, 1, 1)
+    let slowRequestSettled = false
+
+    const stub = (async (input: RequestInfo | URL) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+
+      if (url.pathname.endsWith('/vld_validacao.validacao')) {
+        return new Response(null, { status: 200, headers: { 'Set-Cookie': 'SI_SECURITY=secret; Path=/' } })
+      }
+
+      const raw = url.searchParams.get('pv_semana_ini')!
+      const weekStart = Date.UTC(Number(raw.slice(0, 4)), Number(raw.slice(4, 6)) - 1, Number(raw.slice(6, 8)))
+      const week = Math.round((weekStart - SEMESTER_START) / WEEK_MS)
+
+      if (week === 0) return new Response(null, { status: 500 })
+
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      slowRequestSettled = true
+      return Response.json({ horario: [] })
+    }) as typeof fetch
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: 2,
+      now: () => date('2026-03-01'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('Sigarra schedule returned 500')
+    expect(slowRequestSettled).toBe(true)
+  })
+
   it('signs in again once when the service-account session expires', async () => {
     const { stub, requests, logins } = createSigarraFetch({
       schedule: () => ({ horario: [] }),

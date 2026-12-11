@@ -142,8 +142,8 @@ function createSigarraSession({
 
 /**
  * Runs `fn` over `items` with at most `limit` in flight, preserving the result
- * order. A rejected task stops new work; already-running tasks settle and the
- * whole call rejects.
+ * order. A rejected task stops new work; already-running tasks settle before
+ * the whole call rejects, so a retry cannot overlap them.
  */
 async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = []
@@ -165,7 +165,10 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: 
     }
   })
 
-  await Promise.all(workers)
+  const settled = await Promise.allSettled(workers)
+  const failure = settled.find((result) => result.status === 'rejected')
+  if (failure?.status === 'rejected') throw failure.reason
+
   return results
 }
 
