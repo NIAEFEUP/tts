@@ -155,7 +155,7 @@ export type OccurrenceRoutesDeps = {
 export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
   new Elysia<'/v1/occurrences', OccurrenceDependencies>({ prefix: '/v1/occurrences' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    // `404: 'ApiError'` below references a named model. Elysia resolves model
+    // Error responses below reference a named model. Elysia resolves model
     // names per-instance, so it must be registered here too — the app-level
     // registration in `openapiPlugin` is only visible when `use()`d as a parent
     // (and it is skipped entirely in production).
@@ -167,9 +167,12 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
         return hashes.map(({ id, year, hash }) => ({ occurrenceId: id, year, hash }))
       },
       {
+        // Eden sends array-typed query values as repeated keys. Expose one
+        // comma-separated string and parse it with the shared validator above.
         query: t.Object({ ids: occurrenceIdsQuerySchema }),
         response: {
           200: t.Array(t.Object({ occurrenceId: t.Integer(), year: t.Integer(), hash: t.String() })),
+          401: 'ApiError',
           422: 'ApiError',
         },
         detail: { tags: ['occurrences'], summary: 'List hashes for occurrence IDs' },

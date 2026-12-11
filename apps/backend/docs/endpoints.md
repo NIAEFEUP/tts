@@ -379,8 +379,8 @@ The response contains the same stored hashes as the full occurrence responses.
 It includes one entry per matching `(occurrenceId, year)`, ordered by occurrence
 ID and then newest year first. Unknown IDs are omitted and repeated IDs yield
 each matching entry once. An empty `ids=` or a list with no matches returns `[]`.
-Compare cached entries by both occurrence ID and academic year. A missing pair
-means the cached entry is no longer available.
+Compare cached entries by both occurrence ID and academic year. For IDs included
+in the request, a missing pair means that occurrence is unavailable for that year.
 
 ```json
 [
