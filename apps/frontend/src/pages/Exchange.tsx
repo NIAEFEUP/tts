@@ -15,9 +15,7 @@ import { Enrollments } from '../components/exchange/enrollments/Enrollments'
 import { CourseUnitsError } from '../components/exchange/CourseUnitsError'
 import { Tabs } from '../components/ui/new/tabs'
 import { Skeleton } from '../components/ui/skeleton'
-import { AlertCircle } from 'lucide-react'
 
-import { Alert, AlertDescription } from '../components/ui/alert'
 import useStudentRefreshSchedule from '../hooks/useStudentRefreshSchedule'
 import RefreshScheduleButton from '../components/exchange/schedule/RefreshScheduleButton'
 
@@ -55,7 +53,7 @@ const ExchangePage = () => {
 
   const hasEligibleCourseUnits = (enrolledCourseUnits?.length ?? 0) > 0
 
-  const { refreshedSchedule, forceRefreshStudentSchedule, isRefreshingStudentSchedule } = useStudentRefreshSchedule()
+  const { forceRefreshStudentSchedule, isRefreshingStudentSchedule } = useStudentRefreshSchedule()
 
   useEffect(() => {
     forceScheduleRevalidation()
@@ -71,11 +69,6 @@ const ExchangePage = () => {
     if (creatingRequest) setSidebarStatus(ExchangeSidebarStatus.CREATING_REQUEST)
     else setSidebarStatus(ExchangeSidebarStatus.SHOWING_REQUESTS)
   }, [creatingRequest])
-
-  useEffect(() => {
-    // shortcut: the legacy PUT /student/schedule 404s on the v1 backend; drop this when the refresh moves to v1.
-    if (refreshedSchedule?.schedule) setExchangeSchedule(refreshedSchedule.schedule)
-  }, [refreshedSchedule])
 
   useEffect(() => {
     setLoads((prev) => prev + 1)
@@ -132,15 +125,6 @@ const ExchangePage = () => {
         {/* Schedule Preview */}
         <div className="lg:min-h-adjusted order-1 col-span-12 min-h-min rounded-sm bg-lightest px-3 py-3 dark:bg-dark lg:col-span-9 2xl:px-5 2xl:py-5  ">
           <div className="h-full w-full">
-            {refreshedSchedule?.noChanges === false && !loadingSchedule && (
-              <>
-                <Alert variant="destructive" className="my-2 mb-4">
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertDescription>O horário reflete trocas que ainda não estão no sigarra</AlertDescription>
-                </Alert>
-              </>
-            )}
-
             <ExchangeSchedule
               refresh={
                 !loadingSchedule && (

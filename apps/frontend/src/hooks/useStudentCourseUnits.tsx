@@ -4,7 +4,9 @@ import useSWR from 'swr'
 import studentService from '../api/services/studentService'
 import SessionContext from '../contexts/SessionContext'
 
-const ELIGIBLE_OCCURRENCES_KEY = ['v1/users/me/eligible-occurrences'] as const
+// Exported so mutations that change enrollments (schedule refresh) can
+// revalidate the exact key this hook reads.
+export const ELIGIBLE_OCCURRENCES_KEY = ['v1/users/me/eligible-occurrences'] as const
 
 export default () => {
   const { signedIn, isSessionLoading } = useContext(SessionContext)
