@@ -548,6 +548,71 @@ describe('catalog ingest', () => {
     expect(plan.stale.courseUnits).toBe(1)
   })
 
+  it('matches a legacy row stored with underscores for a dotted dump acronym', () => {
+    // The pre-v4 scraper replaced dots with underscores ('A.B' → 'A_B').
+    const dumpData: V4DumpData = {
+      ...VALID_DUMP,
+      courseUnits: [UNIT_BD, UNIT_IPC, { ...UNIT_BD, acronym: 'B.D', sigarraUcId: 12347 }],
+    }
+    const db: DbState = {
+      ...EMPTY_DB,
+      courseUnits: [
+        {
+          id: 7,
+          courseId: 22841,
+          acronym: 'B_D',
+          name: 'Bases de Dados',
+          semester: 1,
+          courseUnitYear: 1,
+          sigarraUcId: null,
+        },
+      ],
+    }
+    const plan = planCatalog(db, loadDump(tempDump(dumpData)))
+
+    expect(plan.courseUnits.find(({ unit }) => unit.acronym === 'B.D')?.action).toEqual({
+      kind: 'update',
+      rowId: 7,
+    })
+    expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 12345)?.action).toEqual({ kind: 'create' })
+  })
+
+  it('still skips when the underscored fallback matches several rows', () => {
+    const dumpData: V4DumpData = {
+      ...VALID_DUMP,
+      courseUnits: [UNIT_BD, UNIT_IPC, { ...UNIT_BD, acronym: 'B.D', sigarraUcId: 12347 }],
+    }
+    const db: DbState = {
+      ...EMPTY_DB,
+      courseUnits: [
+        {
+          id: 7,
+          courseId: 22841,
+          acronym: 'B_D',
+          name: 'Bases de Dados',
+          semester: 1,
+          courseUnitYear: 1,
+          sigarraUcId: null,
+        },
+        {
+          id: 8,
+          courseId: 22841,
+          acronym: 'B_D',
+          name: 'Bases de Dados (seminar)',
+          semester: 1,
+          courseUnitYear: 2,
+          sigarraUcId: null,
+        },
+      ],
+    }
+    const plan = planCatalog(db, loadDump(tempDump(dumpData)))
+
+    expect(plan.courseUnits.find(({ unit }) => unit.acronym === 'B.D')?.action).toEqual({
+      kind: 'skip',
+      reason: 'ambiguous (courseId, acronym, semester) match — database rows 7, 8',
+    })
+  })
+
   it('reports occurrences that already exist as updates carrying their unit key', () => {
     const db: DbState = {
       ...EMPTY_DB,

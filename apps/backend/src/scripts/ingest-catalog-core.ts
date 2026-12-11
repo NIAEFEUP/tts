@@ -37,6 +37,9 @@
 //      The fallback only claims rows whose sigarraUcId is null: a row that
 //      already carries a different id is never re-matched — the dump unit
 //      creates its own row and the old one surfaces in the stale report.
+//      Because the pre-v4 scraper stored acronyms with dots replaced by
+//      underscores ('A.B' as 'A_B'), a dump acronym also matches the
+//      underscored form.
 //
 // A match is only taken when it is unambiguous: two or more candidate rows
 // mean the dump unit is skipped with a reason instead of guessed at. A
@@ -408,9 +411,15 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
 
     let row = sigarraCandidates[0]
     if (!row) {
-      const naturalCandidates = (
+      let naturalCandidates = (
         unitsByNatural.get(naturalUnitKey(unit.courseId, unit.acronym, unit.semester)) ?? []
       ).filter((row) => !claimedRowIds.has(row.id))
+      if (naturalCandidates.length === 0 && unit.acronym.includes('.')) {
+        // The pre-v4 scraper replaced dots with underscores when storing acronyms.
+        naturalCandidates = (
+          unitsByNatural.get(naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'), unit.semester)) ?? []
+        ).filter((row) => !claimedRowIds.has(row.id))
+      }
       if (naturalCandidates.length > 1) {
         return {
           unit,
