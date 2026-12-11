@@ -1,5 +1,6 @@
 import type { AuthUser } from '@/core/auth/user'
-import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { ClassRepository, ClassWithSlots } from '@/domain/ports/class.repository'
+import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type {
   ExchangeCycle,
@@ -159,6 +160,10 @@ export type ExchangesAppOptions = {
   exchangePeriods?: ExchangePeriod[]
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
+  /** Full enrollments per user, with slots, for the revalidation timetable check. */
+  enrollments?: Record<string, StudentEnrollment[]>
+  /** Classes the revalidation joins, with their slots. */
+  classes?: ClassWithSlots[]
 }
 
 export function createExchangesApp({
@@ -166,6 +171,8 @@ export function createExchangesApp({
   offers = [],
   exchangePeriods = OPEN_PERIODS,
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
+  enrollments = {},
+  classes = [],
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   let nextId = store.size + 1
@@ -328,11 +335,21 @@ export function createExchangesApp({
   }
 
   const enrollmentRepository: EnrollmentRepository = {
-    findByUserId: async () => [],
+    findByUserId: async (userId) => enrollments[userId] ?? [],
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+  }
+
+  const classRepository: ClassRepository = {
+    findById: async (id) => classes.find((classRow) => classRow.id === id) ?? null,
+    findByOccurrence: async (occurrenceId, occurrenceYear) =>
+      classes.filter(
+        (classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear,
+      ),
+    findStudentsByClassId: async () => [],
+    findStudentsByOccurrence: async () => [],
   }
 
   const app = createApp({
@@ -343,6 +360,7 @@ export function createExchangesApp({
       exchangePeriodsRepository: createFakeExchangePeriodsRepository({ exchangePeriods }),
       sessionRepository: createFakeSessions(sessionUser),
       userRepository: createFakeUsers(sessionUser),
+      classRepository,
     },
   })
 
