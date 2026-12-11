@@ -55,6 +55,17 @@ const ExchangePage = () => {
 
   const { forceRefreshStudentSchedule, isRefreshingStudentSchedule } = useStudentRefreshSchedule()
 
+  // Apply the refreshed schedule to the preview explicitly: SWR can keep the
+  // same cached reference when the GET returns deeply equal data, so the
+  // `[schedule]` effect above may not run. A refresh is also the new baseline.
+  const handleRefreshStudentSchedule = async () => {
+    const result = await forceRefreshStudentSchedule()
+    if (!result?.schedule) return
+
+    setExchangeSchedule(result.schedule)
+    setOriginalExchangeSchedule(result.schedule)
+  }
+
   useEffect(() => {
     forceScheduleRevalidation()
 
@@ -115,7 +126,7 @@ const ExchangePage = () => {
     >
       <div className="block lg:hidden mx-4">
         <RefreshScheduleButton
-          forceRefreshStudentSchedule={forceRefreshStudentSchedule}
+          forceRefreshStudentSchedule={handleRefreshStudentSchedule}
           loadingSchedule={loadingSchedule}
           isRefreshingStudentSchedule={isRefreshingStudentSchedule}
         />
@@ -130,7 +141,7 @@ const ExchangePage = () => {
                 !loadingSchedule && (
                   <div className="hidden md:block">
                     <RefreshScheduleButton
-                      forceRefreshStudentSchedule={forceRefreshStudentSchedule}
+                      forceRefreshStudentSchedule={handleRefreshStudentSchedule}
                       loadingSchedule={loadingSchedule}
                       isRefreshingStudentSchedule={isRefreshingStudentSchedule}
                     />
