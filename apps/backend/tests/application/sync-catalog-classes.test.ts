@@ -33,6 +33,9 @@ const counts = (classes: number): CatalogClassWriteCounts => ({
   updatedProfessors: 0,
   slotClasses: classes,
   slotProfessors: 0,
+  removedSlots: 0,
+  removedSlotClasses: 0,
+  removedSlotProfessors: 0,
 })
 
 describe('sync catalog classes use case', () => {
@@ -76,6 +79,9 @@ describe('sync catalog classes use case', () => {
         updatedProfessors: 0,
         slotClasses: 2,
         slotProfessors: 0,
+        removedSlots: 0,
+        removedSlotClasses: 0,
+        removedSlotProfessors: 0,
       },
       failures: [],
     })

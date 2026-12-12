@@ -2,8 +2,9 @@ import { describe, expect, it } from 'bun:test'
 
 import {
   createSigarraClassSync,
+  mergeOccurrenceSchedules,
   parseOccurrenceSchedule,
-  syncWeekFor,
+  syncWeeksFor,
 } from '@/infrastructure/external/sigarra-class-sync'
 
 type RawLesson = Record<string, unknown>
@@ -27,7 +28,7 @@ const rawLesson = (overrides: RawLesson = {}): RawLesson => ({
 })
 
 /** A `fetch` stub for the service-account login and the weekly schedule read. */
-function createSigarraFetch(response: unknown, status = 0) {
+function createSigarraFetch(response: unknown | ((url: URL) => unknown), status = 0) {
   const requests: Array<{ url: URL; cookie: string | null }> = []
   let logins = 0
 
@@ -44,16 +45,23 @@ function createSigarraFetch(response: unknown, status = 0) {
     }
 
     requests.push({ url, cookie: headers.get('cookie') })
-    return status ? new Response(null, { status }) : Response.json(response)
+    if (status) return new Response(null, { status })
+    return Response.json(typeof response === 'function' ? (response as (url: URL) => unknown)(url) : response)
   }) as typeof fetch
 
   return { stub, requests, logins: () => logins }
 }
 
 describe('sigarra class sync', () => {
-  it('picks one fixed representative week per semester', () => {
-    expect(syncWeekFor(2026, 1)).toEqual({ start: '20261116', end: '20261122' })
-    expect(syncWeekFor(2026, 2)).toEqual({ start: '20270413', end: '20270419' })
+  it('picks two fixed representative weeks per semester', () => {
+    expect(syncWeeksFor(2026, 1)).toEqual([
+      { start: '20261006', end: '20261012' },
+      { start: '20261117', end: '20261123' },
+    ])
+    expect(syncWeeksFor(2026, 2)).toEqual([
+      { start: '20270308', end: '20270314' },
+      { start: '20270419', end: '20270425' },
+    ])
   })
 
   it('maps Sigarra days, seconds and hours onto the local model', () => {
@@ -178,19 +186,53 @@ describe('sigarra class sync', () => {
     expect(schedule.lessons[1]!.lessonType).toBe('T')
   })
 
-  it('reads the representative week and merges nothing else', async () => {
-    const { stub, requests, logins } = createSigarraFetch({ horario: [rawLesson()] })
+  it('merges lessons that appear in only one of the sampled weeks', () => {
+    const merged = mergeOccurrenceSchedules([
+      parseOccurrenceSchedule({ horario: [rawLesson({ aula_id: 1 })] }, 587177),
+      parseOccurrenceSchedule({ horario: [rawLesson({ aula_id: 1 }), rawLesson({ aula_id: 2, tipo: 'T' })] }, 587177),
+    ])
+
+    expect(merged.lessons.map((lesson) => lesson.id)).toEqual([1, 2])
+  })
+
+  it('reads both representative weeks and merges them', async () => {
+    const { stub, requests, logins } = createSigarraFetch((url: URL) =>
+      url.searchParams.get('pv_semana_ini') === '20261006'
+        ? { horario: [rawLesson({ aula_id: 1 })] }
+        : { horario: [rawLesson({ aula_id: 2, tipo: 'T' })] },
+    )
     const source = createSigarraClassSync({ username: 'up202000001', password: 'secret', fetch: stub })
 
     const schedule = await source.fetchSchedule({ id: 587177, year: 2026, courseId: 10861, semester: 1 })
 
     expect(logins()).toBe(1)
-    expect(requests).toHaveLength(1)
-    expect(requests[0]!.url.searchParams.get('pv_ocorrencia_id')).toBe('587177')
-    expect(requests[0]!.url.searchParams.get('pv_semana_ini')).toBe('20261116')
-    expect(requests[0]!.url.searchParams.get('pv_semana_fim')).toBe('20261122')
-    expect(requests[0]!.cookie).toBe('SI_SECURITY=secret-1')
-    expect(schedule.lessons).toHaveLength(1)
+    expect(requests).toHaveLength(2)
+    expect(requests.map((request) => request.url.searchParams.get('pv_semana_ini'))).toEqual(['20261006', '20261117'])
+    expect(requests.map((request) => request.url.searchParams.get('pv_semana_fim'))).toEqual(['20261012', '20261123'])
+    for (const request of requests) {
+      expect(request.url.searchParams.get('pv_ocorrencia_id')).toBe('587177')
+      expect(request.cookie).toBe('SI_SECURITY=secret-1')
+    }
+    expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([1, 2])
+  })
+
+  it('stops the occurrence when either sampled week fails', async () => {
+    const stub = (async (input: RequestInfo | URL) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.pathname.endsWith('/vld_validacao.validacao')) {
+        return new Response(null, {
+          status: 200,
+          headers: { 'Set-Cookie': 'SI_SECURITY=secret; Path=/' },
+        })
+      }
+      if (url.searchParams.get('pv_semana_ini') === '20261117') return new Response(null, { status: 500 })
+      return Response.json({ horario: [rawLesson()] })
+    }) as typeof fetch
+    const source = createSigarraClassSync({ username: 'up202000001', password: 'secret', fetch: stub })
+
+    await expect(source.fetchSchedule({ id: 587177, year: 2026, courseId: 10861, semester: 1 })).rejects.toThrow(
+      '(week 20261117) returned 500',
+    )
   })
 
   it('stops the occurrence when Sigarra answers a non-OK status', async () => {
@@ -198,7 +240,7 @@ describe('sigarra class sync', () => {
     const source = createSigarraClassSync({ username: 'up202000001', password: 'secret', fetch: stub })
 
     await expect(source.fetchSchedule({ id: 587177, year: 2026, courseId: 10861, semester: 1 })).rejects.toThrow(
-      'occurrence 587177 returned 500',
+      'occurrence 587177',
     )
   })
 })

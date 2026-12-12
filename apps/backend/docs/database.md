@@ -158,7 +158,9 @@ bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
 - It uses the same `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` service account as the schedule refresh;
   both must be set in `apps/backend/.env`.
 
-For each occurrence it reads one representative week mid-semester and upserts:
+For each occurrence it reads two representative weeks per semester — one early, one late — and
+unions them, so a part-term or alternating-week class is far less likely to be missed. It then
+upserts:
 
 - `Class`, keyed by `(occurrenceId, occurrenceYear, name)` — vacancies stay untouched (`null` means
   unknown, not zero).
@@ -166,11 +168,16 @@ For each occurrence it reads one representative week mid-semester and upserts:
   midnight, duration and room.
 - `SlotClass` and `SlotProfessor` join rows, plus the referenced `Professor` rows.
 
-It is non-destructive: it never deletes or truncates anything, so enrollments, exchanges, planner
-state and sessions survive. It also only writes the diff — re-running it reports zero creates and
-zero updates. This is intentional: it can run against a shared database, unlike `db:seed` and
-`db:seed:demo`. A class whose lessons are not published in the sampled week is simply not
-created; run the command again once Sigarra publishes them.
+It never deletes classes, enrollments, exchanges, planner state or sessions, so it is safe against a
+shared database, unlike `db:seed` and `db:seed:demo`. For the classes Sigarra still reports, it does
+prune stale schedule data: links to lessons absent from both sampled weeks are removed, and slots
+left without any class link (plus their professor links) are deleted. That keeps a reschedule from
+accumulating ghost lessons. An occurrence that returns no lessons is left untouched, so an
+unpublished timetable never wipes a class's slots.
+
+Otherwise it only writes the diff — re-running it reports zero creates, zero updates and zero
+removals. A class whose lessons fall outside both sampled weeks is not created; run the command
+again once Sigarra publishes them.
 
 After a successful run, a real student's refresh resolves against local `Class` rows and
 `GET /v1/users/me/schedule` returns their classes with slots. Verify with:

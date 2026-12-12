@@ -47,7 +47,7 @@ bun run db:seed          # Seed catalog only (truncates all tables)
 bun run db:seed:demo     # Seed catalog + demo data (truncates all tables)
 bun run db:sync          # Emit contract, apply migrations, advance ref, verify
 bun run catalog:sync-years # Repair CourseUnit.courseUnitYear from the fixture (non-destructive)
-bun run catalog:sync-classes --year 2026 # Fetch classes + weekly slots from Sigarra (non-destructive)
+bun run catalog:sync-classes --year 2026 # Fetch classes + weekly slots from Sigarra (prunes stale slots)
 bun run db:verify        # Verify live DB matches contract
 bun run db:studio        # Open Prisma Studio
 bun run migrate          # Apply pending migrations

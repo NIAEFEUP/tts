@@ -4,30 +4,26 @@ import type {
   SyncedLesson,
   SyncedProfessor,
 } from '@/domain/ports/catalog-class-sync'
+import { addDays, sigarraWeek, utcDate } from './sigarra-dates'
 import { createSigarraSession } from './sigarra-session'
 
 const SIGARRA_COURSE_UNIT_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.ucurr'
 
 /**
- * One representative week per semester. It sits a few weeks into the teaching
- * period, after the first-week intro sessions have settled. The week is fixed
- * (not "today") so re-running the command asks Sigarra the same question and
- * stays idempotent.
+ * Two representative weeks per semester — one early, one late. A single week
+ * can miss a part-term or alternating-week class entirely; the weeks are
+ * unioned by content so the result is the union of both samples.
+ *
+ * The weeks are fixed (not "today") so re-running the command asks Sigarra the
+ * same question and stays idempotent. The offsets count from the first day of
+ * the semester (September 1st / February 1st), far enough in for the first-week
+ * intro sessions to have settled.
  */
-export function syncWeekFor(academicYear: number, semester: 1 | 2): { start: string; end: string } {
-  const start =
-    semester === 1
-      ? new Date(Date.UTC(academicYear, 10, 16)) // mid-November
-      : new Date(Date.UTC(academicYear + 1, 3, 13)) // mid-April
-  const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000)
+const SYNC_WEEK_OFFSETS = [5, 11] as const
 
-  return { start: formatSigarraDate(start), end: formatSigarraDate(end) }
-}
-
-function formatSigarraDate(date: Date): string {
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(date.getUTCDate()).padStart(2, '0')
-  return `${date.getUTCFullYear()}${month}${day}`
+export function syncWeeksFor(academicYear: number, semester: 1 | 2): Array<{ start: string; end: string }> {
+  const firstDay = semester === 1 ? utcDate(academicYear, 9, 1) : utcDate(academicYear + 1, 2, 1)
+  return SYNC_WEEK_OFFSETS.map((weeks) => sigarraWeek(addDays(firstDay, weeks * 7)))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -115,6 +111,26 @@ const lessonKey = (lesson: SyncedLesson) =>
     [...lesson.classNames].sort().join('+'),
   ].join('|')
 
+const lessonOrder = (a: SyncedLesson, b: SyncedLesson) =>
+  a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute || a.id - b.id
+
+/** Collapses duplicate entries for the same weekly lesson onto the smallest `aula_id`. */
+function collapseLessons(lessons: Iterable<SyncedLesson>): OccurrenceSchedule {
+  const byContent = new Map<string, SyncedLesson>()
+  for (const lesson of lessons) {
+    const key = lessonKey(lesson)
+    const existing = byContent.get(key)
+    if (!existing || lesson.id < existing.id) byContent.set(key, lesson)
+  }
+
+  return { lessons: [...byContent.values()].sort(lessonOrder) }
+}
+
+/** Unions several weekly payloads into one occurrence schedule. */
+export function mergeOccurrenceSchedules(schedules: readonly OccurrenceSchedule[]): OccurrenceSchedule {
+  return collapseLessons(schedules.flatMap((schedule) => schedule.lessons))
+}
+
 /**
  * Maps one `mob_hor_geral.ucurr` weekly payload onto the local model.
  *
@@ -134,7 +150,7 @@ export function parseOccurrenceSchedule(body: unknown, occurrenceId: number): Oc
     throw new Error('Sigarra course-unit schedule response has no horario array')
   }
 
-  const byContent = new Map<string, SyncedLesson>()
+  const lessons: SyncedLesson[] = []
 
   for (const raw of body.horario) {
     if (!isRecord(raw)) throw new Error('Sigarra course-unit schedule item is not an object')
@@ -186,16 +202,10 @@ export function parseOccurrenceSchedule(body: unknown, occurrenceId: number): Oc
       professors: parseProfessors(raw),
     }
 
-    const key = lessonKey(lesson)
-    const existing = byContent.get(key)
-    if (!existing || lesson.id < existing.id) byContent.set(key, lesson)
+    lessons.push(lesson)
   }
 
-  return {
-    lessons: [...byContent.values()].sort(
-      (a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute || a.id - b.id,
-    ),
-  }
+  return collapseLessons(lessons)
 }
 
 export function createSigarraClassSync({
@@ -213,18 +223,30 @@ export function createSigarraClassSync({
 
   return {
     async fetchSchedule(occurrence) {
-      const week = syncWeekFor(occurrence.year, occurrence.semester)
-      const url = new URL(SIGARRA_COURSE_UNIT_SCHEDULE_ENDPOINT)
-      url.searchParams.set('pv_ocorrencia_id', String(occurrence.id))
-      url.searchParams.set('pv_semana_ini', week.start)
-      url.searchParams.set('pv_semana_fim', week.end)
+      const weeks = syncWeeksFor(occurrence.year, occurrence.semester)
 
-      const response = await session.get(url)
-      if (!response.ok) {
-        throw new Error(`Sigarra course-unit schedule for occurrence ${occurrence.id} returned ${response.status}`)
-      }
+      // Fetch both samples concurrently. If either week fails, fail the whole
+      // occurrence: syncing a partial answer would prune lessons that only the
+      // failed week would have confirmed.
+      const schedules = await Promise.all(
+        weeks.map(async (week) => {
+          const url = new URL(SIGARRA_COURSE_UNIT_SCHEDULE_ENDPOINT)
+          url.searchParams.set('pv_ocorrencia_id', String(occurrence.id))
+          url.searchParams.set('pv_semana_ini', week.start)
+          url.searchParams.set('pv_semana_fim', week.end)
 
-      return parseOccurrenceSchedule(await response.json(), occurrence.id)
+          const response = await session.get(url)
+          if (!response.ok) {
+            throw new Error(
+              `Sigarra course-unit schedule for occurrence ${occurrence.id} (week ${week.start}) returned ${response.status}`,
+            )
+          }
+
+          return parseOccurrenceSchedule(await response.json(), occurrence.id)
+        }),
+      )
+
+      return mergeOccurrenceSchedules(schedules)
     },
   }
 }

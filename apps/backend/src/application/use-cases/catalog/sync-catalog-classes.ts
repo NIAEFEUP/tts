@@ -32,12 +32,16 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
   updatedProfessors: 0,
   slotClasses: 0,
   slotProfessors: 0,
+  removedSlots: 0,
+  removedSlotClasses: 0,
+  removedSlotProfessors: 0,
 }
 
 /**
  * Fills the local catalog with classes and schedule slots for the occurrences
- * of one academic year. Non-destructive by construction: the store only
- * creates or updates rows, so a failure midway never removes enrollments,
+ * of one academic year. Classes and student state are never deleted: the store
+ * only adds or updates catalog rows and prunes stale schedule rows for the
+ * classes Sigarra still reports, so a failure midway never removes enrollments,
  * exchanges or sessions and a re-run is safe.
  *
  * A failing occurrence (Sigarra error, malformed payload) is reported and the
@@ -66,6 +70,9 @@ export function createSyncCatalogClasses({ source, store }: { source: CatalogCla
         written.updatedProfessors += counts.updatedProfessors
         written.slotClasses += counts.slotClasses
         written.slotProfessors += counts.slotProfessors
+        written.removedSlots += counts.removedSlots
+        written.removedSlotClasses += counts.removedSlotClasses
+        written.removedSlotProfessors += counts.removedSlotProfessors
       } catch (error) {
         failures.push({
           occurrence,

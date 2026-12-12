@@ -11,6 +11,7 @@ const describeDb = RUN_DB_TESTS ? describe : describe.skip
 
 const USER_ID = '900000020'
 const SLOT_ID = 900000001
+const ALT_SLOT_ID = 900000002
 const PROFESSOR_ID = 900000001
 const CLASS_NAME = 'ZZSYNC01'
 
@@ -39,6 +40,9 @@ const zeroCounts = {
   updatedProfessors: 0,
   slotClasses: 0,
   slotProfessors: 0,
+  removedSlots: 0,
+  removedSlotClasses: 0,
+  removedSlotProfessors: 0,
 }
 
 describeDb('catalog class store', () => {
@@ -46,9 +50,9 @@ describeDb('catalog class store', () => {
   let existingClassId = 0
 
   async function cleanup() {
-    await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).deleteAll()
-    await db.orm.public.SlotProfessor.where({ slotId: SLOT_ID }).deleteAll()
-    await db.orm.public.ScheduleSlot.where({ id: SLOT_ID }).deleteAll()
+    await db.orm.public.SlotClass.where((link) => link.slotId.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
+    await db.orm.public.SlotProfessor.where((link) => link.slotId.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
+    await db.orm.public.ScheduleSlot.where((slot) => slot.id.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
     await db.orm.public.Professor.where({ id: PROFESSOR_ID }).deleteAll()
     await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
     await db.orm.public.User.where({ id: USER_ID }).deleteAll()
@@ -89,6 +93,9 @@ describeDb('catalog class store', () => {
       updatedProfessors: 0,
       slotClasses: 1,
       slotProfessors: 1,
+      removedSlots: 0,
+      removedSlotClasses: 0,
+      removedSlotProfessors: 0,
     })
 
     const classes = await db.orm.public.Class.where({
@@ -131,6 +138,45 @@ describeDb('catalog class store', () => {
     const slots = await db.orm.public.ScheduleSlot.where({ id: SLOT_ID }).all()
     expect(slots).toHaveLength(1)
     expect(slots[0]!.location).toBe('B202')
+  })
+
+  it('removes links and slots Sigarra no longer reports for a class', async () => {
+    await store.applySchedule(occurrence, schedule)
+
+    const rescheduled: OccurrenceSchedule = {
+      lessons: [{ ...schedule.lessons[0]!, id: ALT_SLOT_ID, dayOfWeek: 2 }],
+    }
+
+    expect(await store.applySchedule(occurrence, rescheduled)).toEqual({
+      ...zeroCounts,
+      slots: 1,
+      slotClasses: 1,
+      slotProfessors: 1,
+      removedSlots: 1,
+      removedSlotClasses: 1,
+      removedSlotProfessors: 1,
+    })
+
+    expect(await db.orm.public.ScheduleSlot.where({ id: SLOT_ID }).all()).toHaveLength(0)
+    expect(await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()).toHaveLength(0)
+    expect(await db.orm.public.ScheduleSlot.where({ id: ALT_SLOT_ID }).all()).toHaveLength(1)
+  })
+
+  it('lists occurrences of the year with their semester and applies the course filter', async () => {
+    const listed = await store.listOccurrences({ year: occurrence.year })
+    const target = listed.find((row) => row.id === occurrence.id)
+    if (!target) throw new Error(`Occurrence ${occurrence.id} was not listed`)
+
+    expect(target.courseId).toBeGreaterThan(0)
+    expect([1, 2]).toContain(target.semester)
+    expect(listed.every((row) => row.year === occurrence.year)).toBe(true)
+
+    const filtered = await store.listOccurrences({ year: occurrence.year, courseIds: [target.courseId] })
+    expect(filtered.length).toBeGreaterThan(0)
+    expect(filtered.every((row) => row.courseId === target.courseId)).toBe(true)
+    expect(filtered.some((row) => row.id === occurrence.id)).toBe(true)
+
+    expect(await store.listOccurrences({ year: 1900 })).toEqual([])
   })
 
   it('never touches existing enrollments', async () => {

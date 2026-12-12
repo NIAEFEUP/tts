@@ -60,12 +60,20 @@ export type CatalogClassWriteCounts = {
   updatedProfessors: number
   slotClasses: number
   slotProfessors: number
+  /** Stale schedule rows removed because Sigarra no longer reports the lesson. */
+  removedSlots: number
+  removedSlotClasses: number
+  removedSlotProfessors: number
 }
 
 /**
  * The write side of the catalog: occurrences to visit and the upsert that
- * materialises one occurrence's classes, slots and professors. It must never
- * delete classes, enrollments, exchanges or sessions — only add or update.
+ * materialises one occurrence's classes, slots and professors.
+ *
+ * It never deletes classes, enrollments, exchanges or sessions. It does prune
+ * stale schedule rows for the classes Sigarra still reports, so a reschedule
+ * cannot accumulate ghost lessons; student state is out of scope and stays
+ * untouched.
  */
 export type CatalogClassStore = {
   listOccurrences(input: { year: number; courseIds?: readonly number[] }): Promise<CatalogOccurrence[]>

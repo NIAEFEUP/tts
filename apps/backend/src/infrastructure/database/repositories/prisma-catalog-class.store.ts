@@ -19,14 +19,19 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
   updatedProfessors: 0,
   slotClasses: 0,
   slotProfessors: 0,
+  removedSlots: 0,
+  removedSlotClasses: 0,
+  removedSlotProfessors: 0,
 }
 
 /**
  * Prisma implementation of the catalog class/slot store.
  *
- * Upserts only: it never deletes a class, slot, professor, enrollment or
- * exchange. Every row is looked up before it is written, so a re-run is a true
- * no-op — unchanged rows are not touched and their `updatedAt` stays put.
+ * Upserts classes, slots and professors, then prunes the schedule rows Sigarra
+ * no longer reports for the classes it still returns. It never deletes a class,
+ * enrollment, exchange or session. Every row is looked up before it is written,
+ * so an unchanged re-run is a true no-op — unchanged rows are not touched and
+ * their `updatedAt` stays put.
  */
 export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
   return {
@@ -65,6 +70,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
         }
         seenLessonIds.add(lesson.id)
       }
+      const freshSlotIds = [...seenLessonIds]
 
       return db.transaction(async (tx) => {
         const counts: CatalogClassWriteCounts = { ...ZERO_COUNTS }
@@ -84,6 +90,13 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
           })
           classIdByName.set(name, created.id)
           counts.classes++
+        }
+
+        const scheduledClassIds: number[] = []
+        for (const name of new Set(schedule.lessons.flatMap((lesson) => lesson.classNames))) {
+          const classId = classIdByName.get(name)
+          if (classId === undefined) throw new Error(`Class ${name} was not created for occurrence ${occurrence.id}`)
+          scheduledClassIds.push(classId)
         }
 
         for (const lesson of schedule.lessons) {
@@ -147,6 +160,41 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
 
             await tx.orm.public.SlotProfessor.create({ slotId: lesson.id, professorId: professor.id })
             counts.slotProfessors++
+          }
+        }
+
+        if (scheduledClassIds.length === 0) return counts
+
+        // Sigarra is the source of truth for the classes it still reports: drop
+        // links to lessons absent from both sampled weeks, then the slots left
+        // without any class. Restricting cleanup to `scheduledClassIds` keeps
+        // links for part-term classes that the sampled weeks missed from being
+        // mistaken for stale ones.
+        const staleLinks = await tx.orm.public.SlotClass.where((link) =>
+          and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
+        )
+          .select('slotId')
+          .all()
+
+        if (staleLinks.length > 0) {
+          counts.removedSlotClasses = await tx.orm.public.SlotClass.where((link) =>
+            and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
+          ).deleteAndCount()
+
+          const staleSlotIds = [...new Set(staleLinks.map((link) => link.slotId))]
+          const orphanedSlotIds: number[] = []
+          for (const slotId of staleSlotIds) {
+            const remainingLink = await tx.orm.public.SlotClass.where({ slotId }).first()
+            if (!remainingLink) orphanedSlotIds.push(slotId)
+          }
+
+          if (orphanedSlotIds.length > 0) {
+            counts.removedSlotProfessors = await tx.orm.public.SlotProfessor.where((link) =>
+              link.slotId.in(orphanedSlotIds),
+            ).deleteAndCount()
+            counts.removedSlots = await tx.orm.public.ScheduleSlot.where((slot) =>
+              slot.id.in(orphanedSlotIds),
+            ).deleteAndCount()
           }
         }
 

@@ -5,10 +5,10 @@
 // classes that already exist locally, so a fresh database cannot refresh a
 // real student until this command has run for their year and courses.
 //
-// Unlike `db:seed` / `db:seed:demo`, this is non-destructive: it never
-// truncates or deletes anything, so enrollments, exchanges and sessions stay
-// untouched. It only creates or updates Class, ScheduleSlot, SlotClass,
-// Professor and SlotProfessor rows.
+// Unlike `db:seed` / `db:seed:demo`, this never truncates or deletes classes,
+// users, enrollments, exchanges or sessions. It upserts Class, ScheduleSlot,
+// SlotClass, Professor and SlotProfessor rows, and prunes the schedule rows
+// Sigarra no longer reports for the classes it still returns.
 //
 // Run (from apps/backend):
 //   bun run catalog:sync-classes --year 2026
@@ -100,7 +100,9 @@ async function main(): Promise<void> {
     `Catalog classes synced for ${args.year}: ${result.occurrenceCount} occurrences, ` +
       `${written.classes} classes, ${written.slots} slots, ${written.professors} professors created; ` +
       `${written.updatedSlots} slots and ${written.updatedProfessors} professors updated; ` +
-      `${written.slotClasses} class links and ${written.slotProfessors} professor links created.`,
+      `${written.slotClasses} class links and ${written.slotProfessors} professor links created; ` +
+      `${written.removedSlots} stale slots, ${written.removedSlotClasses} class links and ` +
+      `${written.removedSlotProfessors} professor links removed.`,
   )
 
   if (result.emptyOccurrenceIds.length > 0) {

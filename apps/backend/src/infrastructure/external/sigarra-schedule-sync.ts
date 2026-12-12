@@ -1,6 +1,7 @@
 import { normalizeNmec } from '@/core/auth/nmec'
 import { mapWithConcurrency } from '@/core/utils/concurrency'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+import { addDays, sigarraWeek, utcDate } from './sigarra-dates'
 import { createSigarraSession } from './sigarra-session'
 
 const SIGARRA_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.estudante'
@@ -16,15 +17,6 @@ type Semester = {
   academicYear: number
   firstDay: Date
   lastDay: Date
-}
-
-const utcDate = (year: number, month: number, day: number) => new Date(Date.UTC(year, month - 1, day))
-const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 24 * 60 * 60 * 1000)
-
-function formatSigarraDate(date: Date): string {
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(date.getUTCDate()).padStart(2, '0')
-  return `${date.getUTCFullYear()}${month}${day}`
 }
 
 /**
@@ -109,9 +101,10 @@ export function createSigarraScheduleSync({
       // proxy timeout, while the shared service account must not be hammered.
       const weekly = await mapWithConcurrency(semesterWeeks(semester), concurrency, async (week) => {
         const url = new URL(SIGARRA_SCHEDULE_ENDPOINT)
+        const { start, end } = sigarraWeek(week)
         url.searchParams.set('pv_codigo', student)
-        url.searchParams.set('pv_semana_ini', formatSigarraDate(week))
-        url.searchParams.set('pv_semana_fim', formatSigarraDate(addDays(week, 6)))
+        url.searchParams.set('pv_semana_ini', start)
+        url.searchParams.set('pv_semana_fim', end)
 
         const response = await session.get(url)
         if (!response.ok) throw new Error(`Sigarra schedule returned ${response.status}`)

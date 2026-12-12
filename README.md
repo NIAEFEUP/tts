@@ -234,11 +234,12 @@ bun run catalog:sync-classes --year 2026
 bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
 ```
 
-It reads each occurrence's weekly timetable from Sigarra with `SIGARRA_USERNAME` /
-`SIGARRA_PASSWORD` and creates or updates only `Class`, `ScheduleSlot`, `SlotClass`, `Professor`
-and `SlotProfessor` rows. It never truncates or deletes, so it is safe against a database that
-already has users, enrollments and exchanges, and re-running it is a no-op. Without `--courses`
-it syncs every occurrence of that academic year.
+It reads two representative weeks of each occurrence's timetable from Sigarra with
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` and upserts `Class`, `ScheduleSlot`, `SlotClass`,
+`Professor` and `SlotProfessor` rows. It never deletes classes or student state (users, enrollments,
+exchanges, planner state, sessions), but it does prune stale schedule data for the classes Sigarra
+still reports, so reschedules do not accumulate ghost lessons. Re-running it is a no-op. Without
+`--courses` it syncs every occurrence of that academic year.
 
 ### Changing the schema
 
@@ -388,7 +389,7 @@ bun run lint                # oxlint
 bun run contract:emit       # regenerate contract.json + contract.d.ts
 bun run catalog:extract     # regenerate the scraper fixture from database.db
 bun run catalog:sync-years  # repair CourseUnit.courseUnitYear from the fixture (non-destructive)
-bun run catalog:sync-classes --year 2026  # fetch classes + weekly slots from Sigarra (non-destructive)
+bun run catalog:sync-classes --year 2026  # fetch classes + weekly slots from Sigarra (prunes stale slots)
 bun run db:init             # create tables on an empty DB + write the marker
 bun run db:update           # quick dev-only schema sync (no migration history)
 bun run db:seed             # seed catalog only (truncates)
