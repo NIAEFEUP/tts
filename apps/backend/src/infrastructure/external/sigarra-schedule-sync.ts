@@ -112,8 +112,8 @@ export function createSigarraScheduleSync({
    */
   async function fetchCalendarEnrollments(student: string, semester: Semester): Promise<ScheduleEnrollment[]> {
     // The page only renders the calendar container when a period is selected.
-    // The URL it embeds covers every period, so the selected term does not
-    // narrow the events read.
+    // September starts the 1st semester and February the 2nd; the URL it embeds
+    // covers every period, so the selected term does not narrow the events read.
     const term = semester.firstDay.getUTCMonth() + 1 === 9 ? 1 : 2
     const pageUrl = new URL(SIGARRA_STUDENT_SCHEDULE_PAGE)
     pageUrl.searchParams.set('pv_num_unico', student)
