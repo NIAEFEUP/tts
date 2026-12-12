@@ -172,6 +172,14 @@ Dependencies point inward. Domain must never import from Application, Interface,
 - Do not hand-roll `new Request(...)` or copy fixtures/config/user/session fakes into a route test. When a new catalog route group lands (`course-units`, `occurrences`), add its fixtures and fake repository to `support/catalog-test-utils.ts` and default it in `createCatalogApp()`; add new auth fakes to `support/auth-test-utils.ts`.
 - Call `registerCatalogAuthGuard` inside the file's `describe`; for an admin-only route also call `registerAdminGuard` (it asserts the `403`) and prove the allowed path with `createCatalogApp({ user: ADMIN })`.
 
+**Backend repository tests**:
+
+- Query and mutation semantics live in `tests/integration/` against real PostgreSQL: run `bun run test:db` (needs `bun run db:seed:demo`); the default `bun run test` skips them, and CI's `db-tests` job runs them.
+- Cover filters, joins, ordering, pagination, transactions/locks, rollback and cascades there — not only through route fakes.
+- A fake in `tests/interface/routes/support/` must not be the only owner of a repository rule. If the fake implements filtering, sorting, dedupe, joins or a state transition, the real rule needs DB coverage or the fake must stop implementing it.
+- Route tests assert HTTP behaviour and that the route forwards the right input; they do not re-prove the fake's query semantics.
+- Reuse the shared DB fixtures in `tests/integration/support/db-test-utils.ts` instead of hand-rolling setup.
+
 ```ts
 import { describe, expect, it } from 'bun:test'
 
