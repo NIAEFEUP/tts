@@ -136,6 +136,58 @@ database's history; if you applied the migration some other way, run the command
 the real years from the fixture. The same command also repairs any `0` rows left by an earlier
 `db:update` without a reset.
 
+### Classes and schedule slots from Sigarra
+
+The committed catalog fixture contains faculties, courses, course units and occurrences only — no
+classes and no schedule slots. `db:seed:demo` creates mock classes and 308 slots for its L.EIC/M.EIC
+occurrences, but a real student (MESW, or any real refresh) needs the actual timetable. Without it,
+`PUT /v1/users/me/schedule/refresh` answers `409 schedule-classes-not-found`, correctly refusing to
+replace enrollments with classes the local catalog cannot resolve.
+
+`catalog:sync-classes` fills that gap from Sigarra's `mob_hor_geral.ucurr` endpoint:
+
+```bash
+cd apps/backend
+bun run catalog:sync-classes --year 2026
+bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
+```
+
+- `--year` is the academic year stored on `Occurrence.year` (2026 means 2026/27). It is required.
+- `--courses` is an optional comma-separated course-id filter; omitting it syncs every occurrence
+  of that year.
+- It uses the same `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` service account as the schedule refresh;
+  both must be set in `apps/backend/.env`.
+
+For each occurrence it reads two representative weeks per semester — one early, one late — and
+unions them, so a part-term or alternating-week class is far less likely to be missed. It then
+upserts:
+
+- `Class`, keyed by `(occurrenceId, occurrenceYear, name)` — vacancies stay untouched (`null` means
+  unknown, not zero).
+- `ScheduleSlot`, keyed by Sigarra's `aula_id`, with the lesson type, 0 = Sunday day, minutes since
+  midnight, duration and room.
+- `SlotClass` and `SlotProfessor` join rows, plus the referenced `Professor` rows.
+
+It never deletes classes, enrollments, exchanges, planner state or sessions, so it is safe against a
+shared database, unlike `db:seed` and `db:seed:demo`. For the classes Sigarra still reports, it does
+prune stale schedule data: links to lessons absent from both sampled weeks are removed, and slots
+left without any class link (plus their professor links) are deleted. That keeps a reschedule from
+accumulating ghost lessons. An occurrence that returns no lessons is left untouched, so an
+unpublished timetable never wipes a class's slots.
+
+Otherwise it only writes the diff — re-running it reports zero creates, zero updates and zero
+removals. A class whose lessons fall outside both sampled weeks is not created; run the command
+again once Sigarra publishes them.
+
+After a successful run, a real student's refresh resolves against local `Class` rows and
+`GET /v1/users/me/schedule` returns their classes with slots. Verify with:
+
+```sql
+SELECT count(*) FROM "Class" WHERE "occurrenceId" IN (587177, 587178, 587179, 587180, 587184);
+SELECT count(*) FROM "ScheduleSlot";
+SELECT count(*) FROM "SlotClass";
+```
+
 ## Migration mental model
 
 Prisma 8's migration graph is a set of **edges** between contract hashes — there is no implicit
