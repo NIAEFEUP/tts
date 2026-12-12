@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'bun:test'
 import { Elysia } from 'elysia'
+import type { DevAuthenticator } from '@/domain/ports/dev-authenticator'
+import type { IdentityProvider } from '@/domain/ports/identity-provider'
 import { authRoutes } from '@/interface/routes/auth/auth.routes'
 import { errorHandler } from '@/interface/middleware/error-handler'
 import {
   ADMIN,
   TEST_SESSION_TOKEN,
+  createFailingIdentityProvider,
   createFakeDevAuthenticator,
   createFakeIdentityProvider,
   createFakeSessions,
   createFakeUsers,
+  createRejectingDevAuthenticator,
   createTestAuthConfig,
   getCookie,
   getSetCookie,
@@ -21,15 +25,21 @@ import { UNAUTHORIZED_BODY } from '../support/catalog-test-utils'
 
 const ADMIN_USER = ADMIN
 
-function buildApp(config = createTestAuthConfig()) {
+function buildApp(
+  config = createTestAuthConfig(),
+  {
+    provider = createFakeIdentityProvider(ADMIN_USER),
+    devAuthenticator = createFakeDevAuthenticator(),
+  }: { provider?: IdentityProvider; devAuthenticator?: DevAuthenticator } = {},
+) {
   // Mirror `main.ts`: the global error handler turns a thrown `HttpError` into
   // the `{ error, code }` body the frontend (and these tests) expect.
   return new Elysia().use(errorHandler).use(
     authRoutes({
-      provider: createFakeIdentityProvider(ADMIN_USER),
+      provider,
       users: createFakeUsers(ADMIN_USER),
       sessions: createFakeSessions(ADMIN_USER),
-      sigarraDirect: createFakeDevAuthenticator(),
+      sigarraDirect: devAuthenticator,
       config,
     }),
   )
@@ -110,6 +120,66 @@ describe('auth routes', () => {
 
     expect(res.status).toBe(400)
     expect((await res.json()).code).toBe('oidc-state-mismatch')
+  })
+
+  it('returns the IdP error instead of completing the login', async () => {
+    const app = buildApp()
+
+    const described = await app.handle(
+      new Request(
+        'http://localhost/v1/auth/callback?error=access_denied&error_description=User%20denied%20the%20request',
+      ),
+    )
+    const bare = await app.handle(new Request('http://localhost/v1/auth/callback?error=server_error'))
+
+    expect(described.status).toBe(401)
+    expect(await described.json()).toEqual({
+      error: 'User denied the request',
+      code: 'oidc-auth-error',
+    })
+    expect(bare.status).toBe(401)
+    expect(await bare.json()).toEqual({ error: 'server_error', code: 'oidc-auth-error' })
+  })
+
+  it('rejects a callback without an authorization code', async () => {
+    const app = buildApp()
+    const res = await app.handle(new Request('http://localhost/v1/auth/callback'))
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'Missing authorization code',
+      code: 'oidc-missing-code',
+    })
+  })
+
+  it('answers 502 and logs when the provider exchange fails', async () => {
+    const app = buildApp(createTestAuthConfig(), { provider: createFailingIdentityProvider() })
+    const login = await app.handle(new Request('http://localhost/v1/auth/login'))
+    const state = getCookie(login, 'oidc_state')
+
+    const consoleError = console.error
+    const logged: unknown[][] = []
+    console.error = (...args: unknown[]) => {
+      logged.push(args)
+    }
+
+    try {
+      const callback = await app.handle(
+        new Request(`http://localhost/v1/auth/callback?code=abc&state=${state}`, {
+          headers: { cookie: `oidc_state=${state}` },
+        }),
+      )
+
+      expect(callback.status).toBe(502)
+      expect(await callback.json()).toEqual({
+        error: 'Failed to complete Sigarra login',
+        code: 'oidc-callback-failed',
+      })
+    } finally {
+      console.error = consoleError
+    }
+
+    expect(logged).toHaveLength(1)
   })
 
   it('rejects /me without a session with a 401', async () => {
@@ -213,5 +283,19 @@ describe('auth routes', () => {
 
     expect(res.status).toBe(503)
     expect((await res.json()).code).toBe('dev-login-not-configured')
+  })
+
+  it('answers invalid-credentials when Sigarra rejects the dev login', async () => {
+    const app = buildApp(
+      createTestAuthConfig({ devLoginEnabled: true, devAccount: { username: 'up1', password: 'pw' } }),
+      { devAuthenticator: createRejectingDevAuthenticator() },
+    )
+    const res = await app.handle(new Request('http://localhost/v1/auth/dev-login', { method: 'POST' }))
+
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({
+      error: 'Invalid Sigarra credentials',
+      code: 'invalid-credentials',
+    })
   })
 })

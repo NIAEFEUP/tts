@@ -56,6 +56,16 @@ export function createFakeIdentityProvider(user: AuthUser = TEST_USER): Identity
   }
 }
 
+/** An OIDC provider whose code exchange fails, for the callback's 502 branch. */
+export function createFailingIdentityProvider(error: Error = new Error('Sigarra OIDC is down')): IdentityProvider {
+  return {
+    authorizationUrl: ({ state }) => `https://idp.test/authorize?state=${state}`,
+    exchangeCodeForUser: async () => {
+      throw error
+    },
+  }
+}
+
 export function createFakeUsers(user: AuthUser = TEST_USER): UserRepository {
   return {
     upsertFromClaims: async () => user,
@@ -89,6 +99,13 @@ export function createFakeSessions(user: AuthUser = TEST_USER): SessionRepositor
 export function createFakeDevAuthenticator(name: string | null = TEST_USER.name): DevAuthenticator {
   return {
     authenticate: async () => ({ name }),
+  }
+}
+
+/** A Sigarra username/password authenticator that rejects every login. */
+export function createRejectingDevAuthenticator(): DevAuthenticator {
+  return {
+    authenticate: async () => null,
   }
 }
 
