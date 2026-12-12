@@ -161,93 +161,6 @@ const cancelMarketplaceRequest = async (id: number) => {
   })
 }
 
-const addCourseExchangePeriod = async (startDate: Date, endDate: Date, selectedCourse: number) => {
-  const formData = new FormData()
-  formData.append('startDate', startDate.toISOString())
-  formData.append('endDate', endDate.toISOString())
-  return fetch(`${api.BACKEND_URL}/exchange/admin/course/${selectedCourse}/period/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-    body: formData,
-  })
-}
-
-const addCourseUnitExchangePeriod = async (startDate: Date, endDate: Date, selectedCourseUnit: number) => {
-  const formData = new FormData()
-  formData.append('startDate', startDate.toISOString())
-  formData.append('endDate', endDate.toISOString())
-  return fetch(`${api.BACKEND_URL}/exchange/admin/course_unit/${selectedCourseUnit}/period/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-    body: formData,
-  })
-}
-
-// shortcut: edit/delete send v1 UUID period ids to legacy <int:period_id> routes, which 404 on them;
-// move all four to PUT/DELETE /v1/{courses,occurrences}/:id/periods/:periodId once #954 adds them.
-const editCourseExchangePeriod = async (startDate: Date, endDate: Date, selectedCourse: number, periodId: string) => {
-  const payload = {
-    startDate: startDate.toISOString(),
-    endDate: endDate.toISOString(),
-  }
-
-  return fetch(`${api.BACKEND_URL}/exchange/admin/course/${selectedCourse}/period/${periodId}/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-    body: JSON.stringify(payload),
-  })
-}
-
-const editCourseUnitExchangePeriod = async (
-  startDate: Date,
-  endDate: Date,
-  selectedCourseUnit: number,
-  periodId: string,
-) => {
-  const payload = {
-    startDate: startDate.toISOString(),
-    endDate: endDate.toISOString(),
-  }
-  return fetch(`${api.BACKEND_URL}/exchange/admin/course_unit/${selectedCourseUnit}/period/${periodId}/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-    body: JSON.stringify(payload),
-  })
-}
-
-const deleteCourseExchangePeriod = async (selectedCourse: number, periodId: string) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/course/${selectedCourse}/period/${periodId}/`, {
-    method: 'DELETE',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
-const deleteCourseUnitExchangePeriod = async (selectedCourseUnit: number, periodId: string) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/course_unit/${selectedCourseUnit}/period/${periodId}/`, {
-    method: 'DELETE',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
 const revalidateExchangeRequest = async (exchangeRequestId: number) => {
   return fetch(`${api.BACKEND_URL}/exchange/${exchangeRequestId}/revalidate/`, {
     method: 'POST',
@@ -269,12 +182,6 @@ const exchangeRequestService = {
   acceptDirectExchangeRequest,
   cancelMarketplaceRequest,
   isDirectExchange,
-  addCourseExchangePeriod,
-  addCourseUnitExchangePeriod,
-  editCourseExchangePeriod,
-  editCourseUnitExchangePeriod,
-  deleteCourseExchangePeriod,
-  deleteCourseUnitExchangePeriod,
   revalidateExchangeRequest,
   getRelatedExchanges,
 }
