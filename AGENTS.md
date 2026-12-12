@@ -193,6 +193,12 @@ describe('courses routes', () => {
 })
 ```
 
+**Regression tests**: a bug fix that doesn't reproduce the bug first is only half a fix. Add a test that fails on the pre-fix commit and passes after, so the bug cannot come back.
+
+- Name it `regression #<issue>` — a nested `describe` when the whole case is the regression, or an `it('regression #<issue>: …')` title when one case in a suite is. Link the issue in a comment and keep the top-level `describe` named after the unit under test.
+- Keep it in the test's normal layer folder (`tests/domain`, `tests/application`, `tests/interface`, `tests/infrastructure`). `tests/regression/` is only for cross-cutting tests that boot the whole app, e.g. `tests/regression/frontend-integration.test.ts`.
+- Run the subset with `bun run test:regression`; `bun run test` still runs everything and is what CI runs. A run printing `0 pass` means the tag is missing or misspelled.
+
 ## State Management
 
 React Context API with `CombinedProvider` pattern:
