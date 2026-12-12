@@ -27,9 +27,6 @@ const OTHER_OCCURRENCE_YEAR = 2026
 const HELD_CLASS_ID = 610
 const HELD_CLASS_NAME = '2MIEIC03'
 
-/** The creator holds the class they offer; the claimer holds the class it asks for. */
-const BOTH_ENROLLED = { [TEST_USER.id]: [FROM_CLASS_ID], [CLAIMER.id]: [TO_CLASS_ID] }
-
 function slot(overrides: Partial<ClassSlot> = {}): ClassSlot {
   return {
     id: 901,
@@ -41,6 +38,30 @@ function slot(overrides: Partial<ClassSlot> = {}): ClassSlot {
     professors: [],
     ...overrides,
   }
+}
+
+/** One enrollment as `GET /users/me/enrollments` returns it, with the move's occurrence by default. */
+function enrollment(
+  classId: number,
+  className: string,
+  { occurrenceId = 587177, occurrenceYear = 2025 }: { occurrenceId?: number; occurrenceYear?: number } = {},
+  slots: ClassSlot[] = [],
+): StudentEnrollment {
+  return {
+    occurrence: {
+      id: occurrenceId,
+      year: occurrenceYear,
+      url: `https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=${occurrenceId}`,
+      courseUnit: { id: 0, acronym: 'UC', name: 'Course unit', semester: 1 },
+    },
+    class: { id: classId, name: className, vacancies: null, slots },
+  }
+}
+
+/** The creator holds the class they offer; the claimer holds the class it asks for. */
+const BASE_ENROLLMENTS: Record<string, StudentEnrollment[]> = {
+  [TEST_USER.id]: [enrollment(FROM_CLASS_ID, '1LEIC01')],
+  [CLAIMER.id]: [enrollment(TO_CLASS_ID, '1LEIC06')],
 }
 
 /** The class the creator joins: its lesson is what the swap brings in. */
@@ -66,25 +87,17 @@ const JOINED_CLASSES: ClassWithSlots[] = [
 ]
 
 /** Another course unit the creator holds, with a lesson that runs into the joined one. */
-const HEAVY_WEEK: StudentEnrollment = {
-  occurrence: {
-    id: OTHER_OCCURRENCE_ID,
-    year: OTHER_OCCURRENCE_YEAR,
-    url: 'https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586990',
-    courseUnit: { id: 43, acronym: 'MIEIC', name: 'Métodos', semester: 1 },
-  },
-  class: {
-    id: HELD_CLASS_ID,
-    name: HELD_CLASS_NAME,
-    vacancies: null,
-    slots: [slot({ id: 902, startMinute: 630, durationMin: 120 })],
-  },
-}
+const HEAVY_WEEK = enrollment(
+  HELD_CLASS_ID,
+  HELD_CLASS_NAME,
+  { occurrenceId: OTHER_OCCURRENCE_ID, occurrenceYear: OTHER_OCCURRENCE_YEAR },
+  [slot({ id: 902, startMinute: 630, durationMin: 120 })],
+)
 
 function revalidateApp(options: ExchangesAppOptions = {}) {
   return createExchangesApp({
     offers: [buildClaimedOffer()],
-    enrolledClassIds: BOTH_ENROLLED,
+    enrollments: BASE_ENROLLMENTS,
     classes: JOINED_CLASSES,
     ...options,
   })
@@ -118,7 +131,9 @@ describe('exchange revalidate routes', () => {
   })
 
   it('invalidates the move whose student no longer holds the class they give up', async () => {
-    const { post, store } = revalidateApp({ enrolledClassIds: { [CLAIMER.id]: [TO_CLASS_ID] } })
+    const { post, store } = revalidateApp({
+      enrollments: { [CLAIMER.id]: BASE_ENROLLMENTS[CLAIMER.id] },
+    })
 
     const { status, body } = await post(REVALIDATE_PATH)
 
@@ -147,7 +162,9 @@ describe('exchange revalidate routes', () => {
   })
 
   it('reports a clash with another course unit without changing the verdict', async () => {
-    const { post, store } = revalidateApp({ enrollments: { [TEST_USER.id]: [HEAVY_WEEK] } })
+    const { post, store } = revalidateApp({
+      enrollments: { ...BASE_ENROLLMENTS, [TEST_USER.id]: [BASE_ENROLLMENTS[TEST_USER.id][0], HEAVY_WEEK] },
+    })
 
     const { status, body } = await post(REVALIDATE_PATH)
 

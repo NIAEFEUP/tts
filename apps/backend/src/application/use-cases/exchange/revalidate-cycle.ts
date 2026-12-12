@@ -1,6 +1,11 @@
-import type { ClassRepository, ClassSlot } from '@/domain/ports/class.repository'
-import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
-import type { ExchangeCycle, ExchangeRepository, RevalidatedInvalidItem } from '@/domain/ports/exchange.repository'
+import type { ClassRepository, ClassSlot, ClassWithSlots } from '@/domain/ports/class.repository'
+import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enrollment.repository'
+import type {
+  ExchangeCycle,
+  ExchangeItem,
+  ExchangeRepository,
+  RevalidatedInvalidItem,
+} from '@/domain/ports/exchange.repository'
 import type { HeldLessonOrigin, TimetableConflict } from '@/domain/services/timetable-conflicts'
 import { findTimetableConflicts } from '@/domain/services/timetable-conflicts'
 
@@ -28,6 +33,48 @@ export type RevalidateExchangeResult =
   | RevalidateExchangeFailure
 
 /**
+ * One participant's move and the state both checks read, captured once before
+ * the write so the verdict and the reported clashes describe the same instant.
+ */
+type MoveSnapshot = {
+  item: ExchangeItem
+  /** The class the move joins, or `null` when it vanished from the catalog. */
+  joined: ClassWithSlots | null
+  enrolled: StudentEnrollment[]
+}
+
+/** The clashes the swap would create, per participant, from an already-read snapshot. */
+function findConflicts(moves: readonly MoveSnapshot[]): ExchangeConflict[] {
+  const conflicts: ExchangeConflict[] = []
+
+  for (const { item, joined, enrolled } of moves) {
+    if (joined === null) continue
+
+    const held = enrolled.flatMap((enrollment) =>
+      enrollment.class.slots.map((slot) => ({
+        ...slot,
+        occurrenceId: enrollment.occurrence.id,
+        occurrenceYear: enrollment.occurrence.year,
+        classId: enrollment.class.id,
+        className: enrollment.class.name,
+      })),
+    )
+
+    conflicts.push(
+      ...findTimetableConflicts({
+        userId: item.userId,
+        occurrenceId: item.occurrenceId,
+        occurrenceYear: item.occurrenceYear,
+        taken: joined.slots,
+        held,
+      }),
+    )
+  }
+
+  return conflicts
+}
+
+/**
  * Re-checks the swap an offer produced against the participants' current
  * enrollments. A move is still executable while its student holds the class
  * they give up (`fromClassId`); the class they take is not re-checked because
@@ -45,43 +92,6 @@ export function createRevalidateExchange(deps: {
   enrollments: EnrollmentRepository
   classes: ClassRepository
 }) {
-  /**
-   * The clashes the swap would create, per participant: the lessons of the
-   * class they join against the rest of their timetable. Only computed for a
-   * swap that survived, since a cancelled one has no timetable footprint.
-   */
-  async function findConflicts(cycle: ExchangeCycle): Promise<ExchangeConflict[]> {
-    const conflicts: ExchangeConflict[] = []
-
-    for (const item of cycle.items) {
-      const joined = await deps.classes.findById(item.toClassId)
-      if (joined === null) continue
-
-      const enrolled = await deps.enrollments.findByUserId(item.userId)
-      const held = enrolled.flatMap((enrollment) =>
-        enrollment.class.slots.map((slot) => ({
-          ...slot,
-          occurrenceId: enrollment.occurrence.id,
-          occurrenceYear: enrollment.occurrence.year,
-          classId: enrollment.class.id,
-          className: enrollment.class.name,
-        })),
-      )
-
-      conflicts.push(
-        ...findTimetableConflicts({
-          userId: item.userId,
-          occurrenceId: item.occurrenceId,
-          occurrenceYear: item.occurrenceYear,
-          taken: joined.slots,
-          held,
-        }),
-      )
-    }
-
-    return conflicts
-  }
-
   return async function revalidateExchange(
     offerId: string,
     actor: { id: string; isAdmin: boolean },
@@ -96,17 +106,26 @@ export function createRevalidateExchange(deps: {
     if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
     if (offer.cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
 
-    const invalidItems: RevalidatedInvalidItem[] = []
+    // Read the whole snapshot before the write: the verdict and the reported
+    // clashes must describe the same timetable. Re-reading after the write
+    // could report clashes from a schedule the verdict never saw.
+    const moves: MoveSnapshot[] = []
     for (const item of offer.cycle.items) {
-      if (await deps.enrollments.isEnrolledInClass(item.userId, item.fromClassId)) continue
+      moves.push({
+        item,
+        joined: await deps.classes.findById(item.toClassId),
+        enrolled: await deps.enrollments.findByUserId(item.userId),
+      })
+    }
 
-      invalidItems.push({
+    const invalidItems: RevalidatedInvalidItem[] = moves
+      .filter(({ item, enrolled }) => !enrolled.some((enrollment) => enrollment.class.id === item.fromClassId))
+      .map(({ item }) => ({
         userId: item.userId,
         occurrenceId: item.occurrenceId,
         occurrenceYear: item.occurrenceYear,
         reason: REVALIDATION_INVALID_REASON,
-      })
-    }
+      }))
 
     // The cycle state and the failing items are applied by the repository,
     // under the offer lock: a claim or an accept that landed since the read
@@ -120,7 +139,7 @@ export function createRevalidateExchange(deps: {
 
     switch (outcome.kind) {
       case 'validated':
-        return { kind: 'validated', cycle: outcome.cycle, conflicts: await findConflicts(outcome.cycle) }
+        return { kind: 'validated', cycle: outcome.cycle, conflicts: findConflicts(moves) }
       case 'invalidated':
         return { kind: 'invalidated', cycle: outcome.cycle, conflicts: [] }
       case 'offer-not-found':
