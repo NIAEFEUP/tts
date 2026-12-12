@@ -37,6 +37,53 @@ export async function listOccurrences(limit = 2): Promise<OccurrenceKey[]> {
   return picked
 }
 
+export type OccurrenceDetails = OccurrenceKey & {
+  courseId: number
+  courseUnitId: number
+  courseUnitYear: number
+}
+
+/**
+ * Occurrence rows joined with the values the admin filters compare: the course
+ * and the course unit's curricular year. One row per Sigarra id, same rule as
+ * `listOccurrences`.
+ */
+export async function listOccurrenceDetails(): Promise<OccurrenceDetails[]> {
+  const occurrences = await db.orm.public.Occurrence.include('courseUnit', (unit) => unit.select('courseUnitYear'))
+    .orderBy([(occurrence) => occurrence.id.asc(), (occurrence) => occurrence.year.asc()])
+    .all()
+
+  const seen = new Set<number>()
+  const picked: OccurrenceDetails[] = []
+  for (const occurrence of occurrences) {
+    if (seen.has(occurrence.id)) continue
+    seen.add(occurrence.id)
+
+    const courseUnitYear = occurrence.courseUnit?.courseUnitYear
+    if (courseUnitYear === undefined) {
+      throw new Error(`Occurrence ${occurrence.id}:${occurrence.year} has no course unit`)
+    }
+
+    picked.push({
+      id: occurrence.id,
+      year: occurrence.year,
+      courseId: occurrence.courseId,
+      courseUnitId: occurrence.courseUnitId,
+      courseUnitYear,
+    })
+  }
+  return picked
+}
+
+export type ClassRow = { id: number; occurrenceId: number; occurrenceYear: number; name: string }
+
+/** Every class in the catalog, ordered by id. */
+export async function listClasses(): Promise<ClassRow[]> {
+  return db.orm.public.Class.select('id', 'occurrenceId', 'occurrenceYear', 'name')
+    .orderBy((classRow) => classRow.id.asc())
+    .all()
+}
+
 /** Rows for the `User` table; tests use unique ids they delete in `afterAll`. */
 export async function createTestUsers(
   users: Array<{ id: string; name: string; email?: string | null }>,
