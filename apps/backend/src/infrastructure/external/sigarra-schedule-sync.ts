@@ -137,6 +137,10 @@ export function createSigarraScheduleSync({
    * `pv_semana_ini` (see packages/sigarra/openapi.json), so every week of the
    * semester is walked and the classes are unioned. Kept for the rare case
    * where the calendar page or events payload is out of contract.
+   *
+   * A transient calendar failure (including its 10 s timeout) also lands here,
+   * so that request can exceed the proxy timeout like the old path did.
+   * Correctness is preserved; the in-contract path stays fast.
    */
   async function fetchWeeklyEnrollments(student: string, semester: Semester): Promise<ScheduleEnrollment[]> {
     const weekly = await mapWithConcurrency(semesterWeeks(semester), concurrency, async (week) => {

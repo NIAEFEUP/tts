@@ -148,15 +148,16 @@ export function toScheduleEnrollments(
   semester: { academicYear: number; firstDay: Date; lastDay: Date },
   allowedClasses: ReadonlySet<string>,
 ): ScheduleEnrollment[] {
-  // The weekly walk covers whole weeks, so its last request reaches one day
-  // past `semester.lastDay`. Match that boundary instead of dropping the final day.
+  // The calendar URL covers both semesters of the academic year. Keep the
+  // semester in session; `until` is exclusive because the day after `lastDay`
+  // starts the next semester.
   const from = semester.firstDay.toISOString().slice(0, 10)
   const until = new Date(semester.lastDay.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
   const unique = new Map<string, ScheduleEnrollment>()
   for (const event of events) {
     const day = event.start.slice(0, 10)
-    if (day < from || day > until) continue
+    if (day < from || day >= until) continue
 
     for (const uc of event.ucs) {
       const isStudentClass = event.classes.some((classRow) => allowedClasses.has(`${uc.id}:${classRow.id}`))
@@ -165,7 +166,9 @@ export function toScheduleEnrollments(
       // Sigarra reports a shared lesson as a composed class
       // ("1LEIC01+1LEIC02"). The weekly endpoint returns that whole string and
       // the existing sync keeps its first component, so the calendar path takes
-      // the first class too. `classes[]` is ordered like the composed string.
+      // the first class too. `classes[]` is ordered like the composed string;
+      // the fixture test pins that order. A silent reorder between the two
+      // Sigarra modules would pick a different composed class.
       const className = event.classes[0]!.acronym
       unique.set(`${uc.id}:${className}`, {
         occurrenceId: uc.id,

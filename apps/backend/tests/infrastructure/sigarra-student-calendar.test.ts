@@ -182,7 +182,7 @@ describe('sigarra student calendar', () => {
     ])
   })
 
-  it('includes the last day covered by the weekly walk', () => {
+  it('keeps the last day of the semester and drops the next semester', () => {
     const source = parseStudentCalendarPage(
       pageWith(
         'https://sigarra.up.pt/calendarios-api/api/v1/events/feup/student/202207150/?academic_year=2026' +
@@ -191,8 +191,8 @@ describe('sigarra student calendar', () => {
     )!
     const events = parseStudentCalendar({
       data: [
-        event({ start: '2027-02-01T11:00:00', occurrenceId: 587186, classes: [[216297, '1MESW04']] }),
-        event({ start: '2027-02-02T11:00:00', occurrenceId: 587187, classes: [[216298, '1MESW05']] }),
+        event({ start: '2027-01-31T11:00:00', occurrenceId: 587186, classes: [[216297, '1MESW04']] }),
+        event({ start: '2027-02-01T11:00:00', occurrenceId: 587187, classes: [[216298, '1MESW05']] }),
       ],
     })
 
