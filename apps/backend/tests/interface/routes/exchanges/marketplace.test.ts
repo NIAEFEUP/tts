@@ -42,7 +42,7 @@ describe('marketplace routes', () => {
 
   registerCatalogAuthGuard(app, ['/v1/exchanges?type=MARKETPLACE'])
 
-  it('lists open offers of other students, newest first, with ISO dates and pagination metadata', async () => {
+  it('serialises the marketplace page and forwards the viewer and filters', async () => {
     const { status, contentType, body } = await get('/v1/exchanges?type=MARKETPLACE')
 
     expect(status).toBe(200)

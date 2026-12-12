@@ -170,7 +170,7 @@ describe('exchange routes', () => {
     expect(mapped.cycle?.id).toBe('cycle-live')
   })
 
-  it('lists the authenticated user exchanges with all filters and pagination', async () => {
+  it('forwards the user and filters to the exchange query and serialises the page', async () => {
     let receivedUserId = ''
     let receivedFilters: unknown
     const { get } = createUsersApp(
