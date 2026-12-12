@@ -17,12 +17,12 @@ const SIGARRA_HOST = 'sigarra.up.pt'
 
 // Legacy kept only TP/PL sessions: the other lesson types may not carry a
 // per-student class, or may carry a composed one ("1LEIC01+1LEIC02").
-const TRACKED_LESSON_TYPES = new Set(['TP', 'PL'])
+export const TRACKED_LESSON_TYPES: ReadonlySet<string> = new Set(['TP', 'PL'])
 
-export type StudentCalendarEvent = {
+/** A parsed TP/PL event; untracked lesson types never reach this type. */
+export type TrackedCalendarEvent = {
   /** The first instance of the lesson, as `YYYY-MM-DDTHH:mm:ss`. */
   start: string
-  lessonType: string
   ucs: Array<{ id: number }>
   classes: Array<{ id: number; acronym: string }>
 }
@@ -90,12 +90,12 @@ export function parseStudentCalendarPage(html: string): StudentCalendarSource | 
  * success. Untracked lesson types are skipped before those checks, because the
  * sync never consumes their class assignment.
  */
-export function parseStudentCalendar(body: unknown): StudentCalendarEvent[] {
+export function parseStudentCalendar(body: unknown): TrackedCalendarEvent[] {
   if (!isRecord(body) || !Array.isArray(body.data)) {
     throw new Error('Sigarra student calendar response has no data array')
   }
 
-  const events: StudentCalendarEvent[] = []
+  const events: TrackedCalendarEvent[] = []
   for (const raw of body.data) {
     if (!isRecord(raw)) throw new Error('Sigarra student calendar event is not an object')
 
@@ -132,40 +132,29 @@ export function parseStudentCalendar(body: unknown): StudentCalendarEvent[] {
       return { id, acronym }
     })
 
-    events.push({ start, lessonType, ucs, classes })
+    events.push({ start, ucs, classes })
   }
 
   return events
 }
 
 /**
- * Maps the calendar events onto the same class assignments the weekly walk
- * produces. Only events in the semester in session are kept, because the
- * calendar URL covers both semesters of the academic year.
+ * Maps the parsed calendar events onto the same class assignments the weekly
+ * walk produces. Only events in `semester` are kept, because the calendar URL
+ * covers both semesters of the academic year.
  */
 export function toScheduleEnrollments(
-  events: readonly StudentCalendarEvent[],
-  {
-    academicYear,
-    firstDay,
-    lastDay,
-    allowedClasses,
-  }: {
-    academicYear: number
-    firstDay: Date
-    lastDay: Date
-    allowedClasses: ReadonlySet<string>
-  },
+  events: readonly TrackedCalendarEvent[],
+  semester: { academicYear: number; firstDay: Date; lastDay: Date },
+  allowedClasses: ReadonlySet<string>,
 ): ScheduleEnrollment[] {
   // The weekly walk covers whole weeks, so its last request reaches one day
-  // past `lastDay`. Match that boundary instead of dropping the final day.
-  const from = firstDay.toISOString().slice(0, 10)
-  const until = new Date(lastDay.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  // past `semester.lastDay`. Match that boundary instead of dropping the final day.
+  const from = semester.firstDay.toISOString().slice(0, 10)
+  const until = new Date(semester.lastDay.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
   const unique = new Map<string, ScheduleEnrollment>()
   for (const event of events) {
-    if (!TRACKED_LESSON_TYPES.has(event.lessonType)) continue
-
     const day = event.start.slice(0, 10)
     if (day < from || day > until) continue
 
@@ -178,7 +167,11 @@ export function toScheduleEnrollments(
       // the existing sync keeps its first component, so the calendar path takes
       // the first class too. `classes[]` is ordered like the composed string.
       const className = event.classes[0]!.acronym
-      unique.set(`${uc.id}:${className}`, { occurrenceId: uc.id, occurrenceYear: academicYear, className })
+      unique.set(`${uc.id}:${className}`, {
+        occurrenceId: uc.id,
+        occurrenceYear: semester.academicYear,
+        className,
+      })
     }
   }
 

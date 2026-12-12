@@ -5,16 +5,13 @@ import { addDays, sigarraWeek, utcDate } from './sigarra-dates'
 import { createSigarraSession } from './sigarra-session'
 import {
   SIGARRA_STUDENT_SCHEDULE_PAGE,
+  TRACKED_LESSON_TYPES,
   parseStudentCalendar,
   parseStudentCalendarPage,
   toScheduleEnrollments,
 } from './sigarra-student-calendar'
 
 const SIGARRA_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.estudante'
-
-// Legacy kept only TP/PL sessions: the other lesson types may not carry a
-// per-student class, or may carry a composed one ("1LEIC01+1LEIC02").
-const TRACKED_LESSON_TYPES = new Set(['TP', 'PL'])
 
 type Fetch = typeof fetch
 
@@ -73,6 +70,11 @@ export function parseWeeklySchedule(body: unknown): SigarraScheduleItem[] {
 
 type ScheduleSource = 'auto' | 'calendar' | 'weekly'
 
+/**
+ * Reads the student's class assignments. The whole-semester calendar is the
+ * primary source; the weekly walk is the fallback for out-of-contract calendar
+ * responses, and can be pinned for tests.
+ */
 export function createSigarraScheduleSync({
   username,
   password,
@@ -127,12 +129,7 @@ export function createSigarraScheduleSync({
     const response = await session.get(calendar.url)
     if (!response.ok) throw new Error(`Sigarra student calendar returned ${response.status}`)
 
-    return toScheduleEnrollments(parseStudentCalendar(await response.json()), {
-      academicYear: semester.academicYear,
-      firstDay: semester.firstDay,
-      lastDay: semester.lastDay,
-      allowedClasses: calendar.allowedClasses,
-    })
+    return toScheduleEnrollments(parseStudentCalendar(await response.json()), semester, calendar.allowedClasses)
   }
 
   /**

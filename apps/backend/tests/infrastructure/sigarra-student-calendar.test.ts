@@ -93,7 +93,6 @@ describe('sigarra student calendar', () => {
     expect(events).toEqual([
       {
         start: '2026-09-18T11:00:00',
-        lessonType: 'TP',
         ucs: [{ id: 111 }],
         classes: [{ id: 1, acronym: '1LEIC01' }],
       },
@@ -162,12 +161,11 @@ describe('sigarra student calendar', () => {
       ],
     })
 
-    const enrollments = toScheduleEnrollments(events, {
-      academicYear: 2026,
-      firstDay: date('2026-09-01'),
-      lastDay: date('2027-01-31'),
-      allowedClasses: source.allowedClasses,
-    })
+    const enrollments = toScheduleEnrollments(
+      events,
+      { academicYear: 2026, firstDay: date('2026-09-01'), lastDay: date('2027-01-31') },
+      source.allowedClasses,
+    )
 
     expect(
       enrollments
@@ -199,12 +197,11 @@ describe('sigarra student calendar', () => {
     })
 
     expect(
-      toScheduleEnrollments(events, {
-        academicYear: 2026,
-        firstDay: date('2026-09-01'),
-        lastDay: date('2027-01-31'),
-        allowedClasses: source.allowedClasses,
-      }),
+      toScheduleEnrollments(
+        events,
+        { academicYear: 2026, firstDay: date('2026-09-01'), lastDay: date('2027-01-31') },
+        source.allowedClasses,
+      ),
     ).toEqual([{ occurrenceId: 587186, occurrenceYear: 2026, className: '1MESW04' }])
   })
 
@@ -219,12 +216,11 @@ describe('sigarra student calendar', () => {
     })
 
     expect(
-      toScheduleEnrollments(events, {
-        academicYear: 2026,
-        firstDay: date('2026-09-01'),
-        lastDay: date('2027-01-31'),
-        allowedClasses: source.allowedClasses,
-      }),
+      toScheduleEnrollments(
+        events,
+        { academicYear: 2026, firstDay: date('2026-09-01'), lastDay: date('2027-01-31') },
+        source.allowedClasses,
+      ),
     ).toEqual([{ occurrenceId: 587179, occurrenceYear: 2026, className: '1MESW02' }])
   })
 })
