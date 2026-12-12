@@ -113,6 +113,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -169,6 +170,7 @@ describe('sigarra schedule sync', () => {
       username: 'up202000001',
       password: 'secret',
       fetch: stub,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -192,6 +194,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: Number.NaN,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -236,6 +239,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 4,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -274,6 +278,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 2,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -292,6 +297,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -311,6 +317,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -327,6 +334,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -345,6 +353,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -361,6 +370,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -377,6 +387,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
@@ -391,10 +402,183 @@ describe('sigarra schedule sync', () => {
       password: '',
       fetch: stub,
       concurrency: 1,
+      source: 'weekly',
       now: () => date('2026-03-01'),
     })
 
     await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('not configured')
     expect(requests).toHaveLength(0)
+  })
+})
+
+const CALENDAR_EVENTS_URL =
+  'https://sigarra.up.pt/calendarios-api/api/v1/events/feup/student/202207150/?academic_year=2026' +
+  '&pv_turma_ocorr=FEUP_587179_216294&period=1'
+
+const CALENDAR_EVENTS = {
+  data: [
+    {
+      start: '2026-09-18T11:00:00',
+      typology: { acronym: 'TP' },
+      ucs: [{ sigarra_id: 587179 }],
+      classes: [{ sigarra_id: 216294, acronym: '1MESW02' }],
+    },
+  ],
+}
+
+/**
+ * A `fetch` stub for the three endpoints the calendar adapter touches: the
+ * service-account login, the student schedule page and the events URL. The
+ * weekly endpoint stays available so the fallback can be asserted separately.
+ */
+function createSigarraCalendarFetch({
+  page = `<div data-evt-source-url="${CALENDAR_EVENTS_URL}"></div>`,
+  events = CALENDAR_EVENTS,
+  pageStatus = 200,
+  eventsStatus = 200,
+  schedule = () => ({ horario: [] }),
+}: {
+  page?: string
+  events?: unknown
+  pageStatus?: number
+  eventsStatus?: number
+  schedule?: (week: number) => unknown
+} = {}) {
+  const pageRequests: URL[] = []
+  const eventRequests: URL[] = []
+  const weeklyRequests: URL[] = []
+  let logins = 0
+
+  const stub = (async (input: RequestInfo | URL) => {
+    const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+
+    if (url.pathname.endsWith('/vld_validacao.validacao')) {
+      logins++
+      return new Response(null, {
+        status: 200,
+        headers: { 'Set-Cookie': `SI_SECURITY=secret-${logins}; Path=/` },
+      })
+    }
+
+    if (url.pathname.endsWith('/hor_geral.estudantes_view')) {
+      pageRequests.push(url)
+      if (pageStatus !== 200) return new Response(null, { status: pageStatus })
+      return new Response(page, { headers: { 'Content-Type': 'text/html' } })
+    }
+
+    if (url.pathname.startsWith('/calendarios-api/')) {
+      eventRequests.push(url)
+      if (eventsStatus !== 200) return new Response(null, { status: eventsStatus })
+      return Response.json(events)
+    }
+
+    weeklyRequests.push(url)
+    return Response.json(schedule(weeklyRequests.length - 1))
+  }) as typeof fetch
+
+  return { stub, pageRequests, eventRequests, weeklyRequests, logins: () => logins }
+}
+
+describe('sigarra calendar schedule sync', () => {
+  it('reads the whole semester from the calendar and skips the weekly walk', async () => {
+    const { stub, pageRequests, eventRequests, weeklyRequests, logins } = createSigarraCalendarFetch()
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      now: () => date('2026-09-15'),
+    })
+
+    await expect(sync.fetchEnrollments('up202207150')).resolves.toEqual([
+      { occurrenceId: 587179, occurrenceYear: 2026, className: '1MESW02' },
+    ])
+    expect(logins()).toBe(1)
+    expect(pageRequests).toHaveLength(1)
+    expect(pageRequests[0]!.searchParams.get('pv_num_unico')).toBe('202207150')
+    expect(pageRequests[0]!.searchParams.get('pv_ano_lectivo')).toBe('2026')
+    expect(pageRequests[0]!.searchParams.get('pv_periodos')).toBe('1')
+    expect(eventRequests).toHaveLength(1)
+    expect(eventRequests[0]!.searchParams.getAll('pv_turma_ocorr')).toEqual(['FEUP_587179_216294'])
+    expect(weeklyRequests).toHaveLength(0)
+  })
+
+  it('records the academic year of the semester in session', async () => {
+    const { stub, pageRequests } = createSigarraCalendarFetch({
+      page: '<html></html>',
+      schedule: () => ({ horario: [{ ocorrencia_id: 111, turma_sigla: '1LEIC01', tipo: 'TP' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: 1,
+      now: () => date('2026-02-15'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([
+      { occurrenceId: 111, occurrenceYear: 2025, className: '1LEIC01' },
+    ])
+    expect(pageRequests[0]!.searchParams.get('pv_ano_lectivo')).toBe('2025')
+    expect(pageRequests[0]!.searchParams.get('pv_periodos')).toBe('2')
+  })
+
+  it('falls back to the weekly walk when the page has no calendar source URL', async () => {
+    const { stub, pageRequests, eventRequests, weeklyRequests } = createSigarraCalendarFetch({
+      page: '<html><body>no calendar here</body></html>',
+      schedule: () => ({ horario: [{ ocorrencia_id: 111, turma_sigla: '1LEIC01', tipo: 'TP' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: 1,
+      now: () => date('2026-09-15'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([
+      { occurrenceId: 111, occurrenceYear: 2026, className: '1LEIC01' },
+    ])
+    expect(pageRequests).toHaveLength(1)
+    expect(eventRequests).toHaveLength(0)
+    expect(weeklyRequests).toHaveLength(22)
+  })
+
+  it('falls back to the weekly walk when the events request fails', async () => {
+    const { stub, eventRequests, weeklyRequests } = createSigarraCalendarFetch({
+      eventsStatus: 500,
+      schedule: () => ({ horario: [] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: 1,
+      now: () => date('2026-09-15'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(eventRequests).toHaveLength(1)
+    expect(weeklyRequests).toHaveLength(22)
+  })
+
+  it('does not fall back when the source is pinned to the calendar', async () => {
+    const { stub, weeklyRequests } = createSigarraCalendarFetch({
+      page: '<html><body>no calendar here</body></html>',
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      source: 'calendar',
+      now: () => date('2026-09-15'),
+    })
+
+    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('calendar source URL')
+    expect(weeklyRequests).toHaveLength(0)
   })
 })
