@@ -38,7 +38,9 @@ function mapClaims(claims: Record<string, unknown>): OidcUserClaims {
  * confidential client (client id + secret), so the token exchange happens
  * server-side; claims come from the userinfo endpoint.
  */
-export function createSigarraOidcProvider(config: SigarraOidcConfig): IdentityProvider {
+type Fetch = typeof fetch
+
+export function createSigarraOidcProvider(config: SigarraOidcConfig, fetchImpl: Fetch = fetch): IdentityProvider {
   return {
     authorizationUrl({ state }) {
       const url = new URL(config.authorizeEndpoint)
@@ -51,7 +53,7 @@ export function createSigarraOidcProvider(config: SigarraOidcConfig): IdentityPr
     },
 
     async exchangeCodeForUser(code) {
-      const tokenResponse = await fetch(config.tokenEndpoint, {
+      const tokenResponse = await fetchImpl(config.tokenEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
@@ -72,7 +74,7 @@ export function createSigarraOidcProvider(config: SigarraOidcConfig): IdentityPr
         throw new OidcExchangeError('Sigarra token response did not include an access_token')
       }
 
-      const userResponse = await fetch(config.userinfoEndpoint, {
+      const userResponse = await fetchImpl(config.userinfoEndpoint, {
         headers: { Authorization: `Bearer ${tokens.access_token}` },
       })
 
