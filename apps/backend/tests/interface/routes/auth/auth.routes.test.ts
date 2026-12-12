@@ -55,6 +55,20 @@ describe('auth routes', () => {
     expect(getCookie(res, 'oidc_state')).toBeTruthy()
   })
 
+  it('sanitises return_to before storing it', async () => {
+    const app = buildApp()
+
+    const hostile = await app.handle(
+      new Request('http://localhost/v1/auth/login?return_to=https%3A%2F%2Fevil.example%2Fphish'),
+    )
+    const relative = await app.handle(new Request('http://localhost/v1/auth/login?return_to=%2Fplanner%3Ftab%3D1'))
+
+    expect(hostile.status).toBe(302)
+    expect(decodeURIComponent(getCookie(hostile, 'oidc_return_to') ?? '')).toBe('http://localhost:3100/')
+    expect(relative.status).toBe(302)
+    expect(decodeURIComponent(getCookie(relative, 'oidc_return_to') ?? '')).toBe('http://localhost:3100/planner?tab=1')
+  })
+
   it('marks the OIDC state cookies as HttpOnly, SameSite=Lax and Secure when configured', async () => {
     const app = buildApp(createTestAuthConfig({ secureCookies: true }))
     const res = await app.handle(new Request('http://localhost/v1/auth/login'))
