@@ -1,0 +1,54 @@
+import { describe } from 'bun:test'
+
+import { db } from '@/infrastructure/database/prisma'
+
+// Shared plumbing for the Postgres-backed repository suites under
+// `tests/integration`.
+//
+// These tests need a seeded database (`bun run db:seed:demo`) and are opt-in,
+// so the default `bun run test` stays database-free. `bun run test:db` sets
+// `RUN_DB_TESTS=1`; without it every suite here is reported as skipped.
+export const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1'
+export const describeDb = RUN_DB_TESTS ? describe : describe.skip
+
+export type OccurrenceKey = { id: number; year: number }
+
+/**
+ * Occurrences from the seeded catalog, one per Sigarra id so a test never gets
+ * two rows that differ only by year (which would make "pick two occurrences"
+ * flaky). Fails loudly when the database is not seeded instead of letting the
+ * suite pass vacuously.
+ */
+export async function listOccurrences(limit = 2): Promise<OccurrenceKey[]> {
+  const occurrences = await db.orm.public.Occurrence.select('id', 'year')
+    .orderBy([(occurrence) => occurrence.id.asc(), (occurrence) => occurrence.year.asc()])
+    .all()
+
+  const seen = new Set<number>()
+  const picked: OccurrenceKey[] = []
+  for (const occurrence of occurrences) {
+    if (seen.has(occurrence.id)) continue
+    seen.add(occurrence.id)
+    picked.push({ id: occurrence.id, year: occurrence.year })
+    if (picked.length === limit) break
+  }
+
+  if (picked.length < limit) throw new Error('Run `bun run db:seed:demo` before the database tests')
+  return picked
+}
+
+/** Rows for the `User` table; tests use unique ids they delete in `afterAll`. */
+export async function createTestUsers(
+  users: Array<{ id: string; name: string; email?: string | null }>,
+): Promise<void> {
+  await db.orm.public.User.createAll(users.map((user) => ({ id: user.id, name: user.name, email: user.email ?? null })))
+}
+
+/**
+ * Deletes users by id. Callers must remove their dependent rows first: the
+ * request/user foreign keys are `Restrict`, not `Cascade`.
+ */
+export async function deleteTestUsers(ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  await db.orm.public.User.where((user) => user.id.in(ids)).deleteAll()
+}
