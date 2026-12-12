@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { AuthUser } from '@/core/auth/user'
 import type { AuthConfig } from '@/core/config/auth'
+import type { DevAuthenticator } from '@/domain/ports/dev-authenticator'
 import { authCompatRoutes } from '@/interface/routes/auth/auth-compat.routes'
 import {
   TEST_SESSION_TOKEN,
@@ -8,6 +9,7 @@ import {
   createFakeDevAuthenticator,
   createFakeSessions,
   createFakeUsers,
+  createRejectingDevAuthenticator,
   createTestAuthConfig,
   getCookie,
 } from '../support/auth-test-utils'
@@ -18,11 +20,14 @@ import {
 // Dev login has no email claim, hence `email: null`.
 const USER: AuthUser = { ...TEST_USER, email: null }
 
-function buildApp(overrides: Partial<AuthConfig> = {}) {
+function buildApp(
+  overrides: Partial<AuthConfig> = {},
+  { devAuthenticator = createFakeDevAuthenticator() }: { devAuthenticator?: DevAuthenticator } = {},
+) {
   return authCompatRoutes({
     users: createFakeUsers(USER),
     sessions: createFakeSessions(USER),
-    sigarraDirect: createFakeDevAuthenticator(),
+    sigarraDirect: devAuthenticator,
     config: createTestAuthConfig(overrides),
   })
 }
@@ -106,5 +111,55 @@ describe('auth compat routes', () => {
 
     expect(res.status).toBe(200)
     expect(getCookie(res, 'session')).toBeTruthy()
+  })
+
+  it('revokes the session at /oidc-auth/logout/', async () => {
+    const app = buildApp()
+    const res = await app.handle(
+      new Request('http://localhost/oidc-auth/logout/', {
+        method: 'POST',
+        headers: { cookie: `session=${TEST_SESSION_TOKEN}` },
+      }),
+    )
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ signed: false })
+    expect(getCookie(res, 'session')).toBe('')
+
+    const info = await app.handle(
+      new Request('http://localhost/auth/info/', { headers: { cookie: `session=${TEST_SESSION_TOKEN}` } }),
+    )
+    expect(await info.json()).toEqual({ signed: false })
+  })
+
+  it('reports /sigarra_login/ as unconfigured when no credentials exist', async () => {
+    const app = buildApp({ devLoginEnabled: true, devAccount: { username: '', password: '' } })
+    const res = await app.handle(new Request('http://localhost/sigarra_login/', { method: 'POST' }))
+
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({
+      error: 'Dev login is not configured (set SIGARRA_USERNAME / SIGARRA_PASSWORD)',
+      code: 'dev-login-not-configured',
+    })
+  })
+
+  it('answers invalid-credentials when Sigarra rejects /sigarra_login/', async () => {
+    const app = buildApp(
+      { devLoginEnabled: true, devAccount: { username: 'up1', password: 'pw' } },
+      { devAuthenticator: createRejectingDevAuthenticator() },
+    )
+    const res = await app.handle(
+      new Request('http://localhost/sigarra_login/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'up1', password: 'pw' }),
+      }),
+    )
+
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({
+      error: 'Invalid Sigarra credentials',
+      code: 'invalid-credentials',
+    })
   })
 })
