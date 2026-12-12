@@ -26,6 +26,10 @@ export function createSigarraSession({
   timeoutMs?: number
 }): SigarraSession {
   let cookies: string | null = null
+  // Bumped on every successful sign-in. A 403 only invalidates the session it
+  // was sent with; otherwise a late 403 from a request made with the old
+  // cookie would clear the fresh one and trigger a login storm.
+  let cookieGeneration = 0
   let signInPromise: Promise<string> | null = null
 
   async function signIn(): Promise<string> {
@@ -44,6 +48,7 @@ export function createSigarraSession({
     signInPromise ??= signIn()
       .then((cookie) => {
         cookies = cookie
+        cookieGeneration++
         return cookie
       })
       .finally(() => {
@@ -62,11 +67,15 @@ export function createSigarraSession({
 
   return {
     async get(url) {
-      const response = await request(url, await ensureCookies())
+      const cookie = await ensureCookies()
+      const generation = cookieGeneration
+      const response = await request(url, cookie)
       if (response.status !== 403) return response
 
       // The service-account session expired: sign in again and retry once.
-      cookies = null
+      // Only clear the cache if no concurrent request has refreshed it since
+      // this one was sent, so a late 403 cannot throw away a fresh cookie.
+      if (cookieGeneration === generation) cookies = null
       return request(url, await ensureCookies())
     },
   }
