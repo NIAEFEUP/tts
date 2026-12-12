@@ -405,14 +405,37 @@ describe('courses routes', () => {
 
 Full conventions — runner, structure, shared helpers, and what not to duplicate — live in `AGENTS.md` → Testing.
 
+**Regression tests:** an ordinary `bun:test` suite that protects a _fixed bug_ instead of a unit. A normal test states intended behaviour; a regression test is pinned to the issue that broke it and must fail before the fix — revert only `apps/backend/src/`, watch it go red, restore. `bun run test` runs them like everything else; the tag exists so the subset can be run on its own.
+
+- **Where:** the test's normal layer folder (`tests/domain`, `tests/application`, `tests/interface`, `tests/infrastructure`). Do not add a parallel `tests/regression/` entry for a layer test — that folder is reserved for cross-cutting tests that boot the whole app (CORS, composition root, boot wiring), e.g. `tests/regression/frontend-integration.test.ts`.
+- **Naming:** `regression #<issue>` — a nested `describe` when the case is a whole suite, or an `it('regression #<issue>: …')` title when one case in a suite is the regression. Link the issue in a comment and keep the file's top-level `describe` named after the unit under test.
+
+**Example:**
+
+```typescript
+// tests/interface/routes/catalog/occurrence-students.test.ts
+describe('occurrence students route', () => {
+  describe('regression #1020', () => {
+    // https://github.com/NIAEFEUP/tts/issues/1020 — a student enrolled in both a
+    // T and a TP class of the same occurrence was listed twice.
+    it('lists a student in several classes of the occurrence once', async () => {
+      // ...
+    })
+  })
+})
+```
+
+`bun run test:regression` runs only the tagged tests — a local and review convenience, not a CI job, since CI keeps running the full suite. A run that prints `0 pass` means no title matched: the tag is missing or misspelled.
+
 **Scripts:**
 
 ```json
 {
   "scripts": {
-    "test": "bun test",
-    "test:watch": "bun test --watch",
-    "test:coverage": "bun test --coverage"
+    "test": "varlock run -- bun test",
+    "test:watch": "varlock run -- bun test --watch",
+    "test:coverage": "varlock run -- bun test --coverage",
+    "test:regression": "varlock run -- bun test -t 'regression #'"
   }
 }
 ```
