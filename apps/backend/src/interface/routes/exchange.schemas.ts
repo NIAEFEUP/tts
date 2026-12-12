@@ -1,7 +1,10 @@
 import { t, type TSchema } from 'elysia'
 
+import type { ExchangeConflict } from '@/application/use-cases/exchange/revalidate-cycle'
 import type { ExchangeCycle, ExchangeOfferStatus, ExchangeType, Page } from '@/domain/ports/exchange.repository'
 import { MAX_INT4, MIN_INT4 } from '@/interface/validators/occurrence-ids.validator'
+
+import { slotSchema } from './users/schemas'
 
 // Wire schemas shared by `/v1/exchanges` and `/v1/users/me/exchanges`. The
 // unions are declared with `satisfies Record<..., TSchema>` so a value added to
@@ -68,6 +71,15 @@ export const createExchangeBodySchema = t.Union([
   t.Object({ type: t.Literal('DIRECT') }),
 ])
 
+/**
+ * Body of `PUT /exchanges/:id/message`. The justification of an `URGENT`
+ * offer is editable but never clearable, and it keeps the legacy 2048-character
+ * limit that creation applies.
+ */
+export const updateExchangeMessageBodySchema = t.Object({
+  message: t.String({ minLength: 1, maxLength: 2048 }),
+})
+
 /** The flat offer returned by creation and detail reads: no items, no adminState. */
 export const exchangeOfferSchema = t.Object({
   id: t.String(),
@@ -107,6 +119,7 @@ export const exchangeItemSchema = t.Object({
   toClassId: t.Number(),
   status: t.Union([t.Literal('PENDING'), t.Literal('ACCEPTED'), t.Literal('CANCELLED'), t.Literal('INVALID')]),
   acceptedAt: t.Union([t.String({ format: 'date-time' }), t.Null()]),
+  statusReason: t.Union([t.String(), t.Null()]),
 })
 
 /** A materialised swap: returned by the claim and accept routes and nested in an offer by `/users/me/exchanges`. */
@@ -122,6 +135,7 @@ export const exchangeCycleSchema = t.Object({
   origin: t.Union([t.Literal('DIRECT'), t.Literal('MARKETPLACE'), t.Literal('URGENT'), t.Literal('AUTO_MATCH')]),
   // ISO strings, not t.Date(): JSON carries strings and t.Date() would make
   // Eden type them as Date objects.
+  lastValidatedAt: t.Union([t.String({ format: 'date-time' }), t.Null()]),
   createdAt: t.String({ format: 'date-time' }),
   updatedAt: t.String({ format: 'date-time' }),
   items: t.Array(exchangeItemSchema),
@@ -130,11 +144,54 @@ export const exchangeCycleSchema = t.Object({
 export function serializeCycle(cycle: ExchangeCycle) {
   return {
     ...cycle,
+    lastValidatedAt: cycle.lastValidatedAt?.toISOString() ?? null,
     createdAt: cycle.createdAt.toISOString(),
     updatedAt: cycle.updatedAt.toISOString(),
     items: cycle.items.map((item) => ({
       ...item,
       acceptedAt: item.acceptedAt?.toISOString() ?? null,
     })),
+  }
+}
+
+/**
+ * One timetable clash the swap would create. `taken` is the lesson the move
+ * brings in and `held` the lesson already in the student's timetable; the
+ * `held*` fields name that other course unit and class. Both slots use the
+ * `GET /occurrences/:id/slots` shape. Conflicts are informational: they never
+ * change `valid`.
+ */
+export const exchangeConflictSchema = t.Object({
+  userId: t.String(),
+  taken: slotSchema,
+  held: slotSchema,
+  heldOccurrenceId: t.Number(),
+  heldOccurrenceYear: t.Number(),
+  heldClassId: t.Number(),
+  heldClassName: t.String(),
+})
+
+/**
+ * Verdict of `POST /exchanges/:id/revalidate`: the cycle the check ran on plus
+ * whether it survived. `cycle` is never `null` on a `200` — a missing or already
+ * cancelled swap answers `409 no-pending-cycle` instead.
+ */
+export const exchangeRevalidationSchema = t.Object({
+  valid: t.Boolean(),
+  conflicts: t.Array(exchangeConflictSchema),
+  cycle: exchangeCycleSchema,
+})
+
+export function serializeConflict(conflict: ExchangeConflict) {
+  const { occurrenceId, occurrenceYear, classId, className, ...held } = conflict.held
+
+  return {
+    userId: conflict.userId,
+    taken: conflict.taken,
+    held,
+    heldOccurrenceId: occurrenceId,
+    heldOccurrenceYear: occurrenceYear,
+    heldClassId: classId,
+    heldClassName: className,
   }
 }

@@ -48,6 +48,7 @@ function makeCycle(overrides: Partial<ExchangeCycle> = {}): ExchangeCycle {
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin: 'MARKETPLACE',
+    lastValidatedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
     items: [],
@@ -86,6 +87,8 @@ function createDeps({
     cancelOffer: fail,
     acceptCycle: fail,
     withdrawClaim: fail,
+    updateMessage: fail,
+    revalidateCycle: fail,
   }
 
   const enrollments: EnrollmentRepository = {

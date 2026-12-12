@@ -1,0 +1,135 @@
+import type { ClassRepository, ClassSlot } from '@/domain/ports/class.repository'
+import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { ExchangeCycle, ExchangeRepository, RevalidatedInvalidItem } from '@/domain/ports/exchange.repository'
+import type { HeldLessonOrigin, TimetableConflict } from '@/domain/services/timetable-conflicts'
+import { findTimetableConflicts } from '@/domain/services/timetable-conflicts'
+
+/** `statusReason` stored on the move a revalidation found unexecutable. */
+export const REVALIDATION_INVALID_REASON = 'Participant is no longer enrolled in the class they give up'
+
+/** `statusReason` stored on the collateral moves of a cycle a revalidation cancelled. */
+export const REVALIDATION_CANCELLED_REASON = 'Cycle cancelled because a move became invalid'
+
+/** A clash the swap would create, with the held lesson naming its course unit and class. */
+export type ExchangeConflict = TimetableConflict<ClassSlot, ClassSlot & HeldLessonOrigin>
+
+export type RevalidateExchangeFailure =
+  | { kind: 'not-found' }
+  | { kind: 'forbidden' }
+  /** Never claimed, or its swap was already cancelled (including by a re-claim race). */
+  | { kind: 'no-pending-cycle' }
+  | { kind: 'cycle-accepted' }
+
+export type RevalidateExchangeResult =
+  /** Every move still holds; only `lastValidatedAt` moved. */
+  | { kind: 'validated'; cycle: ExchangeCycle; conflicts: ExchangeConflict[] }
+  /** At least one move is unexecutable; the cycle and the offer are now cancelled. */
+  | { kind: 'invalidated'; cycle: ExchangeCycle; conflicts: ExchangeConflict[] }
+  | RevalidateExchangeFailure
+
+/**
+ * Re-checks the swap an offer produced against the participants' current
+ * enrollments. A move is still executable while its student holds the class
+ * they give up (`fromClassId`); the class they take is not re-checked because
+ * nobody holds it yet.
+ *
+ * Participants and admins may revalidate — the verdict feeds both the student
+ * UI and the admin panel. Anyone else is `forbidden`.
+ *
+ * Enrollment alone decides the verdict. Timetable clashes are reported in
+ * `conflicts` for a swap that passed, and never cancel anything: severity is a
+ * presentation policy, so the consumer decides what to show or block.
+ */
+export function createRevalidateExchange(deps: {
+  exchanges: ExchangeRepository
+  enrollments: EnrollmentRepository
+  classes: ClassRepository
+}) {
+  /**
+   * The clashes the swap would create, per participant: the lessons of the
+   * class they join against the rest of their timetable. Only computed for a
+   * swap that survived, since a cancelled one has no timetable footprint.
+   */
+  async function findConflicts(cycle: ExchangeCycle): Promise<ExchangeConflict[]> {
+    const conflicts: ExchangeConflict[] = []
+
+    for (const item of cycle.items) {
+      const joined = await deps.classes.findById(item.toClassId)
+      if (joined === null) continue
+
+      const enrolled = await deps.enrollments.findByUserId(item.userId)
+      const held = enrolled.flatMap((enrollment) =>
+        enrollment.class.slots.map((slot) => ({
+          ...slot,
+          occurrenceId: enrollment.occurrence.id,
+          occurrenceYear: enrollment.occurrence.year,
+          classId: enrollment.class.id,
+          className: enrollment.class.name,
+        })),
+      )
+
+      conflicts.push(
+        ...findTimetableConflicts({
+          userId: item.userId,
+          occurrenceId: item.occurrenceId,
+          occurrenceYear: item.occurrenceYear,
+          taken: joined.slots,
+          held,
+        }),
+      )
+    }
+
+    return conflicts
+  }
+
+  return async function revalidateExchange(
+    offerId: string,
+    actor: { id: string; isAdmin: boolean },
+  ): Promise<RevalidateExchangeResult> {
+    const offer = await deps.exchanges.findById(offerId)
+    if (!offer) return { kind: 'not-found' }
+
+    const isParticipant = offer.creatorId === actor.id || offer.targetUserId === actor.id
+    if (!isParticipant && !actor.isAdmin) return { kind: 'forbidden' }
+
+    // An unclaimed offer has no swap, and a cancelled one no longer exists.
+    if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
+    if (offer.cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+    const invalidItems: RevalidatedInvalidItem[] = []
+    for (const item of offer.cycle.items) {
+      if (await deps.enrollments.isEnrolledInClass(item.userId, item.fromClassId)) continue
+
+      invalidItems.push({
+        userId: item.userId,
+        occurrenceId: item.occurrenceId,
+        occurrenceYear: item.occurrenceYear,
+        reason: REVALIDATION_INVALID_REASON,
+      })
+    }
+
+    // The cycle state and the failing items are applied by the repository,
+    // under the offer lock: a claim or an accept that landed since the read
+    // answers `cycle-changed` instead of invalidating a newer swap.
+    const outcome = await deps.exchanges.revalidateCycle({
+      offerId,
+      cycleId: offer.cycle.id,
+      invalidItems,
+      cancellationReason: REVALIDATION_CANCELLED_REASON,
+    })
+
+    switch (outcome.kind) {
+      case 'validated':
+        return { kind: 'validated', cycle: outcome.cycle, conflicts: await findConflicts(outcome.cycle) }
+      case 'invalidated':
+        return { kind: 'invalidated', cycle: outcome.cycle, conflicts: [] }
+      case 'offer-not-found':
+        return { kind: 'not-found' }
+      case 'no-live-cycle':
+      case 'cycle-changed':
+        return { kind: 'no-pending-cycle' }
+      case 'cycle-accepted':
+        return { kind: 'cycle-accepted' }
+    }
+  }
+}

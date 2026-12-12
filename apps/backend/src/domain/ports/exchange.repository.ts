@@ -27,6 +27,11 @@ export type ExchangeItem = {
   toClassId: number
   status: ExchangeItemStatus
   acceptedAt: Date | null
+  /**
+   * Why the move left `PENDING`/`ACCEPTED` — cancelled by whom, or the reason a
+   * revalidation found it invalid. `null` while the item is still live.
+   */
+  statusReason: string | null
 }
 
 /** The approved swap an offer produced, with the admin decision on the cycle. */
@@ -35,6 +40,12 @@ export type ExchangeCycle = {
   status: ExchangeCycleStatus
   adminState: AdminValidationState
   origin: ExchangeCycleOrigin
+  /**
+   * Instant of the last successful revalidation. `null` until the swap passes
+   * one; an invalid revalidation keeps the previous value instead of clearing
+   * it.
+   */
+  lastValidatedAt: Date | null
   createdAt: Date
   updatedAt: Date
   items: ExchangeItem[]
@@ -123,6 +134,20 @@ export type CreateExchangeOfferOutcome =
   | { kind: 'duplicate' }
   | { kind: 'invalid-class' }
 
+/** A creator editing the justification of their `URGENT` offer. */
+export type UpdateOfferMessageRequest = {
+  offerId: string
+  message: string
+}
+
+export type UpdateOfferMessageOutcome =
+  | { kind: 'updated'; offer: ExchangeRequest }
+  | { kind: 'offer-not-found' }
+  /** The offer is not `URGENT`, so it has no justification to edit. */
+  | { kind: 'not-urgent'; type: Exclude<ExchangeType, 'URGENT'> }
+  /** The offer already left `OPEN`, so its justification is frozen. */
+  | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
+
 /**
  * The offer flows that turn into a cycle when a second student joins them.
  * `DIRECT` creates its cycle at creation (#867) and `AUTO_MATCH` belongs to the
@@ -209,6 +234,41 @@ export type AcceptCycleOutcome =
   | { kind: 'no-live-cycle' }
   | { kind: 'not-participant' }
 
+/**
+ * One move a revalidation found unexecutable, with the sentence to store. The
+ * composite key is the item's primary key: the same student can move twice in a
+ * cycle that spans several occurrences (#976).
+ */
+export type RevalidatedInvalidItem = {
+  userId: string
+  occurrenceId: number
+  occurrenceYear: number
+  reason: string
+}
+
+/** A revalidation verdict to apply to the offer's live cycle. */
+export type RevalidateCycleRequest = {
+  offerId: string
+  /** The live cycle the caller read and authorised against; re-checked under the lock. */
+  cycleId: string
+  /** Empty means every move still holds, so the cycle only gets a new timestamp. */
+  invalidItems: RevalidatedInvalidItem[]
+  /** Stored on every item that is not in `invalidItems` when the cycle is cancelled. */
+  cancellationReason: string
+}
+
+export type RevalidateCycleOutcome =
+  /** Every move still holds; `lastValidatedAt` was bumped and nothing else changed. */
+  | { kind: 'validated'; cycle: ExchangeCycle }
+  /** The listed items are `INVALID`, every other item is `CANCELLED`, and the cycle is `CANCELLED`. */
+  | { kind: 'invalidated'; cycle: ExchangeCycle }
+  | { kind: 'offer-not-found' }
+  | { kind: 'no-live-cycle' }
+  /** The live cycle is no longer the one the caller read, so nothing was written. */
+  | { kind: 'cycle-changed' }
+  /** Every participant already accepted, so the swap can no longer be invalidated. */
+  | { kind: 'cycle-accepted' }
+
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
@@ -222,6 +282,15 @@ export type ExchangeRepository = {
    * no cycle.
    */
   createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome>
+  /**
+   * In one transaction, under the same offer lock as the other writes: sets
+   * `message` on an `URGENT` offer that is still `OPEN`. The caller has
+   * already checked who may edit; the offer's type and status are re-checked
+   * here so a concurrent claim or cancel cannot slip between the checks and
+   * the write. Any other type answers `not-urgent`, any other status
+   * `offer-not-open`, and neither writes a row.
+   */
+  updateMessage(input: UpdateOfferMessageRequest): Promise<UpdateOfferMessageOutcome>
   /**
    * Builds the cycle a claimed or assigned offer produces, in one transaction:
    * the cycle itself (`PENDING`, `UNTREATED`, `origin`), one participant per
@@ -256,4 +325,15 @@ export type ExchangeRepository = {
    * is. A repeat accept writes nothing.
    */
   acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
+  /**
+   * In one transaction, under the offer lock: applies a revalidation verdict to
+   * the offer's live cycle. With no `invalidItems` it only bumps
+   * `lastValidatedAt`. Otherwise the listed items become `INVALID` with their
+   * `reason`, every other item becomes `CANCELLED` with `cancellationReason`,
+   * and both the cycle and the offer become `CANCELLED`; no row is deleted.
+   * The caller has already decided which items failed; `cycleId` is re-checked
+   * under the lock so a re-claim that landed since the read answers
+   * `cycle-changed` instead of invalidating the new swap.
+   */
+  revalidateCycle(input: RevalidateCycleRequest): Promise<RevalidateCycleOutcome>
 }

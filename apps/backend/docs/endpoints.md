@@ -1110,7 +1110,31 @@ Returns the same flat offer representation, whether it was created as
 }
 ```
 
-Only the creator of an `URGENT` request may update the message.
+Only the creator of an `URGENT` offer may update its justification, and only
+while the offer is still `OPEN`. Edits are the student's act, exactly as
+accepting their side of a swap is: an admin cannot rewrite somebody else's
+justification, just as they cannot accept on a student's behalf.
+
+- `message` — **required**, 1–2048 characters. There is no way to clear it:
+  omitting it, sending `null`, or sending an empty string answers
+  `422 validation-error`.
+- The offer must be `URGENT`. A `MARKETPLACE` offer carries no justification, so
+  it answers `409 not-urgent`.
+- The offer must still be `OPEN`. An offer that is already `MATCHED` is waiting
+  for approval, and a `CANCELLED` or `EXPIRED` one is closed; both answer
+  `409 offer-not-open`.
+
+The response is the same flat offer as `GET /exchanges/:id`, carrying the new
+message. Nothing else changes: the move, the status, the target user and any
+cycle stay as they were.
+
+| Status | Code(s)                                                  |
+| ------ | -------------------------------------------------------- |
+| `401`  | `unauthorized`                                           |
+| `403`  | `forbidden` (not the creator, admins included)           |
+| `404`  | `not-found`                                              |
+| `409`  | `not-urgent`, `offer-not-open`                           |
+| `422`  | `validation-error` (missing, empty or over-long message) |
 
 ### `POST /exchanges/:id/claim`
 
@@ -1136,6 +1160,7 @@ marketplace offer answers `exchange-period-closed`.
   "status": "PENDING",
   "adminState": "UNTREATED",
   "origin": "MARKETPLACE",
+  "lastValidatedAt": null,
   "createdAt": "2026-11-30T10:00:00.000Z",
   "updatedAt": "2026-11-30T10:00:00.000Z",
   "items": [
@@ -1146,7 +1171,8 @@ marketplace offer answers `exchange-period-closed`.
       "fromClassId": 6,
       "toClassId": 5,
       "status": "PENDING",
-      "acceptedAt": null
+      "acceptedAt": null,
+      "statusReason": null
     },
     {
       "userId": "up202301235",
@@ -1155,11 +1181,18 @@ marketplace offer answers `exchange-period-closed`.
       "fromClassId": 5,
       "toClassId": 6,
       "status": "PENDING",
-      "acceptedAt": null
+      "acceptedAt": null,
+      "statusReason": null
     }
   ]
 }
 ```
+
+The cycle carries `lastValidatedAt`, which stays `null` until a successful
+[revalidation](#post-exchangesidrevalidate) and is shared by every route that
+returns a cycle (claim, accept, revalidate). Each item carries `statusReason`:
+`null` while the move is pending or accepted, otherwise the sentence saying why
+it was cancelled or invalidated.
 
 Errors use the standard `{ error, code }` body:
 
@@ -1270,6 +1303,7 @@ of two participants accepts:
   "status": "PENDING",
   "adminState": "UNTREATED",
   "origin": "MARKETPLACE",
+  "lastValidatedAt": null,
   "createdAt": "2026-11-30T10:00:00.000Z",
   "updatedAt": "2026-11-30T10:00:00.000Z",
   "items": [
@@ -1280,7 +1314,8 @@ of two participants accepts:
       "fromClassId": 6,
       "toClassId": 5,
       "status": "ACCEPTED",
-      "acceptedAt": "2026-12-01T10:00:00.000Z"
+      "acceptedAt": "2026-12-01T10:00:00.000Z",
+      "statusReason": null
     },
     {
       "userId": "up202301235",
@@ -1289,7 +1324,8 @@ of two participants accepts:
       "fromClassId": 5,
       "toClassId": 6,
       "status": "PENDING",
-      "acceptedAt": null
+      "acceptedAt": null,
+      "statusReason": null
     }
   ]
 }
@@ -1301,6 +1337,184 @@ of two participants accepts:
 | `403`  | `forbidden` (not a participant)                                             |
 | `404`  | `not-found`                                                                 |
 | `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
+
+### `POST /exchanges/:id/revalidate`
+
+Re-checks the swap that a claimed offer (or an admin assignment) materialised
+against the participants' **current enrollments**. There is no body.
+
+`:id` is the **offer** id even though the check is cycle-level: an offer that
+was never claimed has no swap to validate. The participants (creator and
+claimer/assignee) and admins (`ADMIN`/`SUPERUSER`) may call it; anyone else gets
+`403`. The verdict serves both audiences: the student UI warns before an admin
+reviews the swap, and the admin panel re-checks before approving it.
+
+The check runs per item: is the item's user still enrolled in the class the move
+gives up (`fromClassId`)? The class the move takes (`toClassId`) is not
+re-checked, because nobody holds it yet.
+
+- **Every item still holds its class** → the swap is valid. `lastValidatedAt` is
+  set to the instant of the check; the offer, the cycle and every item keep
+  their status, and acceptances already recorded are untouched.
+- **Any item no longer holds its class** → that item becomes `INVALID` with a
+  `statusReason`, every other item becomes `CANCELLED` (an `acceptedAt` already
+  recorded stays as history), the cycle becomes `CANCELLED` and so does the
+  offer. The swap cannot be approved or accepted anymore; a new offer is needed.
+  No row is deleted.
+
+Revalidation decides whether the swap can still be executed, never whether it is
+a good idea. Timetable clashes are reported, not enforced — see `conflicts`
+below.
+
+#### `POST /exchanges/:id/revalidate` — response
+
+`200` with the verdict and the cycle — the cycle in the same shape the claim and
+accept routes return, wrapped with `valid` and `conflicts`:
+
+```json
+{
+  "valid": true,
+  "conflicts": [],
+  "cycle": {
+    "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+    "status": "PENDING",
+    "adminState": "UNTREATED",
+    "origin": "MARKETPLACE",
+    "lastValidatedAt": "2026-12-11T10:00:00.000Z",
+    "createdAt": "2026-11-30T10:00:00.000Z",
+    "updatedAt": "2026-11-30T10:00:00.000Z",
+    "items": [
+      {
+        "userId": "up202301234",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 6,
+        "toClassId": 5,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      },
+      {
+        "userId": "up202301235",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 5,
+        "toClassId": 6,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      }
+    ]
+  }
+}
+```
+
+When a move can no longer be executed, `valid` is `false`, `conflicts` is empty
+(the swap is being cancelled, so its timetable footprint no longer matters) and
+the cycle shows why:
+
+```json
+{
+  "valid": false,
+  "conflicts": [],
+  "cycle": {
+    "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+    "status": "CANCELLED",
+    "adminState": "UNTREATED",
+    "origin": "MARKETPLACE",
+    "lastValidatedAt": null,
+    "createdAt": "2026-11-30T10:00:00.000Z",
+    "updatedAt": "2026-12-11T10:00:00.000Z",
+    "items": [
+      {
+        "userId": "up202301234",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 6,
+        "toClassId": 5,
+        "status": "INVALID",
+        "acceptedAt": null,
+        "statusReason": "Participant is no longer enrolled in the class they give up"
+      },
+      {
+        "userId": "up202301235",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 5,
+        "toClassId": 6,
+        "status": "CANCELLED",
+        "acceptedAt": null,
+        "statusReason": "Cycle cancelled because a move became invalid"
+      }
+    ]
+  }
+}
+```
+
+`lastValidatedAt` is not bumped when the swap is invalid, so it keeps whatever a
+previous successful check recorded (`null` when the swap was never valid).
+
+#### What `conflicts` contains
+
+`conflicts` lists the timetable clashes the swap would create for each
+participant, computed from the **current** class slots after the swap is
+applied: the lessons of the class the student joins (`toClassId`) against the
+lessons of every other class they are enrolled in. A pair is reported when both
+lessons are on the same `dayOfWeek` and their intervals intersect
+(`start < otherEnd && otherStart < end`). Pairs from the same occurrence are
+skipped, because that is the same course unit and its shared lecture is not a
+clash the student chooses.
+
+```json
+{
+  "userId": "up202301234",
+  "taken": {
+    "id": 901,
+    "lessonType": "TP",
+    "dayOfWeek": 2,
+    "startMinute": 570,
+    "durationMin": 90,
+    "location": "B108",
+    "professors": [{ "id": 123, "acronym": "AS", "name": "Ana Silva" }]
+  },
+  "held": {
+    "id": 902,
+    "lessonType": "TP",
+    "dayOfWeek": 2,
+    "startMinute": 630,
+    "durationMin": 120,
+    "location": "B201",
+    "professors": [{ "id": 456, "acronym": "MC", "name": "Miguel Costa" }]
+  },
+  "heldOccurrenceId": 586990,
+  "heldOccurrenceYear": 2026,
+  "heldClassId": 512,
+  "heldClassName": "1LEIC02"
+}
+```
+
+`taken` and `held` use the slot shape of
+[`GET /occurrences/:id/slots`](#get-occurrencesidslots--query-params-and-response);
+the `held*` fields name the other course unit and class.
+
+Every intersecting pair is reported — lectures (`T`) and optional lessons (`O`)
+included — because severity is a presentation policy: the planner's
+`VITE_APP_T_CLASS_CONFLICTS` decides whether a lecture clash counts. Conflicts
+therefore never change `valid` and never cancel a swap: a valid revalidation
+with a non-empty `conflicts` answers `200` and leaves every status untouched.
+The student UI and the admin panel each decide what to show and what to block.
+
+Errors use the standard `{ error, code }` body:
+
+| Status | Code(s)                                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                      |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                              |
+| `404`  | `not-found`                                                                                                         |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `cycle-accepted` (everyone already accepted) |
+
+Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
+swap can no longer be invalidated and answers `cycle-accepted`.
 
 Legacy mapping:
 
@@ -1314,7 +1528,7 @@ Legacy mapping:
 - `POST /exchange/related/` → `GET /exchanges/:id/related`
 - `POST /exchange/verify/<str:token>` → `POST /exchanges/verify/:token`
 - `POST /exchange/<int:exchange_id>/revalidate/` → `POST /exchanges/:id/revalidate`
-- `GET /exchange/direct/validate/<int:id>` → `GET /exchanges/:id/revalidate` (or `POST`; see note)
+- `GET /exchange/direct/validate/<int:id>` → `POST /exchanges/:id/revalidate`
 
 ---
 
@@ -1671,7 +1885,7 @@ These are called by the current frontend but should be removed once the frontend
 | `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                               |
 | `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                   |
 | `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                   |
-| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    | or `GET`                                          |
+| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
 | `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                   |
 | `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                   |
 | `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                   |
