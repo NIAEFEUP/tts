@@ -17,8 +17,9 @@ const getStudentPictureUrl = (username?: string) => {
     return ''
   }
 
-  // Plain string for `<img src>` — Eden can't help here. The session cookie
-  // still reaches the route: same-origin in prod, same-site in dev.
+  // Production only (dev returns above): a plain string for `<img src>` — Eden
+  // can't help here. The prod `/api` mount keeps it same-origin, so the session
+  // cookie reaches the route.
   return `${backendUrl}/v1/students/${encodeURIComponent(username)}/photo`
 }
 
