@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { and } from '@prisma/orm-postgres/orm-client'
 
 import type { CatalogOccurrence, OccurrenceSchedule } from '@/domain/ports/catalog-class-sync'
+import { occurrenceScheduleHash } from '@/domain/services/occurrence-schedule-hash'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { db } from '@/infrastructure/database/prisma'
 
@@ -48,6 +50,7 @@ const zeroCounts = {
 describeDb('catalog class store', () => {
   const store = createCatalogClassStore({ db })
   let existingClassId = 0
+  let originalHash = ''
 
   async function cleanup() {
     await db.orm.public.SlotClass.where((link) => link.slotId.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
@@ -62,6 +65,9 @@ describeDb('catalog class store', () => {
         occurrenceYear: occurrence.year,
         name: CLASS_NAME,
       }).deleteAll()
+      await db.orm.public.Occurrence.where((row) => and(row.id.eq(occurrence.id), row.year.eq(occurrence.year))).update(
+        { hash: originalHash },
+      )
     }
   }
 
@@ -74,6 +80,13 @@ describeDb('catalog class store', () => {
     occurrence.id = classRow.occurrenceId
     occurrence.year = classRow.occurrenceYear
     existingClassId = classRow.id
+
+    const occurrenceRow = await db.orm.public.Occurrence.where((row) =>
+      and(row.id.eq(occurrence.id), row.year.eq(occurrence.year)),
+    )
+      .select('hash')
+      .first()
+    originalHash = occurrenceRow?.hash ?? ''
   })
 
   beforeEach(async () => {
@@ -110,6 +123,13 @@ describeDb('catalog class store', () => {
     expect(classes[0]!.vacancies).toBeNull()
     expect(slots).toHaveLength(1)
     expect(links).toEqual([{ slotId: SLOT_ID, classId: classes[0]!.id }])
+
+    const occurrenceRow = await db.orm.public.Occurrence.where((row) =>
+      and(row.id.eq(occurrence.id), row.year.eq(occurrence.year)),
+    )
+      .select('hash')
+      .first()
+    expect(occurrenceRow?.hash).toBe(occurrenceScheduleHash(schedule))
   })
 
   it('is a no-op on a second run', async () => {
@@ -138,6 +158,14 @@ describeDb('catalog class store', () => {
     const slots = await db.orm.public.ScheduleSlot.where({ id: SLOT_ID }).all()
     expect(slots).toHaveLength(1)
     expect(slots[0]!.location).toBe('B202')
+
+    const occurrenceRow = await db.orm.public.Occurrence.where((row) =>
+      and(row.id.eq(occurrence.id), row.year.eq(occurrence.year)),
+    )
+      .select('hash')
+      .first()
+    expect(occurrenceRow?.hash).toBe(occurrenceScheduleHash(moved))
+    expect(occurrenceRow?.hash).not.toBe(occurrenceScheduleHash(schedule))
   })
 
   it('removes links and slots Sigarra no longer reports for a class', async () => {

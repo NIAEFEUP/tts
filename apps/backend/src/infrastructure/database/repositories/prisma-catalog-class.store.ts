@@ -7,6 +7,7 @@ import type {
   OccurrenceSchedule,
 } from '@/domain/ports/catalog-class-sync'
 import type { Db } from '@/infrastructure/database/prisma'
+import { occurrenceScheduleHash } from '@/domain/services/occurrence-schedule-hash'
 
 import { professorChanges, slotChanged } from './catalog-class-diff'
 import { toCourseUnitSemester } from './course-unit-mapper'
@@ -71,9 +72,19 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
         seenLessonIds.add(lesson.id)
       }
       const freshSlotIds = [...seenLessonIds]
+      const hash = occurrenceScheduleHash(schedule)
 
       return db.transaction(async (tx) => {
         const counts: CatalogClassWriteCounts = { ...ZERO_COUNTS }
+
+        const occurrenceRow = await tx.orm.public.Occurrence.where((row) =>
+          and(row.id.eq(occurrence.id), row.year.eq(occurrence.year)),
+        )
+          .select('hash')
+          .first()
+        if (!occurrenceRow) {
+          throw new Error(`Occurrence ${occurrence.id} (${occurrence.year}) not found`)
+        }
 
         const storedClasses = await tx.orm.public.Class.where((classRow) =>
           and(classRow.occurrenceId.eq(occurrence.id), classRow.occurrenceYear.eq(occurrence.year)),
@@ -161,6 +172,15 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
             await tx.orm.public.SlotProfessor.create({ slotId: lesson.id, professorId: professor.id })
             counts.slotProfessors++
           }
+        }
+
+        // The hash is what the planner compares through
+        // `GET /v1/occurrences/hashes`. Write it only when the schedule changed,
+        // so an unchanged re-run leaves the row (and its `updatedAt`) alone.
+        if (occurrenceRow.hash !== hash) {
+          await tx.orm.public.Occurrence.where((row) =>
+            and(row.id.eq(occurrence.id), row.year.eq(occurrence.year)),
+          ).update({ hash })
         }
 
         if (scheduledClassIds.length === 0) return counts
