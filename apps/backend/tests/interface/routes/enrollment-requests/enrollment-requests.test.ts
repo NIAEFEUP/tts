@@ -13,6 +13,8 @@ import type { RouteMethod } from '../support/enrollment-request-test-utils'
 
 const LIST_PATH = '/v1/enrollment-requests'
 const detailPath = (id: string) => `${LIST_PATH}/${id}`
+const optionPath = (id: string, occurrenceId: number, occurrenceYear: number) =>
+  `${detailPath(id)}/options/${occurrenceId}/${occurrenceYear}`
 
 const postBody = (options: Array<{ occurrenceId: number; occurrenceYear: number; enrolling: boolean }>) => ({
   options,
@@ -27,6 +29,7 @@ const AUTH_REQUESTS: Array<{ method: RouteMethod; path: string; body?: unknown }
   },
   { method: 'GET', path: detailPath('req-mine') },
   { method: 'DELETE', path: detailPath('req-mine') },
+  { method: 'DELETE', path: optionPath('req-mine', 587177, 2025) },
 ]
 
 const errorCode = (body: unknown) => (body as { code: string }).code
@@ -102,6 +105,8 @@ describe('enrollment requests routes', () => {
       id: expect.stringMatching(/^req-created-/),
       status: 'PENDING',
       adminState: 'UNTREATED',
+      // The student sees how each option was decided, so a mixed request is
+      // explicit instead of looking like a generic PENDING.
       options: [occurrenceOption(587177, 2025, true), occurrenceOption(587178, 2024, false)],
     })
 
@@ -238,7 +243,7 @@ describe('enrollment requests routes', () => {
     expect(body).toMatchObject({
       id: 'req-mine',
       status: 'PENDING',
-      options: [occurrenceOption(587177, 2025, true)],
+      options: [{ occurrence: occurrenceOption(587177, 2025, true).occurrence, enrolling: true }],
     })
   })
 
@@ -268,6 +273,9 @@ describe('enrollment requests routes', () => {
     const { status: detailStatus, body: detailBody } = await request('GET', detailPath('req-mine'))
     expect(detailStatus).toBe(200)
     expect(detailBody).toMatchObject({ id: 'req-mine', status: 'CANCELLED' })
+    expect((detailBody as { options: Array<{ adminState: string }> }).options).toEqual([
+      expect.objectContaining({ adminState: 'CANCELLED' }),
+    ])
   })
 
   it('answers 409 when withdrawing a request that is no longer pending', async () => {
@@ -302,12 +310,110 @@ describe('enrollment requests routes', () => {
       id: 'req-accepted',
       userId: TEST_USER.id,
       status: 'ACCEPTED',
-      options: [occurrenceOption(587177, 2025, true)],
+      options: [occurrenceOption(587177, 2025, true, 'TREATED')],
     })
     const { request } = createEnrollmentRequestsApp({ requests: [accepted] })
     const { status, body } = await request('DELETE', detailPath('req-accepted'))
 
     expect(status).toBe(409)
     expect(errorCode(body)).toBe('enrollment-request-not-pending')
+  })
+
+  it('cancels one waiting option and keeps the request pending while another waits', async () => {
+    const pending = makeRequest({
+      id: 'req-two',
+      userId: TEST_USER.id,
+      options: [occurrenceOption(587177, 2025, true), occurrenceOption(587178, 2024, false)],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [pending] })
+
+    const { status, body } = await request('DELETE', optionPath('req-two', 587178, 2024))
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ id: 'req-two', status: 'PENDING', adminState: 'UNTREATED' })
+    expect((body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+      expect.objectContaining({ occurrence: expect.objectContaining({ id: 587177 }), adminState: 'UNTREATED' }),
+      expect.objectContaining({ occurrence: expect.objectContaining({ id: 587178 }), adminState: 'CANCELLED' }),
+    ])
+  })
+
+  it('closes the request as CANCELLED when its last waiting option is cancelled', async () => {
+    const pending = makeRequest({
+      id: 'req-last',
+      userId: TEST_USER.id,
+      options: [occurrenceOption(587177, 2025, true)],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [pending] })
+
+    const { status, body } = await request('DELETE', optionPath('req-last', 587177, 2025))
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ id: 'req-last', status: 'CANCELLED', adminState: 'UNTREATED' })
+    expect((body as { options: Array<{ adminState: string }> }).options).toEqual([
+      expect.objectContaining({ adminState: 'CANCELLED' }),
+    ])
+  })
+
+  it('refuses to cancel an option an admin already decided', async () => {
+    const decided = makeRequest({
+      id: 'req-decided-option',
+      userId: TEST_USER.id,
+      options: [occurrenceOption(587177, 2025, true, 'TREATED'), occurrenceOption(587178, 2024, false)],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [decided] })
+
+    const { status, body } = await request('DELETE', optionPath('req-decided-option', 587177, 2025))
+
+    expect(status).toBe(409)
+    expect(errorCode(body)).toBe('enrollment-option-already-decided')
+
+    // The waiting option is still cancellable on its own.
+    const waiting = await request('DELETE', optionPath('req-decided-option', 587178, 2024))
+    expect(waiting.status).toBe(200)
+  })
+
+  it('refuses to withdraw the whole request once an option was decided', async () => {
+    const decided = makeRequest({
+      id: 'req-partial',
+      userId: TEST_USER.id,
+      adminState: 'PARTIALLY_TREATED',
+      options: [occurrenceOption(587177, 2025, true, 'TREATED'), occurrenceOption(587178, 2024, false)],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [decided] })
+
+    const { status, body } = await request('DELETE', detailPath('req-partial'))
+
+    expect(status).toBe(409)
+    expect(errorCode(body)).toBe('enrollment-request-partially-decided')
+
+    // The request was not cancelled by the refused withdrawal.
+    const detail = await request('GET', detailPath('req-partial'))
+    expect(detail.body).toMatchObject({ status: 'PENDING' })
+  })
+
+  it('answers 404 for an option that is not in the request', async () => {
+    const { request } = createEnrollmentRequestsApp()
+
+    const { status, body } = await request('DELETE', optionPath('req-mine', 587179, 2025))
+
+    expect(status).toBe(404)
+    expect(errorCode(body)).toBe('enrollment-option-not-found')
+  })
+
+  it('frees the occurrence for a new request after the option is cancelled', async () => {
+    const pending = makeRequest({
+      id: 'req-free',
+      userId: TEST_USER.id,
+      options: [occurrenceOption(587177, 2025, true), occurrenceOption(587178, 2024, false)],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [pending] })
+
+    const cancelled = await request('DELETE', optionPath('req-free', 587178, 2024))
+    expect(cancelled.status).toBe(200)
+
+    const created = await request('POST', LIST_PATH, {
+      body: postBody([{ occurrenceId: 587178, occurrenceYear: 2024, enrolling: true }]),
+    })
+    expect(created.status).toBe(201)
   })
 })

@@ -6,6 +6,7 @@ import type {
   EnrollmentRequestRepository,
 } from '@/domain/ports/enrollment-request.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
+import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 
@@ -27,6 +28,7 @@ export function occurrenceOption(
   occurrenceId: number,
   occurrenceYear: number,
   enrolling = true,
+  adminState: EnrollmentRequestOption['adminState'] = 'UNTREATED',
 ): EnrollmentRequestOption {
   const occurrence = OCCURRENCES.find((row) => row.id === occurrenceId && row.year === occurrenceYear)
   if (!occurrence) throw new Error(`No occurrence fixture for ${occurrenceId}:${occurrenceYear}`)
@@ -46,6 +48,7 @@ export function occurrenceOption(
       },
     },
     enrolling,
+    adminState,
   }
 }
 
@@ -137,13 +140,17 @@ export function createSharedEnrollmentRequestRepositories({
     },
     async create({ userId, options }) {
       for (const option of options) {
+        // Only options still waiting block a new request: a decided or
+        // withdrawn option frees the occurrence, like the Prisma repository.
         const duplicate = [...store.values()].some(
           (request) =>
             request.userId === userId &&
             request.status !== 'CANCELLED' &&
             request.options.some(
               (existing) =>
-                existing.occurrence.id === option.occurrenceId && existing.occurrence.year === option.occurrenceYear,
+                existing.adminState === 'UNTREATED' &&
+                existing.occurrence.id === option.occurrenceId &&
+                existing.occurrence.year === option.occurrenceYear,
             ),
         )
         if (duplicate) {
@@ -173,11 +180,33 @@ export function createSharedEnrollmentRequestRepositories({
     },
     async withdraw(id) {
       const request = store.get(id)
-      if (!request || request.status !== 'PENDING') return false
+      if (!request || request.status !== 'PENDING') return 'not-pending' as const
+      // A decision is final: the whole request cannot be "cancelled" anymore.
+      if (request.options.some((option) => option.adminState !== 'UNTREATED')) return 'partially-decided' as const
 
+      for (const option of request.options) option.adminState = 'CANCELLED'
       request.status = 'CANCELLED'
       request.updatedAt = new Date()
-      return true
+      return 'withdrawn' as const
+    },
+    async cancelOption(id, option) {
+      const request = store.get(id)
+      if (!request) return { kind: 'not-found' as const }
+      if (request.status !== 'PENDING') return { kind: 'not-pending' as const }
+
+      const target = request.options.find(
+        (candidate) =>
+          candidate.occurrence.id === option.occurrenceId && candidate.occurrence.year === option.occurrenceYear,
+      )
+      if (!target) return { kind: 'not-found' as const }
+      if (target.adminState !== 'UNTREATED') return { kind: 'already-decided' as const }
+
+      target.adminState = 'CANCELLED'
+      const state = summariseEnrollmentRequest(request.options, request.adminState)
+      request.status = state.status
+      request.adminState = state.adminState
+      request.updatedAt = new Date()
+      return { kind: 'cancelled' as const, request }
     },
   }
 

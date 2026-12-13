@@ -71,6 +71,7 @@ describe('create enrollment request use case', () => {
         findById: fail,
         create: fail,
         withdraw: fail,
+        cancelOption: fail,
       },
       enrollments: {
         findByUserId: fail,
@@ -102,7 +103,8 @@ describe('create enrollment request use case', () => {
       // Simulates a concurrent submission that committed between the
       // pre-write validations and the transaction's duplicate check.
       create: async () => ({ kind: 'duplicate', occurrenceId: OCCURRENCE.id, occurrenceYear: OCCURRENCE.year }),
-      withdraw: async () => false,
+      withdraw: async () => 'not-pending',
+      cancelOption: async () => ({ kind: 'not-found' }),
     }
 
     const createEnrollmentRequest = createCreateEnrollmentRequest({
