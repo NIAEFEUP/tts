@@ -193,11 +193,16 @@ describeDb('faculty, class and slot repositories against the database', () => {
   it('lists the courses of a faculty, optionally filtered by year', async () => {
     const offered = await faculties.findCoursesByFaculty(faculty.acronym)
     const current = await faculties.findCoursesByFaculty(faculty.acronym, facultyCourseYear)
+    const links = await db.orm.public.FacultyCourse.where({ facultyId: faculty.acronym }).select('courseId').all()
+    const expected = await db.orm.public.Course.where((row) => row.id.in(links.map((link) => link.courseId)))
+      .select('acronym')
+      .orderBy((row) => row.acronym.asc())
+      .all()
 
     expect(offered.length).toBeGreaterThan(0)
     expect(offered.every((course) => course.faculties.includes(faculty.acronym))).toBe(true)
     expect(offered.some((course) => course.id === facultyCourseId)).toBe(true)
-    expect(offered.map((course) => course.acronym)).toEqual(offered.map((course) => course.acronym).sort())
+    expect(offered.map((course) => course.acronym)).toEqual(expected.map((course) => course.acronym))
 
     expect(current.length).toBeGreaterThan(0)
     expect(current.every((course) => course.year === facultyCourseYear)).toBe(true)

@@ -130,11 +130,15 @@ describeDb('catalog repositories against the database', () => {
 
   it('filters courses by year and keeps the acronym ordering', async () => {
     const result = await courses.findAll({ year: course.year })
+    const expected = await db.orm.public.Course.where({ year: course.year })
+      .select('acronym')
+      .orderBy((row) => row.acronym.asc())
+      .all()
 
     expect(result.length).toBeGreaterThan(0)
     expect(result.every((row) => row.year === course.year)).toBe(true)
     expect(result.some((row) => row.id === course.id)).toBe(true)
-    expect(result.map((row) => row.acronym)).toEqual(result.map((row) => row.acronym).sort())
+    expect(result.map((row) => row.acronym)).toEqual(expected.map((row) => row.acronym))
   })
 
   it('filters courses by faculty and returns all offering faculties', async () => {
@@ -161,10 +165,12 @@ describeDb('catalog repositories against the database', () => {
 
   it('lists every course ordered by acronym', async () => {
     const result = await courses.findAll()
-    const expectedCount = await db.orm.public.Course.aggregate((aggregate) => ({ total: aggregate.count() }))
+    const expected = await db.orm.public.Course.select('acronym')
+      .orderBy((row) => row.acronym.asc())
+      .all()
 
-    expect(result).toHaveLength(expectedCount.total)
-    expect(result.map((row) => row.acronym)).toEqual(result.map((row) => row.acronym).sort())
+    expect(result).toHaveLength(expected.length)
+    expect(result.map((row) => row.acronym)).toEqual(expected.map((row) => row.acronym))
   })
 
   it('returns a course unit with its semester and curricular year narrowed', async () => {
@@ -186,11 +192,15 @@ describeDb('catalog repositories against the database', () => {
 
   it('lists a course units ordered by acronym', async () => {
     const result = await courseUnits.findByCourse(unit.courseId)
+    const expected = await db.orm.public.CourseUnit.where({ courseId: unit.courseId })
+      .select('acronym')
+      .orderBy((row) => row.acronym.asc())
+      .all()
 
     expect(result.length).toBeGreaterThan(0)
     expect(result.every((row) => row.courseId === unit.courseId)).toBe(true)
     expect(result.some((row) => row.id === unit.id)).toBe(true)
-    expect(result.map((row) => row.acronym)).toEqual(result.map((row) => row.acronym).sort())
+    expect(result.map((row) => row.acronym)).toEqual(expected.map((row) => row.acronym))
   })
 
   it('answers an empty list for a course without course units', async () => {
