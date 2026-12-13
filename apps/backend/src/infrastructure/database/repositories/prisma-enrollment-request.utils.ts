@@ -55,6 +55,7 @@ export async function loadEnrollmentRequests(client: OrmClient, rows: RequestRow
           },
         },
         enrolling: option.enrolling,
+        adminState: option.adminState,
       }
       const assigned = optionsByRequestId.get(option.requestId)
       if (assigned) assigned.push(view)

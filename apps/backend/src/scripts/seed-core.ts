@@ -32,7 +32,7 @@ type ExchangeOfferStatus = 'OPEN' | 'MATCHED' | 'CANCELLED' | 'EXPIRED'
 type ExchangeCycleStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED'
 type ExchangeCycleOrigin = 'DIRECT' | 'MARKETPLACE' | 'URGENT' | 'AUTO_MATCH'
 type ExchangeItemStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED' | 'INVALID'
-type EnrollmentRequestStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED'
+type EnrollmentRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'PARTIALLY_ACCEPTED' | 'CANCELLED'
 type AdminValidationState = 'UNTREATED' | 'TREATED' | 'REJECTED' | 'AWAITING_INFORMATION'
 
 // --- Safety guard -----------------------------------------------------------
@@ -521,6 +521,7 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     occurrenceId: number
     occurrenceYear: number
     enrolling: boolean
+    adminState: 'UNTREATED' | 'TREATED' | 'REJECTED' | 'CANCELLED'
   }> = []
 
   const enrollmentRequest = async (
@@ -531,12 +532,16 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     adminState: AdminValidationState,
   ) => {
     const req = await tx.orm.public.EnrollmentRequest.create({ userId: nmec, status, adminState })
+    // Keep the seeded options coherent with the request outcome: an accepted
+    // request has treated options, a withdrawn one has cancelled options.
+    const optionState = status === 'ACCEPTED' ? 'TREATED' : status === 'CANCELLED' ? 'CANCELLED' : 'UNTREATED'
     occurrences.forEach((o, i) => {
       enrollmentRequestOptionRows.push({
         requestId: req.id,
         occurrenceId: o.id,
         occurrenceYear: o.year,
         enrolling: enrolling[i] ?? true,
+        adminState: optionState,
       })
     })
   }

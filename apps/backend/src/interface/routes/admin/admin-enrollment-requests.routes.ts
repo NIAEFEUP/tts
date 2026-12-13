@@ -1,5 +1,9 @@
 import { Elysia, t } from 'elysia'
 
+import {
+  createAcceptAdminEnrollmentRequest,
+  createRejectAdminEnrollmentRequest,
+} from '@/application/use-cases/admin-enrollment-requests/decide-admin-enrollment-request'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import type {
   AdminEnrollmentRequestDecision,
@@ -9,8 +13,14 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
-import { adminEnrollmentRequestSchema } from '@/interface/routes/enrollment-requests/enrollment-requests.schemas'
-import { toAdminEnrollmentRequestResponse } from '@/interface/routes/enrollment-requests/enrollment-requests.presenter'
+import {
+  adminEnrollmentRequestListItemSchema,
+  adminEnrollmentRequestSchema,
+} from '@/interface/routes/enrollment-requests/enrollment-requests.schemas'
+import {
+  toAdminEnrollmentRequestListItemResponse,
+  toAdminEnrollmentRequestResponse,
+} from '@/interface/routes/enrollment-requests/enrollment-requests.presenter'
 import {
   adminEnrollmentRequestParamsSchema,
   adminEnrollmentRequestQuerySchema,
@@ -64,7 +74,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
     .model({ ApiError: apiError })
     .model({
       EnrollmentRequestPage: t.Object({
-        requests: t.Array(adminEnrollmentRequestSchema),
+        requests: t.Array(adminEnrollmentRequestListItemSchema),
         page: t.Integer(),
         pageSize: t.Integer(),
         total: t.Integer(),
@@ -77,17 +87,21 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const page = await repositories.adminEnrollmentRequestRepository.findForAdmin(user.id, {
-          page: query.page ?? 1,
-          pageSize: query.page_size ?? 20,
-          activeCourse: query.activeCourse,
-          activeCurricularYear: query.activeCurricularYear,
-          activeStates: parseActiveStates(query.activeStates),
-        })
+        const page = await repositories.adminEnrollmentRequestRepository.findForAdmin(
+          user.id,
+          {
+            page: query.page ?? 1,
+            pageSize: query.page_size ?? 20,
+            activeCourse: query.activeCourse,
+            activeCurricularYear: query.activeCurricularYear,
+            activeStates: parseActiveStates(query.activeStates),
+          },
+          user.role === 'SUPERUSER',
+        )
 
         return {
           ...page,
-          requests: page.requests.map(toAdminEnrollmentRequestResponse),
+          requests: page.requests.map(toAdminEnrollmentRequestListItemResponse),
         }
       },
       {
@@ -102,7 +116,10 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const result = await repositories.adminEnrollmentRequestRepository.acceptForAdmin(user.id, params.id)
+        const acceptEnrollmentRequest = createAcceptAdminEnrollmentRequest({
+          adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+        })
+        const result = await acceptEnrollmentRequest(user.id, params.id, user.role === 'SUPERUSER')
         return toDecisionResponse(result, params.id)
       },
       {
@@ -123,7 +140,10 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const result = await repositories.adminEnrollmentRequestRepository.rejectForAdmin(user.id, params.id)
+        const rejectEnrollmentRequest = createRejectAdminEnrollmentRequest({
+          adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+        })
+        const result = await rejectEnrollmentRequest(user.id, params.id, user.role === 'SUPERUSER')
         return toDecisionResponse(result, params.id)
       },
       {
