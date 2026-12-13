@@ -76,13 +76,13 @@ describe('create exchange routes', () => {
     expect(status).toBe(201)
   })
 
-  it('rejects a direct exchange with type-not-supported', async () => {
+  it('rejects a direct exchange with a single move before writing', async () => {
     const { post, store } = createExchangesApp()
 
     const { status, body } = await createOffer(post, { type: 'DIRECT', items: [move()] })
 
-    expect(status).toBe(400)
-    expect(body).toMatchObject({ code: 'type-not-supported' })
+    expect(status).toBe(422)
+    expect(body).toEqual(VALIDATION_ERROR_BODY)
     expect(store.size).toBe(0)
   })
 

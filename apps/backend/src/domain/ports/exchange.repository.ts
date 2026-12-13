@@ -146,6 +146,35 @@ export type CreateExchangeOfferOutcome =
   | { kind: 'duplicate' }
   | { kind: 'invalid-class' }
 
+/** One participant's move in a direct exchange, as the repository writes it. */
+export type NewDirectExchangeItem = {
+  userId: string
+  occurrenceId: number
+  occurrenceYear: number
+  fromClassId: number
+  toClassId: number
+}
+
+/**
+ * A direct exchange to create: the two students and every move of the bundle,
+ * one per participant per course unit. The caller has already validated the
+ * classes, the periods, the enrollments and the permutation.
+ */
+export type NewDirectExchange = {
+  creatorId: string
+  /** The other student of the swap; becomes the offer's `targetUserId`. */
+  targetUserId: string
+  /** Every move, the creator's first. The first one is flattened onto the offer. */
+  items: NewDirectExchangeItem[]
+  /** Cancel an identical pending direct exchange the creator made instead of answering `duplicate`. */
+  replace: boolean
+}
+
+export type CreateDirectExchangeOutcome =
+  | { kind: 'created'; offer: ExchangeRequest }
+  /** A pending direct exchange with exactly the same moves already involves the creator. */
+  | { kind: 'duplicate' }
+
 /** A creator editing the justification of their `URGENT` offer. */
 export type UpdateOfferMessageRequest = {
   offerId: string
@@ -312,6 +341,20 @@ export type ExchangeRepository = {
    * no cycle.
    */
   createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome>
+  /**
+   * Creates a direct exchange in one transaction: the `DIRECT` offer
+   * (`MATCHED`, `targetUserId` set, the creator's first move flat on it), its
+   * `PENDING`/`UNTREATED` cycle with origin `DIRECT`, one participant row per
+   * student, every item as `PENDING`, and the source link. Either every row is
+   * written or none is.
+   *
+   * Both students are locked first, so two identical submissions (including
+   * the mirror one by the other student) are serialized. A pending direct
+   * cycle involving the creator with exactly the same moves answers
+   * `duplicate`, unless `replace` is set and the creator made it, in which
+   * case it is cancelled first.
+   */
+  createDirectExchange(input: NewDirectExchange): Promise<CreateDirectExchangeOutcome>
   /**
    * In one transaction, under the same offer lock as the other writes: sets
    * `message` on an `URGENT` offer that is still `OPEN`. The caller has
