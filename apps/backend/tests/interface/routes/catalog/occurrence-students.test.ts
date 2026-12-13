@@ -90,29 +90,25 @@ describe('occurrence students route', () => {
     ])
   })
 
-  describe('regression #1020', () => {
-    // https://github.com/NIAEFEUP/tts/issues/1020 — a student enrolled in both a
-    // T and a TP class of the same occurrence appeared twice in the roster.
-    it('lists a student in several classes of the occurrence once, keeping the first class', async () => {
-      // A student can hold T and TP classes in one occurrence; the picker lists
-      // people, so only the first class in the sorted order survives.
-      const classes = [makeClass({ id: 801, name: '1LEIC01' }), makeClass({ id: 802, name: '1LEIC02' })]
-      const classStudents: Record<number, EnrolledStudent[]> = {
-        801: [{ id: '202000001', name: 'Ana Silva' }],
-        802: [
-          { id: '202000001', name: 'Ana Silva' },
-          { id: '202000002', name: 'Bruno Costa' },
-        ],
-      }
-      const { get: getDeduped } = createCatalogApp({ classes, classStudents })
+  it('lists a student in several classes of the occurrence once, keeping the first class', async () => {
+    // A student can hold T and TP classes in one occurrence; the picker lists
+    // people, so only the first class in the sorted order survives.
+    const classes = [makeClass({ id: 801, name: '1LEIC01' }), makeClass({ id: 802, name: '1LEIC02' })]
+    const classStudents: Record<number, EnrolledStudent[]> = {
+      801: [{ id: '202000001', name: 'Ana Silva' }],
+      802: [
+        { id: '202000001', name: 'Ana Silva' },
+        { id: '202000002', name: 'Bruno Costa' },
+      ],
+    }
+    const { get: getDeduped } = createCatalogApp({ classes, classStudents })
 
-      const { body } = await getDeduped(PATH)
+    const { body } = await getDeduped(PATH)
 
-      expect(body).toEqual([
-        { id: '202000001', name: 'Ana Silva', classId: 801, className: '1LEIC01' },
-        { id: '202000002', name: 'Bruno Costa', classId: 802, className: '1LEIC02' },
-      ])
-    })
+    expect(body).toEqual([
+      { id: '202000001', name: 'Ana Silva', classId: 801, className: '1LEIC01' },
+      { id: '202000002', name: 'Bruno Costa', classId: 802, className: '1LEIC02' },
+    ])
   })
 
   it('returns an empty list when an existing occurrence has no enrollments', async () => {
