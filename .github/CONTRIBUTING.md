@@ -159,9 +159,15 @@ We follow the [Conventional Commits](https://www.conventionalcommits.org/) stand
 | `fix`      | A bug fix                                         |
 | `refactor` | Code restructuring without changing behavior      |
 | `style`    | Formatting, CSS changes with no logic alterations |
-| `chore`    | Build tasks, package updates, configuration       |
+| `perf`     | A change that improves performance                |
+| `chore`    | Tooling, package updates, configuration           |
+| `build`    | Build system or external dependency changes       |
+| `ci`       | CI configuration and workflow changes             |
 | `docs`     | Documentation changes only                        |
 | `test`     | Adding or updating tests                          |
+| `revert`   | Reverts a previous commit                         |
+
+The PR title check accepts exactly this list, so a type that is valid in a commit is valid in a title.
 
 ### Scopes
 
