@@ -1,26 +1,28 @@
-// Extract a small, FEUP-scoped slice of the scraper's catalog into a committed
-// fixture the seeder can read without depending on the raw SQLite dump.
+// Extract a small, FEUP-scoped slice of the scraper's v4 catalog into a
+// committed fixture the seeder can read without depending on the raw SQLite
+// dump.
 //
-// Source of truth: `database.db` at the repo root (the scraper's SQLite output,
-// legacy Django catalog shape). Only the catalog lives there — no users,
-// classes, schedules, or exchanges.
+// Source of truth: `database.db` at the repo root (the scraper's v4 SQLite
+// output — the same file `bun run catalog:ingest` consumes for real
+// databases). Only the catalog lives there — no users, classes, schedules,
+// or exchanges. The scraper owns normalization since v4 (text is trimmed at
+// source, ects is REAL, course_unit_year is an int in 1..6, course_type is
+// Sigarra's pv_tipo_cur_sigla), so this reader does no trimming or parsing —
+// only cheap sanity asserts that fail loudly instead of shipping a broken
+// fixture.
 //
 // Scope: FEUP's three software-engineering courses, matching the app's target:
 //   - L.EIC  (22841) Licenciatura em Engenharia Informática e Computação
 //   - M.EIC  (22862) Mestrado  em Engenharia Informática e Computação
 //   - MESW   (10861) Mestrado  em Engenharia de Software
 //
-// The output is already shaped for `contract.prisma`: each legacy `course_unit`
-// row (which carries the Sigarra `pv_ocorrencia_id`) becomes an `Occurrence`,
-// and gets its own `CourseUnit`.
-//
-// Deliberately NOT merged: `course_unit` only exposes the *occurrence* id, not
-// Sigarra's stable course-unit id, so two units that share an acronym/name (e.g.
-// IPC offered to both L.EIC and MESW) may be the same subject or two distinct
-// ones — the dump cannot tell. We stay honest and never guess, so a shared
-// subject appears as one `CourseUnit` per course. Keying `CourseUnit` on
-// Sigarra's UC id (once the scraper emits it) would collapse the genuinely
-// shared ones exactly.
+// The v4 dump separates the abstract subject (course_unit, keyed by
+// Sigarra's stable pv_ucurr_id per course) from its yearly occurrences, and
+// so does the fixture: one courseUnit entry per (course, sigarra uc) —
+// `sigarraUcId` rides along — and one occurrence per (pv_ocorrencia_id,
+// year) referencing its unit. Still one CourseUnit per course: a subject
+// shared by two courses appears twice, once per course. Collapsing those
+// into a single row is a recorded follow-up, not a fixture decision.
 //
 // Run: bun scripts/extract-catalog.ts
 
@@ -46,49 +48,21 @@ type CourseRow = {
   url: string
 }
 type UnitRow = {
-  id: number
   course_id: number
+  sigarra_uc_id: number
   acronym: string
   name: string
   semester: number
-  course_unit_year: number | null
+  course_unit_year: number
+}
+type OccurrenceRow = {
+  id: number
   year: number
+  course_id: number
+  sigarra_uc_id: number
+  ects: number
   url: string
-  hash: string | null
-  ects: string | number | null
-}
-
-/**
- * `ects` has mixed SQLite storage: whole credits are REAL (`6`), the halves are
- * TEXT with a comma decimal (`"4,5"`). Normalize both to a number.
- */
-function parseEcts(raw: string | number | null): number {
-  if (raw == null) {
-    throw new Error('Occurrence without ects — the scraper always writes one.')
-  }
-  return typeof raw === 'number' ? raw : Number(raw.replace(',', '.'))
-}
-
-/**
- * `course_unit_year` is Sigarra's curricular year in the course plan (1..6).
- * The picker groups its year tabs by this value, so refuse to emit a fixture
- * with a missing or out-of-range one rather than break the planner silently.
- * The unit identity is part of the message: a full dump has thousands of rows
- * and the raw value alone is not actionable.
- */
-function parseCourseUnitYear(raw: number | null, unit: UnitRow): number {
-  if (raw == null || !Number.isInteger(raw) || raw < 1 || raw > 6) {
-    throw new Error(
-      `Course unit ${unit.acronym} (course ${unit.course_id}, id ${unit.id}) ` +
-        `has no valid curricular year (got ${raw}).`,
-    )
-  }
-  return raw
-}
-
-/** The scraper leaves stray whitespace/newlines in some text columns. */
-function clean(value: string): string {
-  return value.trim()
+  hash: string
 }
 
 const sqlite = new Database(DB_PATH, { readonly: true })
@@ -106,80 +80,85 @@ const courses = sqlite
   )
   .all(...COURSE_IDS)
 
-// `course_metadata` keys on (course, unit, curricular year), so a unit can have
-// more than one row for the same course — the key does not rule out a plan that
-// lists it under several years. `CourseUnit` carries a single curricular year,
-// so collapse to the earliest one and take `ects` from that same row — the API
-// and the picker's year tabs use that one value (documented in
-// `docs/endpoints.md`). Rows with a NULL year are skipped: one incomplete
-// metadata row must not shadow a valid one. The CTE is scoped to the target
-// courses so the window never ranks unrelated metadata.
+// Cheap sanity assert: a scope course missing from the dump would silently
+// shrink the fixture (and the demo data), so refuse to write it.
+if (courses.length !== COURSE_IDS.length) {
+  const found = courses.map((c) => c.id).join(', ')
+  throw new Error(`Expected courses ${COURSE_IDS.join(', ')} in ${DB_PATH}, found only: ${found}`)
+}
+
 const units = sqlite
   .query<UnitRow, number[]>(
-    `WITH unit_metadata AS (
-       SELECT course_id,
-              course_unit_id,
-              course_unit_year,
-              ects,
-              ROW_NUMBER() OVER (
-                PARTITION BY course_id, course_unit_id
-                ORDER BY course_unit_year
-              ) AS row_number
-         FROM course_metadata
-        WHERE course_id IN (${placeholders})
-          AND course_unit_year IS NOT NULL
-     )
-     SELECT cu.id,
-            cu.course_id,
-            cu.acronym,
-            cu.name,
-            cu.semester,
-            cu.year,
-            cu.url,
-            cu.hash,
-            m.ects,
-            m.course_unit_year
-       FROM course_unit cu
-       LEFT JOIN unit_metadata m
-         ON m.course_id = cu.course_id
-        AND m.course_unit_id = cu.id
-        AND m.row_number = 1
-      WHERE cu.course_id IN (${placeholders})
-      ORDER BY cu.course_id, cu.id`,
+    `SELECT course_id, sigarra_uc_id, acronym, name, semester, course_unit_year
+       FROM course_unit
+      WHERE course_id IN (${placeholders})
+      ORDER BY course_id, sigarra_uc_id`,
   )
-  .all(...COURSE_IDS, ...COURSE_IDS)
+  .all(...COURSE_IDS)
+
+const occurrences = sqlite
+  .query<OccurrenceRow, number[]>(
+    `SELECT id, year, course_id, sigarra_uc_id, ects, url, hash
+       FROM occurrence
+      WHERE course_id IN (${placeholders})
+      ORDER BY course_id, id, year`,
+  )
+  .all(...COURSE_IDS)
 
 sqlite.close()
 
-// One CourseUnit per occurrence — no cross-course merging (see the header).
-// The occurrence id is a stable, unique key for the pair.
-const courseUnits: Array<{
-  key: string
-  courseId: number
-  acronym: string
-  name: string
-  semester: number
-  courseUnitYear: number
-}> = []
+// `course_unit_year` is Sigarra's curricular year in the course plan (1..6).
+// The picker groups its year tabs by this value, so refuse to emit a fixture
+// with an out-of-range one rather than break the planner silently.
+for (const unit of units) {
+  if (!Number.isInteger(unit.course_unit_year) || unit.course_unit_year < 1 || unit.course_unit_year > 6) {
+    throw new Error(
+      `Course unit ${unit.acronym} (course ${unit.course_id}, sigarra uc ${unit.sigarra_uc_id}) ` +
+        `has no valid curricular year (got ${unit.course_unit_year}).`,
+    )
+  }
+}
 
-const occurrences = units.map((u) => {
-  const key = `unit-${u.id}`
-  courseUnits.push({
+// ects is REAL since v4; anything else means the dump is not what v4 promises.
+for (const occurrence of occurrences) {
+  if (typeof occurrence.ects !== 'number' || !Number.isFinite(occurrence.ects)) {
+    throw new Error(`Occurrence ${occurrence.id}/${occurrence.year} has non-numeric ects (${occurrence.ects}).`)
+  }
+}
+
+// One fixture CourseUnit per v4 course_unit row, keyed on the natural key.
+// The key only has to be unique per entry; occurrences reference it verbatim.
+const keyByUnit = new Map<string, string>()
+const courseUnits = units.map((u) => {
+  const key = `unit-${u.course_id}-${u.sigarra_uc_id}`
+  keyByUnit.set(`${u.course_id}:${u.sigarra_uc_id}`, key)
+  return {
     key,
     courseId: u.course_id,
-    acronym: clean(u.acronym),
-    name: clean(u.name),
+    acronym: u.acronym,
+    name: u.name,
     semester: u.semester,
-    courseUnitYear: parseCourseUnitYear(u.course_unit_year, u),
-  })
+    courseUnitYear: u.course_unit_year,
+    sigarraUcId: u.sigarra_uc_id,
+  }
+})
+
+const fixtureOccurrences = occurrences.map((o) => {
+  const courseUnitKey = keyByUnit.get(`${o.course_id}:${o.sigarra_uc_id}`)
+  if (courseUnitKey === undefined) {
+    // The v4 dump's FK promises this cannot happen — hold it to the promise.
+    throw new Error(
+      `Occurrence ${o.id}/${o.year} has no course_unit row for (course ${o.course_id}, uc ${o.sigarra_uc_id}).`,
+    )
+  }
   return {
-    id: u.id,
-    courseUnitKey: key,
-    courseId: u.course_id,
-    year: u.year,
-    ects: parseEcts(u.ects),
-    url: u.url,
-    hash: u.hash ?? '',
+    id: o.id,
+    courseUnitKey,
+    courseId: o.course_id,
+    year: o.year,
+    ects: o.ects,
+    url: o.url,
+    hash: o.hash,
   }
 })
 
@@ -187,18 +166,18 @@ const fixture = {
   source: 'database.db',
   faculty: {
     acronym: faculty.acronym,
-    name: clean(faculty.name ?? faculty.acronym),
+    name: faculty.name ?? faculty.acronym,
   },
   courses: courses.map((c) => ({
     id: c.id,
     acronym: c.acronym,
-    name: clean(c.name),
+    name: c.name,
     courseType: c.course_type,
     year: c.year,
     url: c.url,
   })),
   courseUnits,
-  occurrences,
+  occurrences: fixtureOccurrences,
 }
 
 mkdirSync(dirname(OUT_PATH), { recursive: true })

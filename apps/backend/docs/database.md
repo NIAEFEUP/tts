@@ -134,7 +134,81 @@ column's temporary default of `0`. In both cases the placeholder is not the real
 `bun run db:sync` runs `catalog:sync-years` automatically whenever that migration is in the
 database's history; if you applied the migration some other way, run the command yourself to copy
 the real years from the fixture. The same command also repairs any `0` rows left by an earlier
-`db:update` without a reset.
+`db:update` without a reset. A fixture unit the database does not have at all (it predates a
+fixture regeneration) is only a warning — run `catalog:ingest` to add the missing units — while a
+fixture unit matching several rows still aborts before anything is written, because guessing
+which row to update is worse than leaving it untouched.
+
+### Refreshing the whole catalog — `catalog:ingest`
+
+`catalog:sync-years` repairs one column from the committed fixture; `bun run catalog:ingest` is the
+full-catalog refresh from the scraper's v4 SQLite dump (repo-root `database.db`, or
+`--source <path>`). It is the non-destructive counterpart of the seeds: `db:seed` / `db:seed:demo`
+truncate every table and refuse non-loopback hosts, while `catalog:ingest` only ever creates or
+updates — never deletes — and deliberately has **no loopback guard**, because it must be able to run
+against production. Everything the v4 scraper promises is validated before any write (reference
+integrity, the `L | MI | M | D` course-type vocabulary, curricular years in 1..6, numeric ects,
+duplicate keys); a dump that fails prints every problem and exits non-zero having written nothing.
+Course units are matched by `(courseId, sigarraUcId)`, falling back to the legacy
+`(courseId, acronym, semester)` key so pre-v4 rows without an id are adopted rather than
+duplicated; an ambiguous fallback is skipped with a warning instead of guessed at. The run ends
+with a stale report (counts only — stale rows are never deleted), and `Occurrence.hash` is never
+compared or written: the schedule sync owns it, and the dump's `''` must not wipe a real hash.
+Validation, planning and the transaction-replay write layer live in
+`src/scripts/ingest-catalog-core.ts`, unit-tested without Postgres (a temp SQLite dump and a
+fake transaction).
+
+### Classes and schedule slots from Sigarra
+
+The committed catalog fixture contains faculties, courses, course units and occurrences only — no
+classes and no schedule slots. `db:seed:demo` creates mock classes and 308 slots for its L.EIC/M.EIC
+occurrences, but a real student (MESW, or any real refresh) needs the actual timetable. Without it,
+`PUT /v1/users/me/schedule/refresh` answers `409 schedule-classes-not-found`, correctly refusing to
+replace enrollments with classes the local catalog cannot resolve.
+
+`catalog:sync-classes` fills that gap from Sigarra's `mob_hor_geral.ucurr` endpoint:
+
+```bash
+cd apps/backend
+bun run catalog:sync-classes --year 2026
+bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
+```
+
+- `--year` is the academic year stored on `Occurrence.year` (2026 means 2026/27). It is required.
+- `--courses` is an optional comma-separated course-id filter; omitting it syncs every occurrence
+  of that year.
+- It uses the same `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` service account as the schedule refresh;
+  both must be set in `apps/backend/.env`.
+
+For each occurrence it reads two representative weeks per semester — one early, one late — and
+unions them, so a part-term or alternating-week class is far less likely to be missed. It then
+upserts:
+
+- `Class`, keyed by `(occurrenceId, occurrenceYear, name)` — vacancies stay untouched (`null` means
+  unknown, not zero).
+- `ScheduleSlot`, keyed by Sigarra's `aula_id`, with the lesson type, 0 = Sunday day, minutes since
+  midnight, duration and room.
+- `SlotClass` and `SlotProfessor` join rows, plus the referenced `Professor` rows.
+
+It never deletes classes, enrollments, exchanges, planner state or sessions, so it is safe against a
+shared database, unlike `db:seed` and `db:seed:demo`. For the classes Sigarra still reports, it does
+prune stale schedule data: links to lessons absent from both sampled weeks are removed, and slots
+left without any class link (plus their professor links) are deleted. That keeps a reschedule from
+accumulating ghost lessons. An occurrence that returns no lessons is left untouched, so an
+unpublished timetable never wipes a class's slots.
+
+Otherwise it only writes the diff — re-running it reports zero creates, zero updates and zero
+removals. A class whose lessons fall outside both sampled weeks is not created; run the command
+again once Sigarra publishes them.
+
+After a successful run, a real student's refresh resolves against local `Class` rows and
+`GET /v1/users/me/schedule` returns their classes with slots. Verify with:
+
+```sql
+SELECT count(*) FROM "Class" WHERE "occurrenceId" IN (587177, 587178, 587179, 587180, 587184);
+SELECT count(*) FROM "ScheduleSlot";
+SELECT count(*) FROM "SlotClass";
+```
 
 ## Migration mental model
 

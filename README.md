@@ -151,7 +151,9 @@ Two flows, selected by environment:
 - **Schedule refresh (dev and production).** `PUT /v1/users/me/schedule/refresh` uses
   `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` as a service account to read the student's Sigarra
   timetable. Whenever both credentials are set, the same real sync runs in dev. Leave either
-  empty to disable the refresh; the endpoint then fails without touching enrollments.
+  empty to disable the refresh; the endpoint then fails without touching enrollments. The refresh
+  only accepts classes that exist locally, so run `bun run catalog:sync-classes --year <year>`
+  first (see [Database](#database)).
 
 Routes are served under `/v1`; the public URL also carries an `/api` prefix added by the
 deployment (Niployments), so the frontend's `VITE_APP_BACKEND_URL` must include it (e.g.
@@ -206,10 +208,11 @@ skips `--reseed`.
 Both seed scripts **truncate every table first** and produce deterministic ids, so they are safe to
 re-run.
 
-| Command                | Populates                                                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run db:seed`      | **Catalog only** — faculties, courses, course units and occurrences, from the committed fixture.                                    |
-| `bun run db:seed:demo` | **Catalog plus the mock exchange layer** — users, classes, enrollments, exchange windows, sample exchanges and enrollment requests. |
+| Command                  | Populates                                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run db:seed`        | **Catalog only** — faculties, courses, course units and occurrences, from the committed fixture.                                                                                |
+| `bun run db:seed:demo`   | **Catalog plus the mock exchange layer** — users, classes, enrollments, exchange windows, sample exchanges and enrollment requests.                                             |
+| `bun run catalog:ingest` | **The full catalog from the scraper's v4 `database.db`** — a non-destructive upsert (never truncates, never deletes) that runs against any `DATABASE_URL`, production included. |
 
 > ⚠️ **The two are mutually exclusive.** `db:seed` wipes the demo data and `db:seed:demo` re-creates
 > it. Always finish with `db:seed:demo` if you want exchanges.
@@ -220,8 +223,47 @@ at a loopback host.
 
 The catalog is real scraper data in
 [`src/scripts/fixtures/feup-leic-meic-mesw.json`](./apps/backend/src/scripts/fixtures/feup-leic-meic-mesw.json);
-regenerate it from the repo-root `database.db` with `bun run catalog:extract`. The mock layer covers
+regenerate it from the repo-root v4 `database.db` with `bun run catalog:extract`. The mock layer covers
 L.EIC and M.EIC only.
+
+#### Refreshing the catalog
+
+To bring a database's catalog up to date with Sigarra:
+
+```bash
+# 1. Run the scraper (NIAEFEUP/uporto-schedule-scrapper) — it emits a v4 database.db
+# 2. Copy the dump to the repo root
+cp /path/to/database.db .
+# 3. Preview, then ingest (from apps/backend)
+cd apps/backend
+bun run catalog:ingest -- --dry-run
+bun run catalog:ingest
+```
+
+`catalog:ingest` validates the whole dump first — a broken dump exits non-zero before any write —
+then upserts faculties, courses, links, course units and occurrences in one transaction, and prints
+what it created, updated and left untouched plus a stale report (counts only; it never deletes).
+It matches course units by `(courseId, sigarraUcId)`, falling back to the legacy
+`(courseId, acronym, semester)` key so pre-v4 rows are adopted rather than duplicated. Unlike the
+seeds it has **no loopback guard**: it is safe against production precisely because it never
+truncates and never touches users, classes, enrollments, exchanges or planner state. `db:seed` /
+`db:seed:demo` remain what they always were — the loopback-only dev seeds of the committed fixture.
+
+Classes and schedule slots are **not** part of the committed fixture. `db:seed:demo` invents them
+for its L.EIC/M.EIC mock occurrences; a real student (including MESW) needs the Sigarra sync:
+
+```bash
+cd apps/backend
+bun run catalog:sync-classes --year 2026
+bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
+```
+
+It reads two representative weeks of each occurrence's timetable from Sigarra with
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` and upserts `Class`, `ScheduleSlot`, `SlotClass`,
+`Professor` and `SlotProfessor` rows. It never deletes classes or student state (users, enrollments,
+exchanges, planner state, sessions), but it does prune stale schedule data for the classes Sigarra
+still reports, so reschedules do not accumulate ghost lessons. Re-running it is a no-op. Without
+`--courses` it syncs every occurrence of that academic year.
 
 ### Changing the schema
 
@@ -369,8 +411,10 @@ bun run test:coverage       # tests with coverage
 bun run typecheck           # contract:emit + tsc
 bun run lint                # oxlint
 bun run contract:emit       # regenerate contract.json + contract.d.ts
-bun run catalog:extract     # regenerate the scraper fixture from database.db
+bun run catalog:extract     # regenerate the dev fixture from the v4 database.db (repo root)
+bun run catalog:ingest      # upsert the v4 database.db into Postgres (non-destructive, production-safe)
 bun run catalog:sync-years  # repair CourseUnit.courseUnitYear from the fixture (non-destructive)
+bun run catalog:sync-classes --year 2026  # fetch classes + weekly slots from Sigarra (prunes stale slots)
 bun run db:init             # create tables on an empty DB + write the marker
 bun run db:update           # quick dev-only schema sync (no migration history)
 bun run db:seed             # seed catalog only (truncates)
