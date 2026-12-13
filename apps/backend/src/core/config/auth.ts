@@ -38,7 +38,7 @@ export type AuthConfig = {
  * Normalises a mount prefix to `''` or `/<segment>` (no trailing slash), so it
  * can be concatenated with a route path without producing `//` or `api/v1`.
  */
-function normalisePrefix(value: string): string {
+export function normalisePrefix(value: string): string {
   const trimmed = value.trim().replace(/\/+$/, '')
   if (!trimmed) return ''
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`
