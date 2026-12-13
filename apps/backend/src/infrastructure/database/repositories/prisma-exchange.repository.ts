@@ -15,6 +15,10 @@ import type {
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
   NewExchangeOffer,
+  RevalidateCycleOutcome,
+  RevalidateCycleRequest,
+  UpdateOfferMessageOutcome,
+  UpdateOfferMessageRequest,
   WithdrawClaimOutcome,
   WithdrawClaimRequest,
 } from '@/domain/ports/exchange.repository'
@@ -32,6 +36,7 @@ type ExchangeItemRow = {
   toClassId: number
   status: ExchangeItem['status']
   acceptedAt: InstantLike | null
+  statusReason: string | null
 }
 
 type ExchangeCycleRow = {
@@ -39,6 +44,7 @@ type ExchangeCycleRow = {
   status: ExchangeCycle['status']
   adminState: ExchangeCycle['adminState']
   origin: ExchangeCycle['origin']
+  lastValidatedAt: InstantLike | null
   createdAt: InstantLike
   updatedAt: InstantLike
   items: ExchangeItemRow[]
@@ -73,6 +79,7 @@ const EXCHANGE_ITEM_COLUMNS = [
   'toClassId',
   'status',
   'acceptedAt',
+  'statusReason',
 ] as const
 
 const toDate = (instant: InstantLike) => new Date(instant.epochMilliseconds)
@@ -88,6 +95,7 @@ function mapItem(row: ExchangeItemRow): ExchangeItem {
     toClassId: row.toClassId,
     status: row.status,
     acceptedAt: toNullableDate(row.acceptedAt),
+    statusReason: row.statusReason,
   }
 }
 
@@ -97,6 +105,7 @@ export function mapExchangeCycle(row: ExchangeCycleRow): ExchangeCycle {
     status: row.status,
     adminState: row.adminState,
     origin: row.origin,
+    lastValidatedAt: toNullableDate(row.lastValidatedAt),
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),
     items: row.items.map(mapItem),
@@ -447,6 +456,60 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
       })
     },
 
+    async revalidateCycle(input: RevalidateCycleRequest): Promise<RevalidateCycleOutcome> {
+      return db.transaction(async (tx): Promise<RevalidateCycleOutcome> => {
+        // Same lock as the other offer writes, so an accept or a cancel cannot
+        // interleave with the verdict.
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
+          .forNoKeyUpdate()
+          .select('id')
+          .first()
+        if (!offer) return { kind: 'offer-not-found' }
+
+        const live = await findLiveCycle(tx, offer.id)
+        if (!live) return { kind: 'no-live-cycle' }
+
+        // The caller authorised against the cycle it read. Re-claiming creates
+        // a new cycle, so a mismatch means this verdict belongs to a swap that
+        // no longer exists.
+        if (live.id !== input.cycleId) return { kind: 'cycle-changed' }
+        if (live.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+        if (input.invalidItems.length === 0) {
+          const now = Temporal.Now.instant()
+          await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ lastValidatedAt: now })
+
+          const cycle = await loadCycle(tx, live.id)
+          if (!cycle) throw new Error(`Exchange cycle ${live.id} not found after validating it`)
+
+          return { kind: 'validated', cycle }
+        }
+
+        // Cancel every move first, then overwrite the failing ones: an item is
+        // either the reason the swap died or collateral of that decision.
+        await tx.orm.public.ExchangeItem.where({ cycleId: live.id }).updateAndCount({
+          status: 'CANCELLED',
+          statusReason: input.cancellationReason,
+        })
+        for (const item of input.invalidItems) {
+          await tx.orm.public.ExchangeItem.where({
+            cycleId: live.id,
+            userId: item.userId,
+            occurrenceId: item.occurrenceId,
+            occurrenceYear: item.occurrenceYear,
+          }).update({ status: 'INVALID', statusReason: item.reason })
+        }
+
+        await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ status: 'CANCELLED' })
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({ status: 'CANCELLED' })
+
+        const cycle = await loadCycle(tx, live.id)
+        if (!cycle) throw new Error(`Exchange cycle ${live.id} not found after invalidating it`)
+
+        return { kind: 'invalidated', cycle }
+      })
+    },
+
     async createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome> {
       return db.transaction(async (tx): Promise<CreateExchangeOfferOutcome> => {
         // Serialize submissions for the same student, exactly as enrollment
@@ -497,6 +560,31 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!offer) throw new Error(`Exchange offer ${created.id} not found after creation`)
 
         return { kind: 'created', offer }
+      })
+    },
+
+    async updateMessage(input: UpdateOfferMessageRequest): Promise<UpdateOfferMessageOutcome> {
+      return db.transaction(async (tx): Promise<UpdateOfferMessageOutcome> => {
+        // Same lock as the other offer writes, so an edit is ordered against a
+        // claim, a cancel or an accept on the same offer.
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: input.offerId })
+          .forNoKeyUpdate()
+          .select('id', 'type', 'status')
+          .first()
+        if (!offer) return { kind: 'offer-not-found' }
+
+        // Only an URGENT offer carries a justification, and only while it is
+        // still open: a matched offer waits for approval and a closed one is
+        // frozen.
+        if (offer.type !== 'URGENT') return { kind: 'not-urgent', type: offer.type }
+        if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).update({ message: input.message })
+
+        const updated = await loadOffer(tx, offer.id)
+        if (!updated) throw new Error(`Exchange offer ${offer.id} not found after updating its message`)
+
+        return { kind: 'updated', offer: updated }
       })
     },
   }

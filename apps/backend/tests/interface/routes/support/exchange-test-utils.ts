@@ -1,5 +1,6 @@
 import type { AuthUser } from '@/core/auth/user'
-import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { ClassRepository, ClassWithSlots } from '@/domain/ports/class.repository'
+import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type {
   ExchangeCycle,
@@ -105,6 +106,9 @@ export function buildOffer(overrides: Partial<ExchangeRequest> = {}): ExchangeRe
 /** The instant the fake `acceptCycle` stamps on accepted items. */
 export const ACCEPTED_AT = new Date('2026-12-01T10:00:00.000Z')
 
+/** The instant the fake `revalidateCycle` stamps on a valid cycle. */
+export const REVALIDATED_AT = new Date('2026-12-11T10:00:00.000Z')
+
 /** The PENDING cycle a claim of `offer` by `secondParticipantId` produces. */
 function buildCycle(
   offer: ExchangeRequest,
@@ -118,6 +122,7 @@ function buildCycle(
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin,
+    lastValidatedAt: null,
     createdAt: now,
     updatedAt: now,
     items: [
@@ -128,6 +133,7 @@ function buildCycle(
         toClassId: offer.toClassId,
         status: 'PENDING',
         acceptedAt: null,
+        statusReason: null,
       },
       {
         ...move,
@@ -136,6 +142,7 @@ function buildCycle(
         toClassId: offer.fromClassId,
         status: 'PENDING',
         acceptedAt: null,
+        statusReason: null,
       },
     ],
   }
@@ -153,6 +160,10 @@ export type ExchangesAppOptions = {
   exchangePeriods?: ExchangePeriod[]
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
+  /** Full enrollments per user, with slots, for the revalidation timetable check. */
+  enrollments?: Record<string, StudentEnrollment[]>
+  /** Classes the revalidation joins, with their slots. */
+  classes?: ClassWithSlots[]
 }
 
 export function createExchangesApp({
@@ -160,6 +171,8 @@ export function createExchangesApp({
   offers = [],
   exchangePeriods = OPEN_PERIODS,
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
+  enrollments = {},
+  classes = [],
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   let nextId = store.size + 1
@@ -207,6 +220,18 @@ export function createExchangesApp({
       const offer = makeOffer(input, `offer-${nextId++}`)
       store.set(offer.id, offer)
       return { kind: 'created', offer }
+    },
+    // Mirrors the repository's type and status checks, which the message route
+    // relies on.
+    async updateMessage(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+      if (offer.type !== 'URGENT') return { kind: 'not-urgent', type: offer.type }
+      if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
+
+      offer.message = input.message
+      offer.updatedAt = new Date()
+      return { kind: 'updated', offer: structuredClone(offer) }
     },
     // Only the write: the use case already rejects a non-OPEN or claimed offer
     // before calling this. Flips the offer to MATCHED and attaches a PENDING
@@ -272,14 +297,59 @@ export function createExchangesApp({
       if (cycle.items.every((item) => item.status === 'ACCEPTED')) cycle.status = 'ACCEPTED'
       return { kind: 'accepted', cycle: structuredClone(cycle) }
     },
+    // Mirrors the repository's state checks and reasons, which the revalidate
+    // route relies on.
+    async revalidateCycle(input) {
+      const offer = store.get(input.offerId)
+      if (!offer) return { kind: 'offer-not-found' }
+
+      const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
+      if (!cycle) return { kind: 'no-live-cycle' }
+      if (cycle.id !== input.cycleId) return { kind: 'cycle-changed' }
+      if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+
+      if (input.invalidItems.length === 0) {
+        cycle.lastValidatedAt = REVALIDATED_AT
+        return { kind: 'validated', cycle: structuredClone(cycle) }
+      }
+
+      for (const item of cycle.items) {
+        item.status = 'CANCELLED'
+        item.statusReason = input.cancellationReason
+      }
+      for (const invalid of input.invalidItems) {
+        const item = cycle.items.find(
+          (candidate) =>
+            candidate.userId === invalid.userId &&
+            candidate.occurrenceId === invalid.occurrenceId &&
+            candidate.occurrenceYear === invalid.occurrenceYear,
+        )
+        if (!item) continue
+        item.status = 'INVALID'
+        item.statusReason = invalid.reason
+      }
+      cycle.status = 'CANCELLED'
+      offer.status = 'CANCELLED'
+      return { kind: 'invalidated', cycle: structuredClone(cycle) }
+    },
   }
 
   const enrollmentRepository: EnrollmentRepository = {
-    findByUserId: async () => [],
+    findByUserId: async (userId) => enrollments[userId] ?? [],
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+  }
+
+  const classRepository: ClassRepository = {
+    findById: async (id) => classes.find((classRow) => classRow.id === id) ?? null,
+    findByOccurrence: async (occurrenceId, occurrenceYear) =>
+      classes.filter(
+        (classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear,
+      ),
+    findStudentsByClassId: async () => [],
+    findStudentsByOccurrence: async () => [],
   }
 
   const app = createApp({
@@ -290,6 +360,7 @@ export function createExchangesApp({
       exchangePeriodsRepository: createFakeExchangePeriodsRepository({ exchangePeriods }),
       sessionRepository: createFakeSessions(sessionUser),
       userRepository: createFakeUsers(sessionUser),
+      classRepository,
     },
   })
 
