@@ -37,6 +37,19 @@ export async function listOccurrences(limit = 2): Promise<OccurrenceKey[]> {
   return picked
 }
 
+export type OccurrenceRow = OccurrenceKey & { courseId: number }
+
+/**
+ * Every occurrence row, including the same Sigarra id in different years.
+ * Use this when the test must match a query that fans out over occurrence
+ * rows (e.g. opening a course period); `listOccurrenceDetails` dedupes by id.
+ */
+export async function listOccurrenceRows(): Promise<OccurrenceRow[]> {
+  return db.orm.public.Occurrence.select('id', 'year', 'courseId')
+    .orderBy([(occurrence) => occurrence.id.asc(), (occurrence) => occurrence.year.asc()])
+    .all()
+}
+
 export type OccurrenceDetails = OccurrenceKey & {
   courseId: number
   courseUnitId: number
@@ -46,7 +59,8 @@ export type OccurrenceDetails = OccurrenceKey & {
 /**
  * Occurrence rows joined with the values the admin filters compare: the course
  * and the course unit's curricular year. One row per Sigarra id, same rule as
- * `listOccurrences`.
+ * `listOccurrences`. Deduped by id — use `listOccurrenceRows` when every
+ * `(id, year)` row matters.
  */
 export async function listOccurrenceDetails(): Promise<OccurrenceDetails[]> {
   const occurrences = await db.orm.public.Occurrence.include('courseUnit', (unit) => unit.select('courseUnitYear'))

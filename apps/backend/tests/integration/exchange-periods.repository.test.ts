@@ -9,7 +9,9 @@ import {
   deleteTestUsers,
   describeDb,
   listOccurrenceDetails,
+  listOccurrenceRows,
   type OccurrenceDetails,
+  type OccurrenceKey,
 } from './support/db-test-utils'
 
 // Exercises the real Prisma implementation of the exchange-period writes.
@@ -54,26 +56,32 @@ describeDb('exchange period repository writes against the database', () => {
   const periods = createExchangePeriodsRepository({ db })
   let occurrence: OccurrenceDetails
   let otherOccurrence: OccurrenceDetails
-  let courseOccurrences: OccurrenceDetails[]
+  let courseId: number
+  let courseOccurrences: OccurrenceKey[]
   let missingCourseId: number
 
   beforeAll(async () => {
-    const occurrences = await listOccurrenceDetails()
+    const details = await listOccurrenceDetails()
 
-    const [first, second] = occurrences
+    const [first, second] = details
     if (!first || !second) throw new Error('Run `bun run db:seed:demo` before the database tests')
     occurrence = first
     otherOccurrence = second
 
-    const byCourse = new Map<number, OccurrenceDetails[]>()
-    for (const row of occurrences) {
+    // Course fan-out writes one period per occurrence row, so count every
+    // (id, year) row — including the same Sigarra id in another year.
+    const occurrenceRows = await listOccurrenceRows()
+    const byCourse = new Map<number, OccurrenceKey[]>()
+    for (const row of occurrenceRows) {
       const assigned = byCourse.get(row.courseId)
-      if (assigned) assigned.push(row)
-      else byCourse.set(row.courseId, [row])
+      const key = { id: row.id, year: row.year }
+      if (assigned) assigned.push(key)
+      else byCourse.set(row.courseId, [key])
     }
 
     const courseEntry = [...byCourse.entries()].find(([, rows]) => rows.length >= 2)
     if (!courseEntry) throw new Error('Seed a demo course with at least two occurrences')
+    courseId = courseEntry[0]
     courseOccurrences = courseEntry[1]
 
     let candidate = 1
@@ -316,13 +324,13 @@ describeDb('exchange period repository writes against the database', () => {
   })
 
   it('opens one period per occurrence of a course', async () => {
-    const result = await periods.createForCourse({ courseId: courseOccurrences[0]!.courseId, ...PRIMARY })
+    const result = await periods.createForCourse({ courseId, ...PRIMARY })
 
     expect(result.kind).toBe('created')
     if (result.kind !== 'created') return
     expect(result.periods).toHaveLength(courseOccurrences.length)
     expect(result.periods.map((period) => [period.occurrenceId, period.occurrenceYear])).toEqual(
-      courseOccurrences.map((row) => [row.id, row.year]),
+      expect.arrayContaining(courseOccurrences.map((row) => [row.id, row.year])),
     )
   })
 
@@ -335,7 +343,7 @@ describeDb('exchange period repository writes against the database', () => {
     })
     if (created.kind !== 'created') throw new Error('the create should succeed')
 
-    expect(await periods.createForCourse({ courseId: firstOccurrence.courseId, ...INSIDE_PRIMARY })).toEqual({
+    expect(await periods.createForCourse({ courseId, ...INSIDE_PRIMARY })).toEqual({
       kind: 'overlap',
       occurrenceId: firstOccurrence.id,
       occurrenceYear: firstOccurrence.year,
