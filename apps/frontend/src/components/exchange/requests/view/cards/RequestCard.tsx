@@ -30,6 +30,7 @@ export const RequestCard = ({ mutate }: Props) => {
     setSelectAll,
     hide,
     togglePreview,
+    setHiddenRequests,
   } = useContext(ExchangeRequestCommonContext)
 
   const [hovered, setHovered] = useState<boolean>(false)
@@ -69,6 +70,7 @@ export const RequestCard = ({ mutate }: Props) => {
         description:
           'Aceita a troca na aba "Recebidos". Fica pendente até a outra pessoa a aceitar e a administração a aprovar.',
       })
+      setHiddenRequests((hidden) => new Set(hidden).add(request.id))
       mutate?.()
     } catch (error) {
       toast({
@@ -136,7 +138,7 @@ export const RequestCard = ({ mutate }: Props) => {
                       ? 'bg-red-400 cursor-not-allowed opacity-50'
                       : 'bg-green-600 text-white hover:bg-green-700 w-full'
                   }
-                  disabled={conflictSeverity}
+                  disabled={conflictSeverity || isProcessingExchangeProposal}
                 >
                   {isProcessingExchangeProposal ? <MoonLoader size={20} /> : <span>Propôr troca</span>}
                 </Button>

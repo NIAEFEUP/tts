@@ -38,7 +38,7 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
   const { trigger: acceptDirectExchange, isMutating: isAcceptingDirectExchange } = useAcceptDirectExchange(
     String(request?.id),
   )
-  // Withdraws the claim and reopens the offer. Cancelling the offer itself is the creator's call.
+  // Backs out of the swap through the claim route. Cancelling the offer itself is the creator's call.
   const { trigger: withdrawClaim, isMutating: isWithdrawingClaim } = useWithdrawExchangeClaim(String(request?.id))
 
   const showActions = !request?.accepted && requestStatus !== StudentRequestCardStatus.CANCELED
@@ -99,6 +99,7 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
                   <Button
                     type="submit"
                     size="md"
+                    disabled={isAcceptingDirectExchange || isWithdrawingClaim}
                     onClick={async (e) => {
                       e.preventDefault()
 
@@ -128,28 +129,26 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
                   <Button
                     variant="outline"
                     size="md"
+                    disabled={isAcceptingDirectExchange || isWithdrawingClaim}
                     onClick={async (e) => {
                       e.preventDefault()
 
                       try {
                         await withdrawClaim()
-                        toast({
-                          title: 'Desististe da troca.',
-                          description: 'O pedido voltou a ficar aberto a outras propostas.',
-                        })
+                        toast({ title: 'Recusaste a troca.' })
 
                         setRequestStatus(StudentRequestCardStatus.CANCELED)
                         mutate()
                       } catch (error) {
                         toast({
-                          title: 'Erro ao desistir da troca.',
+                          title: 'Erro ao recusar a troca.',
                           description: error.message,
                           variant: 'negative',
                         })
                       }
                     }}
                   >
-                    {isWithdrawingClaim ? <MoonLoader size={20} /> : <span>Desistir</span>}
+                    {isWithdrawingClaim ? <MoonLoader size={20} /> : <span>Recusar</span>}
                   </Button>
                 )}
               </form>

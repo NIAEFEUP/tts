@@ -141,36 +141,36 @@ const verifyExchangeRequest = async (token: string): Promise<boolean> => {
     })
 }
 
-const throwExchangeError = (error: unknown, fallback: string): never => {
+const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
-  throw new Error((body && exchangeErrorToText[body.code]) ?? body?.error ?? fallback)
+  throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
 }
 
 /** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
 const cancelOffer = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).delete()
-  if (error) throwExchangeError(error, 'Erro ao cancelar o pedido.')
+  if (error) throwExchangeError(error)
   return data
 }
 
 /** Withdraws the claim on an offer, which reopens it. The claimer backs out, or the creator rejects the claim. */
 const withdrawClaim = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).claim.delete()
-  if (error) throwExchangeError(error, 'Erro ao desistir da troca.')
+  if (error) throwExchangeError(error)
   return data
 }
 
 /** Accepts the session user's side of the swap the offer produced. */
 const acceptExchange = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).accept.post()
-  if (error) throwExchangeError(error, 'Erro ao aceitar a troca.')
+  if (error) throwExchangeError(error)
   return data
 }
 
 /** Claims a marketplace offer for the session user. */
 const claimOffer = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).claim.post()
-  if (error) throwExchangeError(error, 'Erro ao propor a troca.')
+  if (error) throwExchangeError(error)
   return data
 }
 

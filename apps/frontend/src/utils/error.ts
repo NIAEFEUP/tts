@@ -14,6 +14,9 @@ export const exchangeErrorToText: Record<string, string> = {
   'exchange-period-closed': 'O período de trocas desta unidade curricular está encerrado.',
   forbidden: 'Não tens permissão para fazer isto neste pedido.',
   'not-found': 'Este pedido já não existe.',
+  'invalid-permutation': 'Esta troca não é válida.',
+  'validation-error': 'O pedido não é válido.',
+  unauthorized: 'A tua sessão expirou. Inicia sessão novamente.',
 }
 
 export const enrollmentErrorToText: Record<string, string> = {

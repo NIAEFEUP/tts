@@ -191,6 +191,7 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
           <Button
             variant="destructive"
             size="md"
+            disabled={cancelingMarketplaceExchange}
             onClick={async () => {
               try {
                 await cancelMarketplaceExchange()
