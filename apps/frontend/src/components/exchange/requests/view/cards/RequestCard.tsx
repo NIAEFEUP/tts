@@ -1,7 +1,6 @@
 import { useContext, useState, useEffect } from 'react'
 import { Button } from '../../../../ui/new/button'
 import { Card, CardContent, CardFooter } from '../../../../ui/card'
-import { Checkbox } from '../../../../ui/new/checkbox'
 import { Divider } from '../../../../ui/new/divider'
 import { ListRequestChanges, OptionOrder } from './ListRequestChanges'
 import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeRequestCommonContext'
@@ -26,7 +25,6 @@ export const RequestCard = ({ mutate }: Props) => {
     setOpen,
     selectedOptions,
     setSelectedOptions,
-    selectAll,
     setSelectAll,
     hide,
     togglePreview,
@@ -47,19 +45,6 @@ export const RequestCard = ({ mutate }: Props) => {
     }
   }, [chosenRequest])
 
-  const handleSelectAll = () => {
-    const newState = !selectAll
-    setSelectAll(newState)
-
-    for (const key of selectedOptions.keys()) {
-      selectedOptions.set(key, newState)
-    }
-
-    const newSelectedOptions = new Map(selectedOptions)
-    setSelectedOptions(newSelectedOptions)
-    togglePreview(newSelectedOptions)
-  }
-
   const submitExchange = async (e) => {
     e.preventDefault()
 
@@ -70,6 +55,8 @@ export const RequestCard = ({ mutate }: Props) => {
         description:
           'Aceita a troca na aba "Recebidos". Fica pendente até a outra pessoa a aceitar e a administração a aprovar.',
       })
+      // Closing restores the schedule before the card is hidden and refetched away.
+      setOpen(false)
       setHiddenRequests((hidden) => new Set(hidden).add(request.id))
       mutate?.()
     } catch (error) {
@@ -111,6 +98,7 @@ export const RequestCard = ({ mutate }: Props) => {
                 setSelectAll={setSelectAll}
                 togglePreview={togglePreview}
                 type={'marketplaceexchange'}
+                showChooseCheckbox={false}
                 optionOrder={OptionOrder.FROM_TO}
               />
             ))}
@@ -122,12 +110,6 @@ export const RequestCard = ({ mutate }: Props) => {
           )}
           <CardFooter className={open ? '' : 'hidden'}>
             <div className="flex flex-col w-full space-y-3">
-              <div className="flex flex-row items-center justify-center gap-x-2">
-                <Checkbox id={`select-all-${request.id}`} checked={selectAll} onChange={handleSelectAll} />
-                <label htmlFor={`select-all-${request.id}`} className="text-sm cursor-pointer select-none">
-                  Selecionar todas
-                </label>
-              </div>
               <form className="flex justify-center">
                 <Button
                   type="submit"

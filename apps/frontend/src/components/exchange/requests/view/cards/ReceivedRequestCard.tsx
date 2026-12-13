@@ -41,7 +41,7 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
   // Backs out of the swap through the claim route. Cancelling the offer itself is the creator's call.
   const { trigger: withdrawClaim, isMutating: isWithdrawingClaim } = useWithdrawExchangeClaim(String(request?.id))
 
-  const showActions = !request?.accepted && requestStatus !== StudentRequestCardStatus.CANCELED
+  const showActions = !request?.accepted && !request?.canceled && requestStatus !== StudentRequestCardStatus.CANCELED
 
   return (
     <>
