@@ -53,11 +53,23 @@ const app = createApp({ repositories: { facultyRepository: fakeRepository } })
   .get('/bad-response', () => ({ id: 'not-a-number' }) as unknown as { id: number }, {
     response: t.Object({ id: t.Number() }),
   })
+  .get('/status-bad-request', () => {
+    throw status(400)
+  })
   .get('/status-bare', () => {
     throw status(401)
   })
+  .get('/status-forbidden', () => {
+    throw status(403)
+  })
   .get('/status-body', () => {
     throw status(403, { error: 'not an admin of this course', code: 'forbidden' })
+  })
+  .get('/status-not-found', () => {
+    throw status(404)
+  })
+  .get('/status-conflict', () => {
+    throw status(409)
   })
   .get('/status-unmapped', () => {
     throw status(429)
@@ -190,11 +202,21 @@ describe('error handler', () => {
     expect(body).toEqual({ error: 'Route not found', code: ErrorCode.notFound })
   })
 
-  it("Elysia's throw status(n) keeps its status and derives the code", async () => {
-    const bare = await get('/status-bare')
+  it("Elysia's bare status(n) keeps its status and derives the documented code", async () => {
+    const cases: Array<[path: string, expectedStatus: number, expectedBody: object]> = [
+      ['/status-bad-request', 400, { error: 'Invalid request', code: ErrorCode.badRequest }],
+      ['/status-bare', 401, { error: 'Authentication required', code: ErrorCode.unauthorized }],
+      ['/status-forbidden', 403, { error: 'Not allowed', code: ErrorCode.forbidden }],
+      ['/status-not-found', 404, { error: 'Resource not found', code: ErrorCode.notFound }],
+      ['/status-conflict', 409, { error: 'Resource conflicts with its current state', code: ErrorCode.conflict }],
+    ]
 
-    expect(bare.status).toBe(401)
-    expect(bare.body).toEqual({ error: 'Authentication required', code: ErrorCode.unauthorized })
+    for (const [path, expectedStatus, expectedBody] of cases) {
+      const { status: result, body } = await get(path)
+
+      expect(result).toBe(expectedStatus)
+      expect(body).toEqual(expectedBody)
+    }
   })
 
   it("throw status(n, body) keeps the route's own error body", async () => {

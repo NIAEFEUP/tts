@@ -403,6 +403,20 @@ describe('courses routes', () => {
 })
 ```
 
+**Test layers and ownership:**
+
+Route tests and repository tests answer different questions; don't let one pretend to be the other.
+
+| Layer             | Lives in                                          | Owns                                                                                                                |
+| ----------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Route / HTTP      | `tests/interface/**` (fake repositories)          | status codes, request validation, response shapes, auth, and which repository method is called with which arguments |
+| Repository / DB   | `tests/integration/**` (real PostgreSQL)          | filters, joins, ordering, pagination, transactions, locks, rollback, and cascades                                   |
+| Domain / use-case | `tests/domain/**`, `tests/application/**` (stubs) | business rules and branch decisions, without HTTP or SQL                                                            |
+
+A fake in `tests/interface/routes/support/*` must not be the only proof of a rule that belongs to a repository. If a fake implements filtering, ordering, dedupe, joins, or a state transition, the real rule needs a DB test — or the fake must stop implementing it. Route tests should assert that the route forwards the right input and serialises the result; they do not re-prove the fake's query semantics.
+
+Repository suites are opt-in: `bun run test` skips them, `bun run test:db` runs them against a seeded Postgres (`bun run db:seed:demo`), and CI's `db-tests` job runs the same command. Shared DB fixtures live in `tests/integration/support/db-test-utils.ts`.
+
 Full conventions — runner, structure, shared helpers, and what not to duplicate — live in `AGENTS.md` → Testing.
 
 **Regression tests:** an ordinary `bun:test` suite that protects a _fixed bug_ instead of a unit. A normal test states intended behaviour; a regression test is pinned to the issue that broke it and must fail before the fix — revert only `apps/backend/src/`, watch it go red, restore. `bun run test` runs them like everything else; the tag exists so the subset can be run on its own.

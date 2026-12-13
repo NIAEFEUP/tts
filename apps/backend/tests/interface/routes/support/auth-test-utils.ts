@@ -56,6 +56,16 @@ export function createFakeIdentityProvider(user: AuthUser = TEST_USER): Identity
   }
 }
 
+/** An OIDC provider whose code exchange fails, for the callback's 502 branch. */
+export function createFailingIdentityProvider(error: Error = new Error('Sigarra OIDC is down')): IdentityProvider {
+  return {
+    authorizationUrl: ({ state }) => `https://idp.test/authorize?state=${state}`,
+    exchangeCodeForUser: async () => {
+      throw error
+    },
+  }
+}
+
 export function createFakeUsers(user: AuthUser = TEST_USER): UserRepository {
   return {
     upsertFromClaims: async () => user,
@@ -92,8 +102,18 @@ export function createFakeDevAuthenticator(name: string | null = TEST_USER.name)
   }
 }
 
+/** A Sigarra username/password authenticator that rejects every login. */
+export function createRejectingDevAuthenticator(): DevAuthenticator {
+  return {
+    authenticate: async () => null,
+  }
+}
+
+/** The headers-bearing shape shared by `Response` and the test `ApiResponse`. */
+type ResponseHeaders = { headers: Headers }
+
 /** Value of `name` in the `Set-Cookie` headers of `response`, or `null`. */
-export function getCookie(response: Response, name: string): string | null {
+export function getCookie(response: ResponseHeaders, name: string): string | null {
   for (const header of response.headers.getSetCookie()) {
     const [pair] = header.split(';')
     const [key] = pair.split('=')
@@ -105,7 +125,7 @@ export function getCookie(response: Response, name: string): string | null {
 }
 
 /** Full `Set-Cookie` header for `name` in `response`, or `null` (attributes included). */
-export function getSetCookie(response: Response, name: string): string | null {
+export function getSetCookie(response: ResponseHeaders, name: string): string | null {
   return response.headers.getSetCookie().find((header) => header.startsWith(`${name}=`)) ?? null
 }
 
