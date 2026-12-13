@@ -1,0 +1,71 @@
+[
+  {
+    "id": "column.public.CourseUnit.sigarraUcId",
+    "label": "Add column \"sigarraUcId\" to \"CourseUnit\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "sigarraUcId",
+        "table": "CourseUnit"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"sigarraUcId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "CourseUnit", "sigarraUcId"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"sigarraUcId\"",
+        "sql": "ALTER TABLE \"public\".\"CourseUnit\" ADD COLUMN \"sigarraUcId\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"sigarraUcId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "CourseUnit", "sigarraUcId"]
+      }
+    ]
+  },
+  {
+    "id": "index.CourseUnit.CourseUnit_sigarraUcId_idx_12931da4",
+    "label": "Create index \"CourseUnit_sigarraUcId_idx_12931da4\" on \"CourseUnit\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "CourseUnit_sigarraUcId_idx_12931da4",
+        "table": "CourseUnit"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"CourseUnit_sigarraUcId_idx_12931da4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"CourseUnit_sigarraUcId_idx_12931da4\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"CourseUnit_sigarraUcId_idx_12931da4\"",
+        "sql": "CREATE INDEX \"CourseUnit_sigarraUcId_idx_12931da4\" ON \"public\".\"CourseUnit\" (\"sigarraUcId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"CourseUnit_sigarraUcId_idx_12931da4\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"CourseUnit_sigarraUcId_idx_12931da4\""]
+      }
+    ]
+  }
+]
