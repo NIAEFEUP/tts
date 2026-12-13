@@ -1,0 +1,37 @@
+[
+  {
+    "id": "index.EnrollmentRequestOption.EnrollmentRequestOption_occurrenceId_idx_9f58affe",
+    "label": "Create index \"EnrollmentRequestOption_occurrenceId_idx_9f58affe\" on \"EnrollmentRequestOption\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "EnrollmentRequestOption_occurrenceId_idx_9f58affe",
+        "table": "EnrollmentRequestOption"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"EnrollmentRequestOption_occurrenceId_idx_9f58affe\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"EnrollmentRequestOption_occurrenceId_idx_9f58affe\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"EnrollmentRequestOption_occurrenceId_idx_9f58affe\"",
+        "sql": "CREATE INDEX \"EnrollmentRequestOption_occurrenceId_idx_9f58affe\" ON \"public\".\"EnrollmentRequestOption\" (\"occurrenceId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"EnrollmentRequestOption_occurrenceId_idx_9f58affe\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"EnrollmentRequestOption_occurrenceId_idx_9f58affe\""]
+      }
+    ]
+  }
+]

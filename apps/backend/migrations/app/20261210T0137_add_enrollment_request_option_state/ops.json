@@ -1,0 +1,146 @@
+[
+  {
+    "id": "dropCheckConstraint.EnrollmentRequest.EnrollmentRequest_adminState_check_49a4ff70",
+    "label": "Drop check constraint \"EnrollmentRequest_adminState_check_49a4ff70\" on \"EnrollmentRequest\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "EnrollmentRequest_adminState_check_49a4ff70",
+        "table": "EnrollmentRequest"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"EnrollmentRequest_adminState_check_49a4ff70\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["EnrollmentRequest_adminState_check_49a4ff70", "public", "\"public\".\"EnrollmentRequest\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"EnrollmentRequest_adminState_check_49a4ff70\"",
+        "sql": "ALTER TABLE \"public\".\"EnrollmentRequest\" DROP CONSTRAINT \"EnrollmentRequest_adminState_check_49a4ff70\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"EnrollmentRequest_adminState_check_49a4ff70\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["EnrollmentRequest_adminState_check_49a4ff70", "public", "\"public\".\"EnrollmentRequest\""]
+      }
+    ]
+  },
+  {
+    "id": "column.public.EnrollmentRequestOption.adminState",
+    "label": "Add column \"adminState\" to \"EnrollmentRequestOption\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "adminState",
+        "table": "EnrollmentRequestOption"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"adminState\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "EnrollmentRequestOption", "adminState"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"adminState\"",
+        "sql": "ALTER TABLE \"public\".\"EnrollmentRequestOption\" ADD COLUMN \"adminState\" text DEFAULT 'UNTREATED' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"adminState\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "EnrollmentRequestOption", "adminState"]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.EnrollmentRequest.EnrollmentRequest_adminState_check_f04e0819",
+    "label": "Add check constraint \"EnrollmentRequest_adminState_check_f04e0819\" on \"EnrollmentRequest\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "EnrollmentRequest_adminState_check_f04e0819",
+        "table": "EnrollmentRequest"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"EnrollmentRequest_adminState_check_f04e0819\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["EnrollmentRequest_adminState_check_f04e0819", "public", "\"public\".\"EnrollmentRequest\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"EnrollmentRequest_adminState_check_f04e0819\"",
+        "sql": "ALTER TABLE \"public\".\"EnrollmentRequest\" ADD CONSTRAINT \"EnrollmentRequest_adminState_check_f04e0819\" CHECK (\"adminState\" IN ('UNTREATED', 'TREATED', 'REJECTED', 'AWAITING_INFORMATION', 'PARTIALLY_TREATED'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"EnrollmentRequest_adminState_check_f04e0819\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["EnrollmentRequest_adminState_check_f04e0819", "public", "\"public\".\"EnrollmentRequest\""]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.EnrollmentRequestOption.EnrollmentRequestOption_adminState_check_3bf5f604",
+    "label": "Add check constraint \"EnrollmentRequestOption_adminState_check_3bf5f604\" on \"EnrollmentRequestOption\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "EnrollmentRequestOption_adminState_check_3bf5f604",
+        "table": "EnrollmentRequestOption"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"EnrollmentRequestOption_adminState_check_3bf5f604\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "EnrollmentRequestOption_adminState_check_3bf5f604",
+          "public",
+          "\"public\".\"EnrollmentRequestOption\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"EnrollmentRequestOption_adminState_check_3bf5f604\"",
+        "sql": "ALTER TABLE \"public\".\"EnrollmentRequestOption\" ADD CONSTRAINT \"EnrollmentRequestOption_adminState_check_3bf5f604\" CHECK (\"adminState\" IN ('UNTREATED', 'TREATED', 'REJECTED'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"EnrollmentRequestOption_adminState_check_3bf5f604\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "EnrollmentRequestOption_adminState_check_3bf5f604",
+          "public",
+          "\"public\".\"EnrollmentRequestOption\""
+        ]
+      }
+    ]
+  }
+]
