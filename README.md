@@ -408,6 +408,7 @@ bun run start               # production server
 bun run test                # run tests (bun test)
 bun run test:watch          # tests in watch mode
 bun run test:coverage       # tests with coverage
+bun run test:regression     # only regression tests (#<issue>)
 bun run typecheck           # contract:emit + tsc
 bun run lint                # oxlint
 bun run contract:emit       # regenerate contract.json + contract.d.ts

@@ -81,14 +81,18 @@ describe('exchange withdraw-claim routes', () => {
     expect(body).toMatchObject({ code: 'no-pending-cycle' })
   })
 
-  it('answers 409, not 403, when the claimer withdraws twice', async () => {
-    const { del } = createExchangesApp({ sessionUser: CLAIMER, offers: [buildClaimedOffer()] })
+  describe('regression #868', () => {
+    // https://github.com/NIAEFEUP/tts/issues/868 — a repeated withdrawal answered
+    // 403, because once the claim is gone the claimer is no longer the claimer.
+    it('answers 409, not 403, when the claimer withdraws twice', async () => {
+      const { del } = createExchangesApp({ sessionUser: CLAIMER, offers: [buildClaimedOffer()] })
 
-    expect((await del(WITHDRAW_PATH)).status).toBe(200)
-    const { status, body } = await del(WITHDRAW_PATH)
+      expect((await del(WITHDRAW_PATH)).status).toBe(200)
+      const { status, body } = await del(WITHDRAW_PATH)
 
-    expect(status).toBe(409)
-    expect(body).toMatchObject({ code: 'no-pending-cycle' })
+      expect(status).toBe(409)
+      expect(body).toMatchObject({ code: 'no-pending-cycle' })
+    })
   })
 
   it('answers 409 once every participant has accepted the swap', async () => {

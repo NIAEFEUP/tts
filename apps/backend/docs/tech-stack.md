@@ -356,25 +356,26 @@ tests/
 │   └── main.test.ts                    # composition root
 ├── core/
 │   └── nmec.test.ts                    # pure helpers
-├── frontend-integration.test.ts        # cross-origin/CORS regression guard
-└── interface/
-    ├── middleware/
-    │   └── error-handler.test.ts
-    ├── plugins/
-    │   └── openapi.test.ts
-    └── routes/
-        ├── support/                    # shared helpers, not test suites
-        │   ├── auth-test-utils.ts      # test user, config, session/IdP fakes
-        │   └── catalog-test-utils.ts   # catalog fixtures, fake repos, createCatalogApp()
-        ├── auth/
-        │   ├── auth.routes.test.ts
-        │   └── auth-compat.routes.test.ts
-        ├── catalog/
-        │   ├── courses.test.ts
-        │   ├── faculties.test.ts
-        │   ├── course-units.test.ts
-        │   └── occurrences.test.ts     # planned
-        └── ...                         # one folder per route group (users, exchanges, admin, …)
+├── interface/
+│   ├── middleware/
+│   │   └── error-handler.test.ts
+│   ├── plugins/
+│   │   └── openapi.test.ts
+│   └── routes/
+│       ├── support/                    # shared helpers, not test suites
+│       │   ├── auth-test-utils.ts      # test user, config, session/IdP fakes
+│       │   └── catalog-test-utils.ts   # catalog fixtures, fake repos, createCatalogApp()
+│       ├── auth/
+│       │   ├── auth.routes.test.ts
+│       │   └── auth-compat.routes.test.ts
+│       ├── catalog/
+│       │   ├── courses.test.ts
+│       │   ├── faculties.test.ts
+│       │   ├── course-units.test.ts
+│       │   └── occurrences.test.ts     # planned
+│       └── ...                         # one folder per route group (users, exchanges, admin, …)
+└── regression/                         # cross-cutting regressions only, not layer tests
+    └── frontend-integration.test.ts    # CORS guard for the frontend origin (#823)
 ```
 
 Route tests are grouped by feature under `tests/interface/routes/`. That grouping is ahead of `src/interface/routes/`, which still keeps catalog routes flat (`courses.routes.ts`, `faculties.routes.ts`), so don't read the two trees as a 1:1 mirror. Shared fixtures and fakes go in `support/` (files are not named `*.test.ts`, so Bun never runs them as suites). One `describe` per file, `it` per case.
@@ -418,14 +419,37 @@ Repository suites are opt-in: `bun run test` skips them, `bun run test:db` runs 
 
 Full conventions — runner, structure, shared helpers, and what not to duplicate — live in `AGENTS.md` → Testing.
 
+**Regression tests:** an ordinary `bun:test` suite that protects a _fixed bug_ instead of a unit. A normal test states intended behaviour; a regression test is pinned to the issue that broke it and must fail before the fix — revert only `apps/backend/src/`, watch it go red, restore. `bun run test` runs them like everything else; the tag exists so the subset can be run on its own.
+
+- **Where:** the test's normal layer folder (`tests/domain`, `tests/application`, `tests/interface`, `tests/infrastructure`). Do not add a parallel `tests/regression/` entry for a layer test — that folder is reserved for cross-cutting tests that boot the whole app (CORS, boot wiring), e.g. `tests/regression/frontend-integration.test.ts`.
+- **Naming:** `regression #<issue>` — a nested `describe` when the case is a whole suite, or an `it('regression #<issue>: …')` title when one case in a suite is the regression. Link the issue in a comment and keep the file's top-level `describe` named after the unit under test.
+
+**Example:**
+
+```typescript
+// tests/interface/routes/exchanges/withdraw-claim.test.ts
+describe('exchange withdraw-claim routes', () => {
+  describe('regression #868', () => {
+    // https://github.com/NIAEFEUP/tts/issues/868 — a repeated withdrawal answered
+    // 403, because once the claim is gone the claimer is no longer the claimer.
+    it('answers 409, not 403, when the claimer withdraws twice', async () => {
+      // ...
+    })
+  })
+})
+```
+
+`bun run test:regression` runs only the tagged tests — a local and review convenience, not a CI job, since CI keeps running the full suite. A run that prints `0 pass` means no title matched: the tag is missing or misspelled.
+
 **Scripts:**
 
 ```json
 {
   "scripts": {
-    "test": "bun test",
-    "test:watch": "bun test --watch",
-    "test:coverage": "bun test --coverage"
+    "test": "varlock run -- bun test",
+    "test:watch": "varlock run -- bun test --watch",
+    "test:coverage": "varlock run -- bun test --coverage",
+    "test:regression": "varlock run -- bun test -t 'regression #'"
   }
 }
 ```
