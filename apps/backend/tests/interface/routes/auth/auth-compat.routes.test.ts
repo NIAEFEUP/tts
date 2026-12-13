@@ -13,6 +13,7 @@ import {
   createTestAuthConfig,
   getCookie,
 } from '../support/auth-test-utils'
+import { createRequester } from '../support/http-test-utils'
 
 // The legacy frontend shims share the same fake repositories and config as the
 // canonical auth tests (`auth-test-utils`); only the routes under test differ.
@@ -34,43 +35,36 @@ function buildApp(
 
 describe('auth compat routes', () => {
   it('aliases the legacy login link to the canonical route', async () => {
-    const app = buildApp()
-    const res = await app.handle(
-      new Request('http://localhost/oidc-auth/authenticate/?return_to=http://localhost:3100/x'),
-    )
+    const { get } = createRequester(buildApp())
+    const res = await get('/oidc-auth/authenticate/?return_to=http://localhost:3100/x')
 
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe(
-      'http://localhost/v1/auth/login?return_to=http%3A%2F%2Flocalhost%3A3100%2Fx',
-    )
+    expect(res.location).toBe('http://localhost/v1/auth/login?return_to=http%3A%2F%2Flocalhost%3A3100%2Fx')
   })
 
   it('prepends the deployment mount prefix to the canonical login link', async () => {
-    const app = buildApp({ publicApiPrefix: '/api' })
-    const res = await app.handle(new Request('http://tts.niaefeup.pt/oidc-auth/authenticate/'))
+    const { get } = createRequester(buildApp({ publicApiPrefix: '/api' }))
+    const res = await get('/oidc-auth/authenticate/', { origin: 'http://tts.niaefeup.pt' })
 
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('http://tts.niaefeup.pt/api/v1/auth/login')
+    expect(res.location).toBe('http://tts.niaefeup.pt/api/v1/auth/login')
   })
 
   it('keeps the https scheme when behind a TLS proxy', async () => {
-    const app = buildApp()
-    const res = await app.handle(
-      new Request('http://tts-dev.niaefeup.pt/oidc-auth/authenticate/', {
-        headers: { 'x-forwarded-proto': 'https' },
-      }),
-    )
+    const { get } = createRequester(buildApp())
+    const res = await get('/oidc-auth/authenticate/', {
+      origin: 'http://tts-dev.niaefeup.pt',
+      headers: { 'x-forwarded-proto': 'https' },
+    })
 
-    expect(res.headers.get('location')).toBe('https://tts-dev.niaefeup.pt/v1/auth/login')
+    expect(res.location).toBe('https://tts-dev.niaefeup.pt/v1/auth/login')
   })
 
   it('returns the legacy session shape at /auth/info/', async () => {
-    const app = buildApp()
-    const res = await app.handle(
-      new Request('http://localhost/auth/info/', { headers: { cookie: `session=${TEST_SESSION_TOKEN}` } }),
-    )
+    const { get } = createRequester(buildApp())
+    const res = await get('/auth/info/', { cookie: `session=${TEST_SESSION_TOKEN}` })
 
-    expect(await res.json()).toEqual({
+    expect(res.body).toEqual({
       signed: true,
       username: USER.id,
       name: USER.name,
@@ -80,84 +74,61 @@ describe('auth compat routes', () => {
   })
 
   it('reports anonymous at /auth/info/ without a session', async () => {
-    const app = buildApp()
-    const res = await app.handle(new Request('http://localhost/auth/info/'))
+    const { get } = createRequester(buildApp())
+    const res = await get('/auth/info/', { authenticated: false })
 
-    expect(await res.json()).toEqual({ signed: false })
+    expect(res.body).toEqual({ signed: false })
   })
 
   it('hides /sigarra_login/ unless enabled', async () => {
-    const app = buildApp()
-    const res = await app.handle(
-      new Request('http://localhost/sigarra_login/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'up1', password: 'pw' }),
-      }),
-    )
+    const { post } = createRequester(buildApp())
+    const res = await post('/sigarra_login/', { body: { username: 'up1', password: 'pw' } })
 
     expect(res.status).toBe(404)
   })
 
   it('issues a session through /sigarra_login/ when enabled', async () => {
-    const app = buildApp({ devLoginEnabled: true })
-    const res = await app.handle(
-      new Request('http://localhost/sigarra_login/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'up1', password: 'pw' }),
-      }),
-    )
+    const { post } = createRequester(buildApp({ devLoginEnabled: true }))
+    const res = await post('/sigarra_login/', { body: { username: 'up1', password: 'pw' } })
 
     expect(res.status).toBe(200)
     expect(getCookie(res, 'session')).toBeTruthy()
   })
 
   it('revokes the session at /oidc-auth/logout/', async () => {
-    const app = buildApp()
-    const res = await app.handle(
-      new Request('http://localhost/oidc-auth/logout/', {
-        method: 'POST',
-        headers: { cookie: `session=${TEST_SESSION_TOKEN}` },
-      }),
-    )
+    const { get, post } = createRequester(buildApp())
+    const res = await post('/oidc-auth/logout/', { cookie: `session=${TEST_SESSION_TOKEN}` })
 
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ signed: false })
+    expect(res.body).toEqual({ signed: false })
     expect(getCookie(res, 'session')).toBe('')
 
-    const info = await app.handle(
-      new Request('http://localhost/auth/info/', { headers: { cookie: `session=${TEST_SESSION_TOKEN}` } }),
-    )
-    expect(await info.json()).toEqual({ signed: false })
+    const info = await get('/auth/info/', { cookie: `session=${TEST_SESSION_TOKEN}` })
+    expect(info.body).toEqual({ signed: false })
   })
 
   it('reports /sigarra_login/ as unconfigured when no credentials exist', async () => {
-    const app = buildApp({ devLoginEnabled: true, devAccount: { username: '', password: '' } })
-    const res = await app.handle(new Request('http://localhost/sigarra_login/', { method: 'POST' }))
+    const { post } = createRequester(buildApp({ devLoginEnabled: true, devAccount: { username: '', password: '' } }))
+    const res = await post('/sigarra_login/')
 
     expect(res.status).toBe(503)
-    expect(await res.json()).toEqual({
+    expect(res.body).toEqual({
       error: 'Dev login is not configured (set SIGARRA_USERNAME / SIGARRA_PASSWORD)',
       code: 'dev-login-not-configured',
     })
   })
 
   it('answers invalid-credentials when Sigarra rejects /sigarra_login/', async () => {
-    const app = buildApp(
-      { devLoginEnabled: true, devAccount: { username: 'up1', password: 'pw' } },
-      { devAuthenticator: createRejectingDevAuthenticator() },
+    const { post } = createRequester(
+      buildApp(
+        { devLoginEnabled: true, devAccount: { username: 'up1', password: 'pw' } },
+        { devAuthenticator: createRejectingDevAuthenticator() },
+      ),
     )
-    const res = await app.handle(
-      new Request('http://localhost/sigarra_login/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'up1', password: 'pw' }),
-      }),
-    )
+    const res = await post('/sigarra_login/', { body: { username: 'up1', password: 'pw' } })
 
     expect(res.status).toBe(401)
-    expect(await res.json()).toEqual({
+    expect(res.body).toEqual({
       error: 'Invalid Sigarra credentials',
       code: 'invalid-credentials',
     })
