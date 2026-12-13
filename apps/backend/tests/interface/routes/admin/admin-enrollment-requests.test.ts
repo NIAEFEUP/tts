@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import { COURSE_UNITS, FORBIDDEN_BODY, OCCURRENCES, UNAUTHORIZED_BODY } from '../support/catalog-test-utils'
+import {
+  COURSE_UNITS,
+  FORBIDDEN_BODY,
+  OCCURRENCES,
+  UNAUTHORIZED_BODY,
+  VALIDATION_ERROR_BODY,
+} from '../support/catalog-test-utils'
 import { TEST_USER } from '../support/auth-test-utils'
 import { fakeClassIds, fakeUserName } from '../support/admin-test-utils'
 import type { FakeEnrollment } from '../support/admin-test-utils'
@@ -298,6 +304,17 @@ describe('admin enrollment requests routes', () => {
       const mixed = await request('GET', `${LIST}?activeStates=UNTREATED,PENDNG`)
       expect(mixed.status).toBe(400)
       expect(errorCode(mixed.body)).toBe('invalid-active-states')
+    })
+
+    it('rejects out-of-range pagination before reaching the repository', async () => {
+      const { request } = createEnrollmentRequestsApp({ role: 'ADMIN' })
+
+      for (const query of ['page=0', 'page=1.5', 'page=nope', 'page_size=0', 'page_size=101', 'page_size=nope']) {
+        const { status, body } = await request('GET', `${LIST}?${query}`)
+
+        expect(status).toBe(422)
+        expect(body).toEqual(VALIDATION_ERROR_BODY)
+      }
     })
   })
 

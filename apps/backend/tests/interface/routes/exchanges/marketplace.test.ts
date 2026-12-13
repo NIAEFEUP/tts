@@ -42,7 +42,7 @@ describe('marketplace routes', () => {
 
   registerCatalogAuthGuard(app, ['/v1/exchanges?type=MARKETPLACE'])
 
-  it('lists open offers of other students, newest first, with ISO dates and pagination metadata', async () => {
+  it('serialises the marketplace page and forwards the viewer and filters', async () => {
     const { status, contentType, body } = await get('/v1/exchanges?type=MARKETPLACE')
 
     expect(status).toBe(200)
@@ -105,7 +105,10 @@ describe('marketplace routes', () => {
     ['an unknown status', 'type=MARKETPLACE&status=PENDING'],
     ['a non-numeric occurrence', 'type=MARKETPLACE&occurrence=abc'],
     ['a page below 1', 'type=MARKETPLACE&page=0'],
+    ['a non-integer page', 'type=MARKETPLACE&page=1.5'],
+    ['a limit below 1', 'type=MARKETPLACE&limit=0'],
     ['a limit above 100', 'type=MARKETPLACE&limit=101'],
+    ['a non-integer limit', 'type=MARKETPLACE&limit=1.5'],
     ['an occurrence above int4', 'type=MARKETPLACE&occurrence=2147483648'],
     ['non-numeric course unit ids', 'type=MARKETPLACE&courseUnitNameFilter=BD,COMP'],
     ['a course unit id above int4', 'type=MARKETPLACE&courseUnitNameFilter=1,2147483648'],

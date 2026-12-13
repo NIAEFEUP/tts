@@ -182,7 +182,7 @@ describe('exchange routes', () => {
     expect(mapped.cycle?.id).toBe('cycle-live')
   })
 
-  it('lists the authenticated user exchanges with all filters and pagination', async () => {
+  it('forwards the user and filters to the exchange query and serialises the page', async () => {
     let receivedUserId = ''
     let receivedFilters: unknown
     const { get } = createUsersApp(
@@ -248,6 +248,17 @@ describe('exchange routes', () => {
 
     expect(status).toBe(422)
     expect(body).toEqual(VALIDATION_ERROR_BODY)
+  })
+
+  it('rejects out-of-range pagination with a validation error', async () => {
+    const { get } = createUsersApp()
+
+    for (const query of ['page=0', 'page=1.5', 'page=nope', 'limit=0', 'limit=101', 'limit=nope']) {
+      const { status, body } = await get(`/v1/users/me/exchanges?${query}`)
+
+      expect(status).toBe(422)
+      expect(body).toEqual(VALIDATION_ERROR_BODY)
+    }
   })
 
   it('rejects anonymous callers', async () => {

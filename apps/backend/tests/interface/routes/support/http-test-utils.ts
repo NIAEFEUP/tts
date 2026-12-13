@@ -25,6 +25,8 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 export type ApiResponse = {
   status: number
   contentType: string
+  /** Response headers, for cookie and other transport-level assertions. */
+  headers: Headers
   /** Absolute `Location` of a `201`, or `null` when the route did not set one. */
   location: string | null
   /** Parsed JSON, or `null` when the response carries no JSON body (`204`, HTML error pages). */
@@ -37,6 +39,8 @@ export type RequestOptions = {
   body?: unknown
   /** Extra request headers, merged last so they can override the defaults. */
   headers?: Record<string, string>
+  /** Origin to send the request to; defaults to `http://localhost`. */
+  origin?: string
   /** Cookie header to send. Defaults to the signed-in test session; `null` sends none. */
   cookie?: string | null
   /** Set to `false` to send no cookie. Ignored when `cookie` is given. */
@@ -50,12 +54,12 @@ const DEFAULT_COOKIE = `session=${TEST_SESSION_TOKEN}`
  * is JSON, so a `204` or a text/HTML error page does not throw.
  */
 export async function request(app: HttpApp, path: string, options: RequestOptions = {}): Promise<ApiResponse> {
-  const { method = 'GET', body, headers = {}, cookie, authenticated = true } = options
+  const { method = 'GET', body, headers = {}, origin = 'http://localhost', cookie, authenticated = true } = options
   const cookieHeader = cookie !== undefined ? cookie : authenticated ? DEFAULT_COOKIE : null
   const hasBody = body !== undefined
 
   const response = await app.handle(
-    new Request(`http://localhost${path}`, {
+    new Request(`${origin}${path}`, {
       method,
       headers: {
         ...(cookieHeader ? { cookie: cookieHeader } : {}),
@@ -71,6 +75,7 @@ export async function request(app: HttpApp, path: string, options: RequestOption
   return {
     status: response.status,
     contentType,
+    headers: response.headers,
     location: response.headers.get('location'),
     // Only parse what claims to be JSON: an empty 204 or an HTML error page
     // would make `response.json()` throw and hide the real assertion failure.
