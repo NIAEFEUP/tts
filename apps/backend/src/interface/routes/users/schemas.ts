@@ -55,3 +55,11 @@ export const enrolledStudentSchema = t.Object({
   id: t.String(),
   name: t.String(),
 })
+
+/** A roster entry: the enrolled student plus the class they are in. */
+export const occurrenceStudentSchema = t.Object({
+  id: t.String(),
+  name: t.String(),
+  classId: t.Number(),
+  className: t.String(),
+})

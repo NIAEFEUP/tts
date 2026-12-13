@@ -1,14 +1,17 @@
 import { normalizeNmec } from '@/core/auth/nmec'
+import { mapWithConcurrency } from '@/core/utils/concurrency'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
-import { SIGARRA_USER_AGENT, sigarraLogin } from './sigarra-login'
+import { addDays, sigarraWeek, utcDate } from './sigarra-dates'
+import { createSigarraSession } from './sigarra-session'
+import {
+  SIGARRA_STUDENT_SCHEDULE_PAGE,
+  TRACKED_LESSON_TYPES,
+  parseStudentCalendar,
+  parseStudentCalendarPage,
+  toScheduleEnrollments,
+} from './sigarra-student-calendar'
 
 const SIGARRA_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.estudante'
-
-const REQUEST_TIMEOUT_MS = 10_000
-
-// Legacy kept only TP/PL sessions: the other lesson types may not carry a
-// per-student class, or may carry a composed one ("1LEIC01+1LEIC02").
-const TRACKED_LESSON_TYPES = new Set(['TP', 'PL'])
 
 type Fetch = typeof fetch
 
@@ -17,15 +20,6 @@ type Semester = {
   academicYear: number
   firstDay: Date
   lastDay: Date
-}
-
-const utcDate = (year: number, month: number, day: number) => new Date(Date.UTC(year, month - 1, day))
-const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 24 * 60 * 60 * 1000)
-
-function formatSigarraDate(date: Date): string {
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(date.getUTCDate()).padStart(2, '0')
-  return `${date.getUTCFullYear()}${month}${day}`
 }
 
 /**
@@ -74,111 +68,20 @@ export function parseWeeklySchedule(body: unknown): SigarraScheduleItem[] {
   return (body as { horario: SigarraScheduleItem[] }).horario
 }
 
-type SigarraSession = {
-  /** GET as the service account, signing in on first use and once more on 403. */
-  get(url: URL): Promise<Response>
-}
+type ScheduleSource = 'auto' | 'calendar' | 'weekly'
 
 /**
- * A small cookie cache around Sigarra's username/password login. The service
- * account is the same one the legacy backend used; the mobile endpoints answer
- * 403 without a session, so every request carries its cookies.
+ * Reads the student's class assignments. The whole-semester calendar is the
+ * primary source; the weekly walk is the fallback for out-of-contract calendar
+ * responses, and can be pinned for tests.
  */
-function createSigarraSession({
-  username,
-  password,
-  fetchImpl,
-}: {
-  username: string
-  password: string
-  fetchImpl: Fetch
-}): SigarraSession {
-  let cookies: string | null = null
-  let signInPromise: Promise<string> | null = null
-
-  async function signIn(): Promise<string> {
-    if (!username || !password) {
-      throw new Error('Sigarra service account is not configured (SIGARRA_USERNAME / SIGARRA_PASSWORD)')
-    }
-
-    const cookie = await sigarraLogin({ username, password, fetch: fetchImpl, timeoutMs: REQUEST_TIMEOUT_MS })
-    if (!cookie) throw new Error('Sigarra service account login failed')
-    return cookie
-  }
-
-  function ensureCookies(): Promise<string> {
-    if (cookies) return Promise.resolve(cookies)
-
-    signInPromise ??= signIn()
-      .then((cookie) => {
-        cookies = cookie
-        return cookie
-      })
-      .finally(() => {
-        signInPromise = null
-      })
-
-    return signInPromise
-  }
-
-  function request(url: URL, cookie: string): Promise<Response> {
-    return fetchImpl(url, {
-      headers: { 'User-Agent': SIGARRA_USER_AGENT, Accept: 'application/json', Cookie: cookie },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    })
-  }
-
-  return {
-    async get(url) {
-      const response = await request(url, await ensureCookies())
-      if (response.status !== 403) return response
-
-      // The service-account session expired: sign in again and retry once.
-      cookies = null
-      return request(url, await ensureCookies())
-    },
-  }
-}
-
-/**
- * Runs `fn` over `items` with at most `limit` in flight, preserving the result
- * order. A rejected task stops new work; already-running tasks settle before
- * the whole call rejects, so a retry cannot overlap them.
- */
-async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = []
-  const requested = Number.isFinite(limit) ? Math.floor(limit) : 1
-  const bounded = Math.max(1, Math.min(requested, items.length))
-  let next = 0
-  let stopped = false
-
-  const workers = Array.from({ length: bounded }, async () => {
-    while (!stopped) {
-      const index = next++
-      if (index >= items.length) return
-
-      try {
-        results[index] = await fn(items[index]!)
-      } catch (error) {
-        stopped = true
-        throw error
-      }
-    }
-  })
-
-  const settled = await Promise.allSettled(workers)
-  const failure = settled.find((result) => result.status === 'rejected')
-  if (failure?.status === 'rejected') throw failure.reason
-
-  return results
-}
-
 export function createSigarraScheduleSync({
   username,
   password,
   fetch: fetchImpl = fetch,
   now = () => new Date(),
   concurrency = 4,
+  source = 'auto',
 }: {
   /** Sigarra service account. Both login and the schedule read use it. */
   username: string
@@ -193,66 +96,117 @@ export function createSigarraScheduleSync({
    * proxy timeout in front of the API.
    */
   concurrency?: number
+  /**
+   * Where the class assignments come from. `auto` reads the whole-semester
+   * calendar and falls back to the weekly walk; `calendar` and `weekly` pin
+   * one source (tests use them to keep the two paths independent).
+   */
+  source?: ScheduleSource
 }): ScheduleSync {
   const session = createSigarraSession({ username, password, fetchImpl })
+
+  /**
+   * The whole-semester calendar: one page read for the class allow-list and
+   * one events read. This is the primary path because the weekly walk makes 22
+   * calls of ~7.5 s each.
+   */
+  async function fetchCalendarEnrollments(student: string, semester: Semester): Promise<ScheduleEnrollment[]> {
+    // The page only renders the calendar container when a period is selected.
+    // September starts the 1st semester and February the 2nd; the URL it embeds
+    // covers every period, so the selected term does not narrow the events read.
+    const term = semester.firstDay.getUTCMonth() + 1 === 9 ? 1 : 2
+    const pageUrl = new URL(SIGARRA_STUDENT_SCHEDULE_PAGE)
+    pageUrl.searchParams.set('pv_num_unico', student)
+    pageUrl.searchParams.set('pv_ano_lectivo', String(semester.academicYear))
+    pageUrl.searchParams.set('pv_periodos', String(term))
+
+    const page = await session.get(pageUrl)
+    if (!page.ok) throw new Error(`Sigarra student schedule page returned ${page.status}`)
+
+    const calendar = parseStudentCalendarPage(await page.text())
+    if (!calendar) throw new Error('Sigarra student schedule page has no calendar source URL')
+
+    const response = await session.get(calendar.url)
+    if (!response.ok) throw new Error(`Sigarra student calendar returned ${response.status}`)
+
+    return toScheduleEnrollments(parseStudentCalendar(await response.json()), semester, calendar.allowedClasses)
+  }
+
+  /**
+   * The weekly fallback. The endpoint returns only the week that contains
+   * `pv_semana_ini` (see packages/sigarra/openapi.json), so every week of the
+   * semester is walked and the classes are unioned. Kept for the rare case
+   * where the calendar page or events payload is out of contract.
+   *
+   * A transient calendar failure (including its 10 s timeout) also lands here,
+   * so that request can exceed the proxy timeout like the old path did.
+   * Correctness is preserved; the in-contract path stays fast.
+   */
+  async function fetchWeeklyEnrollments(student: string, semester: Semester): Promise<ScheduleEnrollment[]> {
+    const weekly = await mapWithConcurrency(semesterWeeks(semester), concurrency, async (week) => {
+      const url = new URL(SIGARRA_SCHEDULE_ENDPOINT)
+      const { start, end } = sigarraWeek(week)
+      url.searchParams.set('pv_codigo', student)
+      url.searchParams.set('pv_semana_ini', start)
+      url.searchParams.set('pv_semana_fim', end)
+
+      const response = await session.get(url)
+      if (!response.ok) throw new Error(`Sigarra schedule returned ${response.status}`)
+
+      const enrollments: ScheduleEnrollment[] = []
+      for (const item of parseWeeklySchedule(await response.json())) {
+        // An item without a lesson type cannot be classified. Dropping it
+        // silently would let a Sigarra contract change clear enrollments
+        // while the refresh still reports success. Blank and whitespace-only
+        // values are out of contract too, so they fail the same way.
+        const lessonType = typeof item.tipo === 'string' ? item.tipo.trim() : ''
+        if (!lessonType) {
+          throw new Error('Sigarra schedule item has no lesson type')
+        }
+        if (!TRACKED_LESSON_TYPES.has(lessonType)) continue
+
+        // A tracked assignment must carry a usable class. The schema allows
+        // an empty `turma_sigla`, and `occurrencia_id` can arrive as a
+        // non-number; either way the assignment cannot be resolved, so the
+        // whole refresh fails and the current rows stay untouched.
+        const occurrenceId = Number(item.ocorrencia_id)
+        const turmaSigla = typeof item.turma_sigla === 'string' ? item.turma_sigla : ''
+        const className = turmaSigla.split('+')[0]?.trim()
+        if (!Number.isFinite(occurrenceId) || !className) {
+          throw new Error(`Sigarra ${lessonType} assignment has no usable occurrence id or class name`)
+        }
+
+        enrollments.push({ occurrenceId, occurrenceYear: semester.academicYear, className })
+      }
+
+      return enrollments
+    })
+
+    const unique = new Map<string, ScheduleEnrollment>()
+    for (const week of weekly) {
+      for (const enrollment of week) {
+        unique.set(`${enrollment.occurrenceId}:${enrollment.className}`, enrollment)
+      }
+    }
+
+    return [...unique.values()]
+  }
 
   return {
     async fetchEnrollments(nmec) {
       const semester = semesterFor(now())
       const student = normalizeNmec(nmec)
 
-      // The endpoint returns only the week that contains `pv_semana_ini`
-      // (see packages/sigarra/openapi.json). Walk every week of the semester
-      // and union the classes, so a biweekly or part-term class cannot be
-      // missed and then deleted by the replacement. Fan the weeks out with a
-      // small bound: 26 sequential calls took ~3 minutes and exceeded the
-      // proxy timeout, while the shared service account must not be hammered.
-      const weekly = await mapWithConcurrency(semesterWeeks(semester), concurrency, async (week) => {
-        const url = new URL(SIGARRA_SCHEDULE_ENDPOINT)
-        url.searchParams.set('pv_codigo', student)
-        url.searchParams.set('pv_semana_ini', formatSigarraDate(week))
-        url.searchParams.set('pv_semana_fim', formatSigarraDate(addDays(week, 6)))
+      if (source === 'weekly') return fetchWeeklyEnrollments(student, semester)
 
-        const response = await session.get(url)
-        if (!response.ok) throw new Error(`Sigarra schedule returned ${response.status}`)
+      try {
+        return await fetchCalendarEnrollments(student, semester)
+      } catch (error) {
+        if (source === 'calendar') throw error
 
-        const enrollments: ScheduleEnrollment[] = []
-        for (const item of parseWeeklySchedule(await response.json())) {
-          // An item without a lesson type cannot be classified. Dropping it
-          // silently would let a Sigarra contract change clear enrollments
-          // while the refresh still reports success. Blank and whitespace-only
-          // values are out of contract too, so they fail the same way.
-          const lessonType = typeof item.tipo === 'string' ? item.tipo.trim() : ''
-          if (!lessonType) {
-            throw new Error('Sigarra schedule item has no lesson type')
-          }
-          if (!TRACKED_LESSON_TYPES.has(lessonType)) continue
-
-          // A tracked assignment must carry a usable class. The schema allows
-          // an empty `turma_sigla`, and `occurrencia_id` can arrive as a
-          // non-number; either way the assignment cannot be resolved, so the
-          // whole refresh fails and the current rows stay untouched.
-          const occurrenceId = Number(item.ocorrencia_id)
-          const turmaSigla = typeof item.turma_sigla === 'string' ? item.turma_sigla : ''
-          const className = turmaSigla.split('+')[0]?.trim()
-          if (!Number.isFinite(occurrenceId) || !className) {
-            throw new Error(`Sigarra ${lessonType} assignment has no usable occurrence id or class name`)
-          }
-
-          enrollments.push({ occurrenceId, occurrenceYear: semester.academicYear, className })
-        }
-
-        return enrollments
-      })
-
-      const unique = new Map<string, ScheduleEnrollment>()
-      for (const week of weekly) {
-        for (const enrollment of week) {
-          unique.set(`${enrollment.occurrenceId}:${enrollment.className}`, enrollment)
-        }
+        console.warn('Sigarra calendar sync failed; falling back to the weekly schedule walk:', error)
+        return fetchWeeklyEnrollments(student, semester)
       }
-
-      return [...unique.values()]
     },
   }
 }
