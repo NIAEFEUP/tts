@@ -85,7 +85,7 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
   }
 
   const { trigger: cancelMarketplaceExchange, isMutating: cancelingMarketplaceExchange } = useCancelMarketplaceExchange(
-    request.id,
+    String(request.id),
   )
 
   const { user } = useContext(SessionContext)
@@ -192,8 +192,17 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
             variant="destructive"
             size="md"
             onClick={async () => {
-              await cancelMarketplaceExchange()
-              setRequestStatus(StudentRequestCardStatus.CANCELED)
+              try {
+                await cancelMarketplaceExchange()
+                setRequestStatus(StudentRequestCardStatus.CANCELED)
+                mutate()
+              } catch (error) {
+                toast({
+                  title: 'Erro ao cancelar o pedido.',
+                  description: error.message,
+                  variant: 'negative',
+                })
+              }
             }}
           >
             {cancelingMarketplaceExchange ? <MoonLoader size={20} /> : 'Cancelar'}

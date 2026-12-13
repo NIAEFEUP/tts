@@ -8,11 +8,16 @@ import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeReques
 import { CommonCardHeader } from './CommonCardHeader'
 import ConflictsContext from '../../../../../contexts/ConflictsContext'
 import { toast } from '../../../../ui/new/toaster'
-import { exchangeErrorToText } from '../../../../../utils/error'
 import useMarketplaceAcceptExchange from '../../../../../hooks/useMarketplaceAcceptExchange'
 import { MoonLoader } from 'react-spinners'
+import { SWRInfiniteKeyedMutator } from 'swr/infinite'
+import { MarketplaceRequest } from '../../../../../@types'
 
-export const RequestCard = () => {
+type Props = {
+  mutate?: SWRInfiniteKeyedMutator<Promise<MarketplaceRequest[]>[]>
+}
+
+export const RequestCard = ({ mutate }: Props) => {
   const {
     chosenRequest,
     hiddenRequests,
@@ -31,9 +36,8 @@ export const RequestCard = () => {
 
   const { conflictSeverity } = useContext(ConflictsContext)
 
-  const { trigger: requestExchangeProposal, isMutating: isProcessingExchangeProposal } = useMarketplaceAcceptExchange(
-    request,
-    selectedOptions,
+  const { trigger: claimOffer, isMutating: isProcessingExchangeProposal } = useMarketplaceAcceptExchange(
+    String(request.id),
   )
 
   useEffect(() => {
@@ -59,24 +63,17 @@ export const RequestCard = () => {
     e.preventDefault()
 
     try {
-      const response = await requestExchangeProposal()
-      if (response && response.ok) {
-        toast({
-          title: 'Troca proposta com sucesso!',
-          description:
-            'A proposta de troca foi realizada com sucesso. Podes confirmar a troca no email institucional ou na aba "recebidos" da página dos pedidos.',
-        })
-      } else {
-        toast({
-          title: 'Erro ao propor troca.',
-          description: exchangeErrorToText[(await response.json())['error']],
-          variant: 'negative',
-        })
-      }
+      await claimOffer()
+      toast({
+        title: 'Troca proposta com sucesso!',
+        description:
+          'Aceita a troca na aba "Recebidos". Fica pendente até a outra pessoa a aceitar e a administração a aprovar.',
+      })
+      mutate?.()
     } catch (error) {
       toast({
         title: 'Erro ao propor a troca.',
-        description: `Houve um erro desconhecido: ${error.message}`,
+        description: error.message,
         variant: 'negative',
       })
     }
