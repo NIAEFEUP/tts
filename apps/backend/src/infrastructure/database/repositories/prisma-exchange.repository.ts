@@ -6,6 +6,7 @@ import type {
   AcceptCycleRequest,
   CancelOfferOutcome,
   CancelOfferRequest,
+  CreateDirectExchangeOutcome,
   CreateExchangeOfferOutcome,
   ExchangeCycle,
   ExchangeItem,
@@ -14,6 +15,8 @@ import type {
   ExchangeRequestFilters,
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
+  NewDirectExchange,
+  NewDirectExchangeItem,
   NewExchangeOffer,
   RevalidateCycleOutcome,
   RevalidateCycleRequest,
@@ -166,6 +169,21 @@ async function findLiveCycle(client: OrmClient, requestId: string) {
 
   return sources.find((source) => source.cycle !== null && source.cycle.status !== 'CANCELLED')?.cycle ?? null
 }
+
+/** `statusReason` stored on the moves of a direct exchange replaced by an identical one. */
+export const DIRECT_EXCHANGE_REPLACED_REASON = 'Replaced by an identical direct exchange'
+
+type DirectMoveKey = Pick<
+  NewDirectExchangeItem,
+  'userId' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'
+>
+
+/** Order-independent identity of a set of moves, so two bundles compare as equal sets. */
+const directMovesKey = (moves: readonly DirectMoveKey[]) =>
+  moves
+    .map((move) => `${move.userId}|${move.occurrenceId}|${move.occurrenceYear}|${move.fromClassId}|${move.toClassId}`)
+    .sort()
+    .join(';')
 
 /**
  * `creatorId` is a required FK, so the creator row always exists; the include
@@ -558,6 +576,115 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // the student can retry safely.
         const offer = await loadOffer(tx, created.id)
         if (!offer) throw new Error(`Exchange offer ${created.id} not found after creation`)
+
+        return { kind: 'created', offer }
+      })
+    },
+
+    async createDirectExchange(input: NewDirectExchange): Promise<CreateDirectExchangeOutcome> {
+      return db.transaction(async (tx): Promise<CreateDirectExchangeOutcome> => {
+        // Lock both students, always in the same order so two mirrored
+        // submissions cannot deadlock, and so neither an identical retry nor
+        // the other student's identical request can slip past the duplicate
+        // check below.
+        for (const userId of [input.creatorId, input.targetUserId].sort()) {
+          const user = await tx.orm.public.User.where({ id: userId }).forNoKeyUpdate().select('id').first()
+          if (!user) throw new Error(`User ${userId} not found`)
+        }
+
+        // Pending direct cycles that involve the creator and carry exactly the
+        // same moves, whoever created them.
+        const key = directMovesKey(input.items)
+        const participations = await tx.orm.public.ExchangeParticipant.where({ userId: input.creatorId })
+          .include('cycle', (cycle) =>
+            cycle
+              .select('id', 'status', 'origin')
+              .include('items', (items) =>
+                items.select('userId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId'),
+              )
+              .include('sources', (sources) =>
+                sources.include('request', (request) => request.select('id', 'creatorId')),
+              ),
+          )
+          .all()
+        const duplicates = participations.flatMap(({ cycle }) =>
+          cycle !== null &&
+          cycle.origin === 'DIRECT' &&
+          cycle.status === 'PENDING' &&
+          directMovesKey(cycle.items) === key
+            ? [cycle]
+            : [],
+        )
+
+        if (duplicates.length > 0) {
+          // `replace` only reaches the creator's own requests: the other
+          // student's identical request is theirs to cancel.
+          const requests = duplicates.flatMap((cycle) =>
+            cycle.sources.flatMap((source) => (source.request === null ? [] : [source.request])),
+          )
+          const ownsAll = requests.every((request) => request.creatorId === input.creatorId)
+          if (!input.replace || !ownsAll) return { kind: 'duplicate' }
+
+          for (const cycle of duplicates) {
+            await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
+              status: 'CANCELLED',
+              statusReason: DIRECT_EXCHANGE_REPLACED_REASON,
+            })
+            await tx.orm.public.ExchangeCycle.where({ id: cycle.id }).update({ status: 'CANCELLED' })
+          }
+          for (const request of requests) {
+            await tx.orm.public.ExchangeRequest.where({ id: request.id }).update({ status: 'CANCELLED' })
+          }
+        }
+
+        // The offer carries the creator's first move flat, as every offer
+        // does; the whole bundle lives on the cycle's items.
+        const [first] = input.items
+        if (!first || first.userId !== input.creatorId) {
+          throw new Error('A direct exchange must start with one of the creator moves')
+        }
+
+        const request = await tx.orm.public.ExchangeRequest.select('id').create({
+          creatorId: input.creatorId,
+          targetUserId: input.targetUserId,
+          type: 'DIRECT',
+          // The cycle exists from the start, so the offer is never OPEN.
+          status: 'MATCHED',
+          message: null,
+          occurrenceId: first.occurrenceId,
+          occurrenceYear: first.occurrenceYear,
+          fromClassId: first.fromClassId,
+          toClassId: first.toClassId,
+        })
+
+        const cycle = await tx.orm.public.ExchangeCycle.select('id').create({
+          origin: 'DIRECT',
+          status: 'PENDING',
+          adminState: 'UNTREATED',
+        })
+
+        await tx.orm.public.ExchangeParticipant.createAll([
+          { cycleId: cycle.id, userId: input.creatorId },
+          { cycleId: cycle.id, userId: input.targetUserId },
+        ])
+
+        await tx.orm.public.ExchangeItem.createAll(
+          input.items.map((item) => ({
+            cycleId: cycle.id,
+            userId: item.userId,
+            occurrenceId: item.occurrenceId,
+            occurrenceYear: item.occurrenceYear,
+            fromClassId: item.fromClassId,
+            toClassId: item.toClassId,
+          })),
+        )
+
+        await tx.orm.public.ExchangeCycleSource.create({ cycleId: cycle.id, requestId: request.id })
+
+        // Hydrate before committing: a failed read rolls every row back and
+        // the student can retry safely.
+        const offer = await loadOffer(tx, request.id)
+        if (!offer) throw new Error(`Exchange offer ${request.id} not found after creation`)
 
         return { kind: 'created', offer }
       })

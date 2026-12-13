@@ -80,6 +80,7 @@ function createDeps({
     findMarketplace: fail,
     findById: async () => offer,
     createOffer: fail,
+    createDirectExchange: fail,
     materialiseCycle: async (input) => {
       calls.push(input)
       return materialise ? materialise(input) : { kind: 'created', cycle: makeCycle() }
