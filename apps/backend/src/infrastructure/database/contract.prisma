@@ -103,7 +103,12 @@ model Course {
   id         Int      @id // Sigarra course id (already per academic year)
   acronym    String // "L.EIC"
   name       String
-  courseType String // "L" | "M" | "P"
+  // Sigarra's `pv_tipo_cur_sigla` — the degree cycle the course belongs to:
+  // "L" (licenciatura), "MI" (mestrado integrado), "M" (mestrado) or
+  // "D" (doutoramento). Degree cycles only. The old "P" value never existed
+  // in Sigarra's export (#891), and the committed fixture's "B" for L.EIC
+  // was a scraper regression the v4 scraper fixes.
+  courseType String // "L" | "MI" | "M" | "D"
   year       Int // academic year, e.g. 2025
   // Sigarra course page URL. No current FE component reads it (the Major type
   // declares it), kept for the rewrite — linking a course page from the
@@ -150,6 +155,13 @@ model CourseUnit {
   // unit". A plan-level position, distinct from `Occurrence.year`, which is the
   // academic year the unit is taught in.
   courseUnitYear Int
+  // Sigarra's stable course-unit id (`pv_ucurr_id`), emitted by the scraper
+  // since its v4 SQLite dump. Nullable because rows created before that dump
+  // (the committed fixture, pre-v4 databases) have none. Deliberately NOT
+  // unique: CourseUnit stays per-course, so a subject shared by two courses
+  // legitimately repeats the id — collapsing those rows is a recorded
+  // follow-up, not a schema guarantee.
+  sigarraUcId Int?
   // `year` (the academic year) and `ects` moved to Occurrence: `year` is
   // per-occurrence and `ects` can vary across courses sharing a CourseUnit (BD
   // for LEIC and BD for MIEIC carry different weights in the plans).
@@ -162,6 +174,7 @@ model CourseUnit {
   occurrences Occurrence[]
 
   @@index([courseId])
+  @@index([sigarraUcId])
 }
 
 // One row per (CourseUnit, Course, academic year) tuple in the Sigarra
