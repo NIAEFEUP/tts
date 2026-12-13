@@ -623,4 +623,160 @@ describeDb('exchange repository against the database', () => {
     expect(await exchanges.acceptCycle({ offerId: open.id, userId: TEST_USER_ID })).toEqual({ kind: 'no-live-cycle' })
     expect(await exchangeTableCounts()).toEqual(before)
   })
+
+  it('rewrites the justification of an open urgent offer', async () => {
+    const offer = await createTestOffer('URGENT')
+
+    const outcome = await exchanges.updateMessage({ offerId: offer.id, message: 'Updated justification' })
+
+    if (outcome.kind !== 'updated') throw new Error(`Could not update the message: ${outcome.kind}`)
+    expect(outcome.offer).toMatchObject({ status: 'OPEN', message: 'Updated justification' })
+    const stored = await db.orm.public.ExchangeRequest.where({ id: offer.id }).select('message').first()
+    expect(stored?.message).toBe('Updated justification')
+  })
+
+  it('refuses a marketplace offer without writing', async () => {
+    const marketplace = await createTestOffer('MARKETPLACE')
+
+    expect(await exchanges.updateMessage({ offerId: marketplace.id, message: 'x' })).toEqual({
+      kind: 'not-urgent',
+      type: 'MARKETPLACE',
+    })
+
+    const stored = await db.orm.public.ExchangeRequest.where({ id: marketplace.id }).select('message').first()
+    expect(stored?.message).toBeNull()
+  })
+
+  it('refuses a closed urgent offer and an unknown offer without writing', async () => {
+    const urgent = await createTestOffer('URGENT')
+    await db.orm.public.ExchangeRequest.where({ id: urgent.id }).update({ status: 'MATCHED' })
+
+    expect(await exchanges.updateMessage({ offerId: urgent.id, message: 'x' })).toEqual({
+      kind: 'offer-not-open',
+      status: 'MATCHED',
+    })
+    expect(await exchanges.updateMessage({ offerId: '00000000-0000-4000-8000-000000000000', message: 'x' })).toEqual({
+      kind: 'offer-not-found',
+    })
+
+    const stored = await db.orm.public.ExchangeRequest.where({ id: urgent.id }).select('message').first()
+    expect(stored?.message).toBe('Database materialisation test')
+  })
+
+  it('validates a live cycle, bumping only lastValidatedAt', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+
+    const outcome = await exchanges.revalidateCycle({
+      offerId: offer.id,
+      cycleId: cycle.id,
+      invalidItems: [],
+      cancellationReason: 'Cycle cancelled because a move became invalid',
+    })
+
+    if (outcome.kind !== 'validated') throw new Error(`Could not revalidate the cycle: ${outcome.kind}`)
+    expect(outcome.cycle).toMatchObject({ id: cycle.id, status: 'PENDING' })
+    expect(outcome.cycle.lastValidatedAt).not.toBeNull()
+    expect(outcome.cycle.items.every((item) => item.status === 'PENDING')).toBe(true)
+
+    const stored = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status', 'lastValidatedAt').first()
+    expect(stored?.status).toBe('PENDING')
+    expect(stored?.lastValidatedAt).not.toBeNull()
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'MATCHED',
+      cycle: { id: cycle.id, status: 'PENDING' },
+    })
+  })
+
+  it('invalidates the failing move, cancels the rest and the offer, and skips the timestamp', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+
+    const outcome = await exchanges.revalidateCycle({
+      offerId: offer.id,
+      cycleId: cycle.id,
+      invalidItems: [
+        {
+          userId: TEST_USER_ID,
+          occurrenceId,
+          occurrenceYear,
+          reason: 'Participant is no longer enrolled in the class they give up',
+        },
+      ],
+      cancellationReason: 'Cycle cancelled because a move became invalid',
+    })
+
+    if (outcome.kind !== 'invalidated') throw new Error(`Could not invalidate the cycle: ${outcome.kind}`)
+    expect(outcome.cycle).toMatchObject({ id: cycle.id, status: 'CANCELLED', lastValidatedAt: null })
+
+    const items = await itemRows(cycle.id)
+    expect(items.find((item) => item.userId === TEST_USER_ID)).toMatchObject({
+      status: 'INVALID',
+      statusReason: 'Participant is no longer enrolled in the class they give up',
+    })
+    expect(items.find((item) => item.userId === SECOND_USER_ID)).toMatchObject({
+      status: 'CANCELLED',
+      statusReason: 'Cycle cancelled because a move became invalid',
+    })
+
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'CANCELLED',
+      cycle: { id: cycle.id, status: 'CANCELLED' },
+    })
+  })
+
+  it('refuses a verdict authorised against an old cycle, keeping the new claim', async () => {
+    // The request read the offer while the first claim held it; by the time it
+    // takes the lock, the claim was withdrawn and the offer claimed again.
+    const { offer, cycle: first } = await createClaimedOffer()
+    await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', cycleId: first.id })
+    const reclaimed = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    if (reclaimed.kind !== 'created') throw new Error(`Could not reclaim offer: ${reclaimed.kind}`)
+    const before = await exchangeTableCounts()
+
+    const outcome = await exchanges.revalidateCycle({
+      offerId: offer.id,
+      cycleId: first.id,
+      invalidItems: [],
+      cancellationReason: 'Cycle cancelled because a move became invalid',
+    })
+
+    expect(outcome).toEqual({ kind: 'cycle-changed' })
+    expect(await exchangeTableCounts()).toEqual(before)
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'MATCHED',
+      targetUserId: SECOND_USER_ID,
+      cycle: { id: reclaimed.cycle.id, status: 'PENDING', lastValidatedAt: null },
+    })
+  })
+
+  it('answers no-live-cycle and cycle-accepted without writing', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+    const open = await createTestOffer('URGENT')
+    const before = await exchangeTableCounts()
+
+    expect(
+      await exchanges.revalidateCycle({
+        offerId: offer.id,
+        cycleId: cycle.id,
+        invalidItems: [],
+        cancellationReason: 'Cycle cancelled because a move became invalid',
+      }),
+    ).toEqual({ kind: 'cycle-accepted' })
+
+    expect(
+      await exchanges.revalidateCycle({
+        offerId: open.id,
+        cycleId: '00000000-0000-4000-8000-000000000000',
+        invalidItems: [],
+        cancellationReason: 'Cycle cancelled because a move became invalid',
+      }),
+    ).toEqual({ kind: 'no-live-cycle' })
+
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
 })
