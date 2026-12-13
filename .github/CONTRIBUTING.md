@@ -12,7 +12,8 @@ Thank you for contributing to **[TTS — Time Table Selector](https://tts.niaefe
 - [Milestones & Issues](#milestones--issues)
 - [Branching](#branching)
 - [Commits](#commits)
-- [Opening a Pull Request](#opening-a-pull-request)
+- [PR Titles](#pr-titles)
+- [Pull Request Workflow](#pull-request-workflow)
 - [Code Standards](#code-standards)
 - [Useful Commands](#useful-commands)
 - [Getting Help](#getting-help)
@@ -185,6 +186,50 @@ fix(db): correct foreign key constraint on exchange requests
 
 - Write in the **imperative, present tense** ("add" instead of "added" or "adds").
 - Keep the subject line concise (under 72 characters).
+
+---
+
+## PR Titles
+
+PR titles must use the **same Conventional Commits format as commits**. This is enforced, not cosmetic: an organization-level ruleset (`Enforce PR Name`) requires the `Validate PR Title` workflow to pass, and a non-conforming title fails the `check-title` check and blocks the merge.
+
+The rule applies to **PRs targeting `beta`**, the default branch. PRs into `develop` are not gated, but keep the format anyway — the title becomes the squash commit message.
+
+```text
+<type>(<scope>): <subject>
+```
+
+| Part        | Required | Rules                                                          |
+| ----------- | -------- | -------------------------------------------------------------- |
+| `<type>`    | yes      | Lowercase, one of the [commit types](#commit-types) above      |
+| `<scope>`   | no       | Free-form; use the [scopes](#scopes) above (`fe`, `be`, `db`…) |
+| `<subject>` | yes      | Imperative, present tense, under 72 characters                 |
+
+- The colon and the single space after it are mandatory: `feat(be): add …`, not `feat(be):add …`.
+- **Breaking changes** use `!` before the colon, because a title is a single line: `feat(be)!: drop the v0 planner payload`.
+- The subject is not case-checked, but we write it lowercase to match the history.
+
+**Valid:**
+
+```text
+feat(fe): migrate student lookup to v1
+fix(be): keep the schedule refresh inside the proxy timeout
+docs: document the PR title convention
+ci: run database tests on pull requests
+```
+
+**Rejected:**
+
+```text
+[FE] Feat: Migrate student lookup to v1   # [FE] prefix → no release type found
+[BE] Test: Replace fake-driven tests      # [BE] prefix → no release type found
+Feat: Migrate student lookup to v1        # Feat        → unknown release type
+feat(be) add the students endpoint        # no ": "     → no release type found
+```
+
+> The area belongs in the scope, inside the parentheses — never as a `[FE]` / `[BE]` prefix. A prefix stops the title from parsing at all, which is why the failing run reports _no release type found_ rather than an unknown type. The full list of accepted types is printed in the failed run's log.
+
+> Renaming a PR does not reliably re-trigger the check, so `check-title` can stay green while the title is invalid. If you rename a PR, re-run **Validate PR Title** from the Actions tab.
 
 ---
 
