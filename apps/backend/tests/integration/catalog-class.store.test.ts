@@ -180,6 +180,31 @@ describeDb('catalog class store', () => {
     expect(await db.orm.public.ScheduleSlot.where({ id: ALT_SLOT_ID }).all()).toHaveLength(1)
   })
 
+  it('counts removals from both the fresh-slot and stale-slot cleanup paths in one apply', async () => {
+    const initial: OccurrenceSchedule = {
+      lessons: [
+        { ...schedule.lessons[0]!, classNames: [CLASS_NAME, OTHER_CLASS_NAME] },
+        { ...schedule.lessons[0]!, id: ALT_SLOT_ID, classNames: [CLASS_NAME] },
+      ],
+    }
+    await store.applySchedule(occurrence, initial)
+
+    // Strips OTHER_CLASS_NAME from the surviving slot and prunes the stale ALT
+    // slot for CLASS_NAME in the same call.
+    const counts = await store.applySchedule(occurrence, {
+      lessons: [{ ...schedule.lessons[0]!, classNames: [CLASS_NAME] }],
+    })
+
+    expect(counts).toEqual({
+      ...zeroCounts,
+      removedSlots: 1,
+      removedSlotClasses: 2,
+      removedSlotProfessors: 1,
+    })
+    expect(await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()).toHaveLength(1)
+    expect(await db.orm.public.ScheduleSlot.where({ id: ALT_SLOT_ID }).all()).toHaveLength(0)
+  })
+
   it('lists occurrences of the year with their semester and applies the course filter', async () => {
     const listed = await store.listOccurrences({ year: occurrence.year })
     const target = listed.find((row) => row.id === occurrence.id)

@@ -194,7 +194,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
           .all()
 
         if (staleLinks.length > 0) {
-          counts.removedSlotClasses = await tx.orm.public.SlotClass.where((link) =>
+          counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
             and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
           ).deleteAndCount()
 
