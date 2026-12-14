@@ -312,14 +312,13 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
     const label = `occurrence ${occurrence.id}/${occurrence.year} (course ${occurrence.courseId})`
     if (!isSemester(occurrence.semester)) {
       problems.push(`${label}: semester must be 1 or 2, got ${JSON.stringify(occurrence.semester)}`)
-      continue
     }
     if (!isEcts(occurrence.ects)) {
       problems.push(
         `${label}: ects must be a number, got ${occurrence.ects === null ? 'null' : JSON.stringify(occurrence.ects)}`,
       )
-      continue
     }
+    if (!isSemester(occurrence.semester) || !isEcts(occurrence.ects)) continue
     if (!unitKeysPresent.has(unitKey(occurrence.courseId, occurrence.sigarraUcId))) {
       problems.push(
         `${label}: no course_unit row for (course_id ${occurrence.courseId}, sigarra_uc_id ${occurrence.sigarraUcId})`,
@@ -425,6 +424,60 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
     unitsByNatural.set(naturalKey, list)
   }
 
+  // Pre-v4 rows carry no sigarraUcId, so the acronym fallback has to be careful
+  // about ambiguity on both sides: several incoming v5 units can share one
+  // acronym, and a legacy row's existing occurrences (same (id, year) identity
+  // as the dump's) can identify which incoming unit owns it.
+  const dumpUnitByOccurrence = new Map<string, string>()
+  for (const occurrence of dump.occurrences) {
+    dumpUnitByOccurrence.set(
+      `${occurrence.id}:${occurrence.year}`,
+      unitKey(occurrence.courseId, occurrence.sigarraUcId),
+    )
+  }
+  const dbOccurrencesByUnitId = new Map<number, typeof db.occurrences>()
+  for (const occurrence of db.occurrences) {
+    const list = dbOccurrencesByUnitId.get(occurrence.courseUnitId) ?? []
+    list.push(occurrence)
+    dbOccurrencesByUnitId.set(occurrence.courseUnitId, list)
+  }
+  const legacyOwnerByRowId = new Map<number, string>()
+  for (const row of db.courseUnits) {
+    if (row.sigarraUcId !== null) continue
+    const owners = new Set<string>()
+    for (const occurrence of dbOccurrencesByUnitId.get(row.id) ?? []) {
+      const owner = dumpUnitByOccurrence.get(`${occurrence.id}:${occurrence.year}`)
+      if (owner !== undefined) owners.add(owner)
+    }
+    if (owners.size === 1) legacyOwnerByRowId.set(row.id, [...owners][0]!)
+    else if (owners.size > 1) legacyOwnerByRowId.set(row.id, 'ambiguous')
+  }
+
+  const dumpIncomingByExactKey = new Map<string, number>()
+  const dumpIncomingByNormalizedKey = new Map<string, number>()
+  for (const unit of dump.courseUnits) {
+    const exactKey = naturalUnitKey(unit.courseId, unit.acronym)
+    dumpIncomingByExactKey.set(exactKey, (dumpIncomingByExactKey.get(exactKey) ?? 0) + 1)
+    const normalizedKey = naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'))
+    dumpIncomingByNormalizedKey.set(normalizedKey, (dumpIncomingByNormalizedKey.get(normalizedKey) ?? 0) + 1)
+  }
+
+  const naturalAmbiguityReason = (
+    candidates: DbState['courseUnits'],
+    incomingCount: number,
+    acronym: string,
+  ): string => {
+    const parts: string[] = []
+    if (candidates.length > 1) parts.push(`database rows ${candidates.map((row) => row.id).join(', ')}`)
+    if (incomingCount > 1) parts.push(`${incomingCount} incoming units share "${acronym}"`)
+    if (parts.length === 0) {
+      parts.push(
+        `occurrence identity does not identify one database row (candidates ${candidates.map((row) => row.id).join(', ')})`,
+      )
+    }
+    return `ambiguous (courseId, acronym) match — ${parts.join('; ')}`
+  }
+
   const claimedRowIds = new Set<number>()
   const courseUnits = dump.courseUnits.map((unit) => {
     const sigarraCandidates = (unitsBySigarra.get(unitKey(unit.courseId, unit.sigarraUcId)) ?? []).filter(
@@ -442,25 +495,43 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
 
     let row = sigarraCandidates[0]
     if (!row) {
-      let naturalCandidates = (unitsByNatural.get(naturalUnitKey(unit.courseId, unit.acronym)) ?? []).filter(
-        (row) => !claimedRowIds.has(row.id),
-      )
+      const exactKey = naturalUnitKey(unit.courseId, unit.acronym)
+      let naturalCandidates = (unitsByNatural.get(exactKey) ?? []).filter((row) => !claimedRowIds.has(row.id))
+      let incomingCount = dumpIncomingByExactKey.get(exactKey) ?? 0
       if (naturalCandidates.length === 0 && unit.acronym.includes('.')) {
         // The pre-v4 scraper replaced dots with underscores when storing acronyms.
-        naturalCandidates = (
-          unitsByNatural.get(naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'))) ?? []
-        ).filter((row) => !claimedRowIds.has(row.id))
+        const fallbackKey = naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'))
+        naturalCandidates = (unitsByNatural.get(fallbackKey) ?? []).filter((row) => !claimedRowIds.has(row.id))
+        incomingCount = dumpIncomingByNormalizedKey.get(fallbackKey) ?? 0
       }
-      if (naturalCandidates.length > 1) {
-        return {
-          unit,
-          action: {
-            kind: 'skip',
-            reason: `ambiguous (courseId, acronym) match — database rows ${naturalCandidates.map((r) => r.id).join(', ')}`,
-          } satisfies CourseUnitAction,
+
+      if (naturalCandidates.length === 1 && incomingCount <= 1) {
+        row = naturalCandidates[0]
+      } else if (naturalCandidates.length > 0) {
+        const currentUnitKey = unitKey(unit.courseId, unit.sigarraUcId)
+        const ownedByCurrent = naturalCandidates.filter(
+          (candidate) => legacyOwnerByRowId.get(candidate.id) === currentUnitKey,
+        )
+        if (ownedByCurrent.length === 1) {
+          row = ownedByCurrent[0]
+        } else {
+          const unresolved = naturalCandidates.some((candidate) => {
+            const owner = legacyOwnerByRowId.get(candidate.id)
+            return owner === undefined || owner === 'ambiguous'
+          })
+          if (unresolved || ownedByCurrent.length > 1) {
+            return {
+              unit,
+              action: {
+                kind: 'skip',
+                reason: naturalAmbiguityReason(naturalCandidates, incomingCount, unit.acronym),
+              } satisfies CourseUnitAction,
+            }
+          }
+          // Every remaining candidate is already identified as another incoming
+          // unit's row: this unit creates its own row.
         }
       }
-      row = naturalCandidates[0]
     }
 
     if (!row) return { unit, action: { kind: 'create' } as CourseUnitAction }
@@ -643,11 +714,11 @@ export type IngestTx = {
         }): PromiseLike<unknown>
         where(filter: { id: number; year: number }): {
           update(data: {
-            courseUnitId: number
-            courseId: number
-            semester: number
-            ects: number
-            url: string
+            courseUnitId?: number
+            courseId?: number
+            semester?: number
+            ects?: number
+            url?: string
           }): PromiseLike<unknown>
         }
       }
@@ -735,6 +806,21 @@ export async function applyPlan(tx: IngestTx, plan: CatalogPlan): Promise<void> 
       throw new Error(`Created course unit ${row.id} lost its sigarra id — plan is inconsistent`)
     }
     unitIdByKey.set(unitKey(row.courseId, row.sigarraUcId), row.id)
+  }
+
+  // Existing occurrences that will be updated must leave their current unique
+  // key before any create/update claims a semester slot. A v5 dump can move
+  // an occurrence to another semester while a new (or other) occurrence takes
+  // its old (courseUnitId, year, courseId, semester) key, including a swap
+  // cycle. Parking every updated row on a unique negative semester vacates
+  // those keys inside the transaction without deleting rows or touching hash.
+  let parkedSemester = 0
+  for (const { occurrence, action } of plan.occurrences) {
+    if (action.kind !== 'update') continue
+    parkedSemester++
+    await tx.orm.public.Occurrence.where({ id: occurrence.id, year: occurrence.year }).update({
+      semester: -parkedSemester,
+    })
   }
 
   for (const { occurrence, action } of plan.occurrences) {

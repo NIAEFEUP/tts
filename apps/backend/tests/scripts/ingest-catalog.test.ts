@@ -140,6 +140,72 @@ function loadDump(path: string): Dump {
   return dump
 }
 
+type OccurrenceRow = DbState['occurrences'][number]
+
+/**
+ * A fake tx for occurrence-only plans that enforces the real unique key
+ * (courseUnitId, year, courseId, semester) on every create and update.
+ */
+function occurrenceConstraintTx(initial: DbState['occurrences']): {
+  tx: IngestTx
+  rows: Map<string, OccurrenceRow>
+} {
+  const rows = new Map(initial.map((row) => [`${row.id}:${row.year}`, { ...row }]))
+  const keyOf = (row: OccurrenceRow) => `${row.courseUnitId}:${row.year}:${row.courseId}:${row.semester}`
+  const assertUnique = (candidate: OccurrenceRow) => {
+    for (const [key, row] of rows) {
+      if (key === `${candidate.id}:${candidate.year}`) continue
+      if (keyOf(row) === keyOf(candidate)) {
+        throw new Error(`unique violation for ${keyOf(candidate)} (rows ${key} and ${candidate.id}:${candidate.year})`)
+      }
+    }
+  }
+  const unexpected = (name: string): never => {
+    throw new Error(`unexpected ${name} write`)
+  }
+  const tx: IngestTx = {
+    orm: {
+      public: {
+        Faculty: {
+          create: () => unexpected('Faculty.create'),
+          where: () => ({ update: () => unexpected('Faculty.update') }),
+        },
+        Course: {
+          create: () => unexpected('Course.create'),
+          where: () => ({ update: () => unexpected('Course.update') }),
+        },
+        FacultyCourse: {
+          createAll: () => unexpected('FacultyCourse.createAll'),
+        },
+        CourseUnit: {
+          where: () => ({ update: () => unexpected('CourseUnit.update') }),
+          createAll: () => unexpected('CourseUnit.createAll'),
+        },
+        Occurrence: {
+          create: async (data) => {
+            const row: OccurrenceRow = { ...data, hash: '' }
+            assertUnique(row)
+            rows.set(`${row.id}:${row.year}`, row)
+            return null
+          },
+          where: (filter) => ({
+            update: async (data) => {
+              const key = `${filter.id}:${filter.year}`
+              const existing = rows.get(key)
+              if (!existing) throw new Error(`missing occurrence ${key}`)
+              const next: OccurrenceRow = { ...existing, ...data }
+              assertUnique(next)
+              rows.set(key, next)
+              return null
+            },
+          }),
+        },
+      },
+    },
+  }
+  return { tx, rows }
+}
+
 // --- tests --------------------------------------------------------------------
 
 describe('catalog ingest', () => {
@@ -361,6 +427,18 @@ describe('catalog ingest', () => {
     expect(problems).toEqual(['occurrence 586990/2026 (course 22841): semester must be 1 or 2, got 3'])
   })
 
+  it('reports an invalid semester and non-numeric ects for the same occurrence together', () => {
+    const { problems, dump } = validateDump(
+      readDump(tempDump({ ...VALID_DUMP, occurrences: [{ ...OCC_BD, semester: 3, ects: '4,5' }] })).raw,
+    )
+
+    expect(dump).toBeNull()
+    expect(problems).toEqual([
+      'occurrence 586990/2026 (course 22841): semester must be 1 or 2, got 3',
+      'occurrence 586990/2026 (course 22841): ects must be a number, got "4,5"',
+    ])
+  })
+
   it('rejects empty mandatory text fields', () => {
     const { problems } = validateDump(
       readDump(
@@ -525,7 +603,51 @@ describe('catalog ingest', () => {
     })
   })
 
-  it('lets only one dump unit claim a legacy row; the second creates its own', () => {
+  it('uses occurrence identity to resolve which incoming unit owns a legacy row', () => {
+    const dumpData: V5DumpData = {
+      ...VALID_DUMP,
+      courseUnits: [
+        UNIT_BD,
+        UNIT_IPC,
+        {
+          courseId: 22841,
+          sigarraUcId: 99999,
+          acronym: 'BD',
+          name: 'Bases de Dados (seminar)',
+          courseUnitYear: 2,
+        },
+      ],
+      occurrences: [...(VALID_DUMP.occurrences ?? []), { ...OCC_BD, id: 587100, sigarraUcId: 99999 }],
+    }
+    const db: DbState = {
+      ...EMPTY_DB,
+      courseUnits: [
+        {
+          id: 7,
+          courseId: 22841,
+          acronym: 'BD',
+          name: 'Bases de Dados',
+          courseUnitYear: 2,
+          sigarraUcId: null,
+        },
+      ],
+      // Occurrence 586990 already points at row 7 and belongs to unit 12345
+      // in the dump, so unit 12345 owns the legacy row even though 99999
+      // shares its acronym.
+      occurrences: [
+        { id: 586990, year: 2026, courseUnitId: 7, courseId: 22841, semester: 1, ects: 6, url: OCC_BD.url, hash: '' },
+      ],
+    }
+    const plan = planCatalog(db, loadDump(tempDump(dumpData)))
+
+    expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 12345)?.action).toEqual({
+      kind: 'update',
+      rowId: 7,
+    })
+    expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 99999)?.action).toEqual({ kind: 'create' })
+  })
+
+  it('skips a legacy row when several incoming units share its acronym and occurrence identity cannot pick one', () => {
     const dumpData: V5DumpData = {
       ...VALID_DUMP,
       courseUnits: [
@@ -555,12 +677,16 @@ describe('catalog ingest', () => {
       ],
     }
     const plan = planCatalog(db, loadDump(tempDump(dumpData)))
+    const reason = 'ambiguous (courseId, acronym) match — 2 incoming units share "BD"'
 
     expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 12345)?.action).toEqual({
-      kind: 'update',
-      rowId: 7,
+      kind: 'skip',
+      reason,
     })
-    expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 99999)?.action).toEqual({ kind: 'create' })
+    expect(plan.courseUnits.find(({ unit }) => unit.sigarraUcId === 99999)?.action).toEqual({
+      kind: 'skip',
+      reason,
+    })
   })
 
   it('never re-matches a row that already carries a different sigarraUcId', () => {
@@ -814,8 +940,15 @@ describe('catalog ingest', () => {
       { id: 587000, year: 2026, courseUnitId: 100, courseId: 22841, semester: 2, ects: 4.5, url: OCC_IPC.url },
     ])
 
-    // The existing occurrence is updated — ects corrected, hash untouched.
+    // The existing occurrence is parked on a temporary semester first, then
+    // updated — ects corrected, hash untouched.
     expect(find('Occurrence', 'update')).toEqual([
+      {
+        model: 'Occurrence',
+        op: 'update',
+        filter: { id: 586990, year: 2026 },
+        data: { semester: -1 },
+      },
       {
         model: 'Occurrence',
         op: 'update',
@@ -823,6 +956,93 @@ describe('catalog ingest', () => {
         data: { courseUnitId: 7, courseId: 22841, semester: 1, ects: 6, url: OCC_BD.url },
       },
     ])
+  })
+
+  it('vacates an existing semester key before creating a new occurrence in that semester', async () => {
+    const dump = loadDump(
+      tempDump({
+        ...VALID_DUMP,
+        occurrences: [
+          { ...OCC_BD, id: 586900, semester: 1 },
+          { ...OCC_BD, id: 586990, semester: 2 },
+        ],
+      }),
+    )
+    const afterIngest = dbStateAfterIngest(dump)
+    const unitId = afterIngest.occurrences.find((occurrence) => occurrence.id === 586990)!.courseUnitId
+    const initialDb: DbState = {
+      ...afterIngest,
+      occurrences: [
+        {
+          id: 586990,
+          year: 2026,
+          courseUnitId: unitId,
+          courseId: 22841,
+          semester: 1,
+          ects: OCC_BD.ects,
+          url: OCC_BD.url,
+          hash: '',
+        },
+      ],
+    }
+    const plan = planCatalog(initialDb, dump)
+    expect(plan.occurrences.map(({ occurrence, action }) => [occurrence.id, action.kind])).toEqual([
+      [586900, 'create'],
+      [586990, 'update'],
+    ])
+
+    const { tx, rows } = occurrenceConstraintTx(initialDb.occurrences)
+    await applyPlan(tx, plan)
+
+    expect(rows.get('586900:2026')?.semester).toBe(1)
+    expect(rows.get('586990:2026')?.semester).toBe(2)
+  })
+
+  it('handles a semester swap between two existing occurrences', async () => {
+    const dump = loadDump(
+      tempDump({
+        ...VALID_DUMP,
+        occurrences: [
+          { ...OCC_BD, id: 586990, semester: 2 },
+          { ...OCC_BD, id: 586991, semester: 1 },
+        ],
+      }),
+    )
+    const afterIngest = dbStateAfterIngest(dump)
+    const unitId = afterIngest.occurrences.find((occurrence) => occurrence.id === 586990)!.courseUnitId
+    const initialDb: DbState = {
+      ...afterIngest,
+      occurrences: [
+        {
+          id: 586990,
+          year: 2026,
+          courseUnitId: unitId,
+          courseId: 22841,
+          semester: 1,
+          ects: OCC_BD.ects,
+          url: OCC_BD.url,
+          hash: '',
+        },
+        {
+          id: 586991,
+          year: 2026,
+          courseUnitId: unitId,
+          courseId: 22841,
+          semester: 2,
+          ects: OCC_BD.ects,
+          url: OCC_BD.url,
+          hash: '',
+        },
+      ],
+    }
+    const plan = planCatalog(initialDb, dump)
+    expect(plan.occurrences.map(({ action }) => action.kind)).toEqual(['update', 'update'])
+
+    const { tx, rows } = occurrenceConstraintTx(initialDb.occurrences)
+    await applyPlan(tx, plan)
+
+    expect(rows.get('586990:2026')?.semester).toBe(2)
+    expect(rows.get('586991:2026')?.semester).toBe(1)
   })
 
   // -- stale reporting --------------------------------------------------------
