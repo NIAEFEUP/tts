@@ -78,6 +78,7 @@ export const ExchangePeriodTable: React.FC<ExchangePeriodTableProps> = ({
                   <DateTimePicker
                     value={editingStartDate}
                     onChange={(date) => onEditChange!(period.id, date!, editingEndDate!)}
+                    granularity="minute"
                   />
                 ) : (
                   formatDate(period.startsAt)
@@ -88,6 +89,7 @@ export const ExchangePeriodTable: React.FC<ExchangePeriodTableProps> = ({
                   <DateTimePicker
                     value={editingEndDate}
                     onChange={(date) => onEditChange!(period.id, editingStartDate!, date!)}
+                    granularity="minute"
                   />
                 ) : (
                   formatDate(period.endsAt)
