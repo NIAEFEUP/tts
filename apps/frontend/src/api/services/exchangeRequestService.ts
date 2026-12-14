@@ -79,7 +79,7 @@ export type ExchangeMetadata = CourseInfo & {
 export type MarketplaceQueryParams = {
   page?: number
   limit?: number
-  courseUnitNameFilter?: Set<number> | number[]
+  courseUnitNameFilter?: Set<number> | readonly number[]
   classesFilter?: Map<string, Set<string>>
 }
 
@@ -91,7 +91,7 @@ const encodeClassesFilter = (classesFilter?: Map<string, Set<string>>) => {
   return pairs.length > 0 ? btoa(JSON.stringify(pairs)) : undefined
 }
 
-const encodeCourseUnitFilter = (courseUnitNameFilter?: Set<number> | number[]) => {
+const encodeCourseUnitFilter = (courseUnitNameFilter?: Set<number> | readonly number[]) => {
   if (!courseUnitNameFilter) return undefined
   const ids = Array.from(courseUnitNameFilter)
   return ids.length > 0 ? ids.join(',') : undefined
