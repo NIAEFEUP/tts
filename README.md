@@ -240,6 +240,16 @@ bun run catalog:ingest -- --dry-run
 bun run catalog:ingest
 ```
 
+On an existing shared database (staging/production), complete and verify the formal migration
+sequence before the preview — the dry run reads the new `Occurrence.semester` column before it
+checks `--dry-run`. The local `db:sync` shortcut is loopback-only; databases already on the current
+schema can go straight to the preview above.
+
+```bash
+cd apps/backend
+bun run migrate && bun run db:update && bun run db:verify
+```
+
 `catalog:ingest` validates the whole dump first — a broken dump exits non-zero before any write —
 then upserts faculties, courses, links, course units and occurrences in one transaction, and prints
 what it created, updated and left untouched plus a stale report (counts only; it never deletes).
