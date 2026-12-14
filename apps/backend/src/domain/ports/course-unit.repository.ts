@@ -3,13 +3,15 @@
 // `infrastructure/database/repositories/`.
 //
 // A course unit is the abstract, year-agnostic template ("BD" — Bases de
-// Dados). The concrete, per-year and per-course facts (classes, schedule,
-// periods, admin scope) live on `Occurrence` — see `occurrence.repository.ts`.
+// Dados). The concrete, per-year and per-course facts (semester, classes,
+// schedule, periods, admin scope) live on `Occurrence` — see
+// `occurrence.repository.ts`.
 
 /**
- * The two semesters a course unit can be taught in. The catalog only exposes
+ * The two semesters an occurrence can be taught in. The catalog only exposes
  * 1 or 2 — narrowing the loosely-typed database column here keeps that
- * invariant visible to every layer that consumes a `CourseUnit`.
+ * invariant visible to every layer that consumes an occurrence or a
+ * course-unit filter.
  */
 export type CourseUnitSemester = 1 | 2
 
@@ -22,16 +24,16 @@ export type CourseUnitSemester = 1 | 2
 export type CourseUnitYear = 1 | 2 | 3 | 4 | 5 | 6
 
 /**
- * An abstract course unit. It owns no classes, periods, or enrollments — only
- * `Occurrence` rows do. `courseId` is the course that offers the unit; the
- * unit's occurrences may additionally span other courses and years.
+ * An abstract course unit. It owns no classes, periods, semesters, or
+ * enrollments — only `Occurrence` rows do. `courseId` is the course that
+ * offers the unit; the unit's occurrences may additionally span other courses,
+ * years, and semesters.
  */
 export type CourseUnit = {
   id: number
   courseId: number
   acronym: string
   name: string
-  semester: CourseUnitSemester
   /**
    * Curricular year of the unit in its course plan (1..6) — "BD is a 2nd-year
    * unit". A plan-level position, distinct from `Occurrence.year`, the academic

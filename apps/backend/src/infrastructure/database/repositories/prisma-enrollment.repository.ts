@@ -3,6 +3,8 @@ import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import type { Db } from '@/infrastructure/database/prisma'
 import { and } from '@prisma/orm-postgres/orm-client'
 
+import { toCourseUnitSemester } from './course-unit-mapper'
+
 export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentRepository {
   return {
     // Whether the two students have a class in the same occurrence. An
@@ -135,12 +137,12 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
           occurrence: {
             id: occurrence.id,
             year: occurrence.year,
+            semester: toCourseUnitSemester(occurrence.semester),
             url: occurrence.url,
             courseUnit: {
               id: courseUnit.id,
               acronym: courseUnit.acronym,
               name: courseUnit.name,
-              semester: courseUnit.semester,
             },
           },
           class: {

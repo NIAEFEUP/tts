@@ -1,3 +1,4 @@
+import type { CourseUnitSemester } from './course-unit.repository'
 import type { ScheduleEnrollment } from './schedule-sync'
 
 // Read/write contract for the authenticated student's current class assignments.
@@ -5,13 +6,14 @@ export type StudentEnrollment = {
   occurrence: {
     id: number
     year: number
+    /** 1 = first semester, 2 = second. Lives on the occurrence, not the unit. */
+    semester: CourseUnitSemester
     /** Sigarra occurrence page. */
     url: string
     courseUnit: {
       id: number
       acronym: string
       name: string
-      semester: number
     }
   }
   class: {

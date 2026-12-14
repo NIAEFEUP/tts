@@ -36,7 +36,6 @@
       "courseId": 10861,
       "acronym": "LES",
       "name": "Laboratório de Engenharia de Software",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 252645
     },
@@ -45,7 +44,6 @@
       "courseId": 10861,
       "acronym": "SES",
       "name": "Seminários em Engenharia de Software",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 252646
     },
@@ -54,7 +52,6 @@
       "courseId": 10861,
       "acronym": "IPC",
       "name": "Interação Pessoa Computador",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 252647
     },
@@ -63,7 +60,6 @@
       "courseId": 10861,
       "acronym": "D",
       "name": "Dissertação",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 252648
     },
@@ -72,7 +68,6 @@
       "courseId": 10861,
       "acronym": "GPIE",
       "name": "Gestão de Projetos, Inovação e Empreendedorismo",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 252665
     },
@@ -81,7 +76,6 @@
       "courseId": 10861,
       "acronym": "CM",
       "name": "Computação Móvel",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 252688
     },
@@ -90,7 +84,6 @@
       "courseId": 10861,
       "acronym": "GQMPS",
       "name": "Gestão de Qualidade e Melhoria de Processos de Software",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 252689
     },
@@ -99,7 +92,6 @@
       "courseId": 10861,
       "acronym": "ER",
       "name": "Engenharia de Requisitos",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 331749
     },
@@ -108,7 +100,6 @@
       "courseId": 10861,
       "acronym": "TS",
       "name": "Teste de Software",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 331750
     },
@@ -117,7 +108,6 @@
       "courseId": 10861,
       "acronym": "AS",
       "name": "Arquitetura de Software",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 331751
     },
@@ -126,7 +116,6 @@
       "courseId": 10861,
       "acronym": "GP",
       "name": "Gestão de Produto",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 331753
     },
@@ -135,7 +124,6 @@
       "courseId": 10861,
       "acronym": "IAES",
       "name": "Inteligência Artificial em Engenharia de Software",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 331770
     },
@@ -144,7 +132,6 @@
       "courseId": 10861,
       "acronym": "ESS",
       "name": "Engenharia de Software Seguro",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 331772
     },
@@ -153,7 +140,6 @@
       "courseId": 10861,
       "acronym": "DOO",
       "name": "Desenho Orientado por Objetos",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 331774
     },
@@ -162,7 +148,6 @@
       "courseId": 10861,
       "acronym": "DCN",
       "name": "DevOps e Computação na Nuvem",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 331775
     },
@@ -171,7 +156,6 @@
       "courseId": 10861,
       "acronym": "TACS",
       "name": "Técnicas Avançadas de Construção de Software",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 331777
     },
@@ -180,7 +164,6 @@
       "courseId": 10861,
       "acronym": "ESSCIC",
       "name": "Engenharia de Software para Sistemas Ciberfísicos e Internet das Coisas",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 331778
     },
@@ -189,7 +172,6 @@
       "courseId": 10861,
       "acronym": "SC",
       "name": "Software Confiável",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 331791
     },
@@ -198,7 +180,6 @@
       "courseId": 22841,
       "acronym": "CTLGE01",
       "name": "Competências Transversais: Liderança e Gestão de Equipas",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 226784
     },
@@ -207,7 +188,6 @@
       "courseId": 22841,
       "acronym": "ALGA",
       "name": "Álgebra Linear e Geometria Analítica",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288844
     },
@@ -216,7 +196,6 @@
       "courseId": 22841,
       "acronym": "AM I",
       "name": "Análise Matemática I",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288845
     },
@@ -225,7 +204,6 @@
       "courseId": 22841,
       "acronym": "FP",
       "name": "Fundamentos da Programação",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288846
     },
@@ -234,7 +212,6 @@
       "courseId": 22841,
       "acronym": "FSC",
       "name": "Fundamentos de Sistemas Computacionais",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288847
     },
@@ -243,7 +220,6 @@
       "courseId": 22841,
       "acronym": "MD",
       "name": "Matemática Discreta",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288848
     },
@@ -252,7 +228,6 @@
       "courseId": 22841,
       "acronym": "PUP",
       "name": "Projeto UP",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288849
     },
@@ -261,7 +236,6 @@
       "courseId": 22841,
       "acronym": "AC",
       "name": "Arquitetura de Computadores",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288850
     },
@@ -270,7 +244,6 @@
       "courseId": 22841,
       "acronym": "AM II",
       "name": "Análise Matemática II",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288851
     },
@@ -279,7 +252,6 @@
       "courseId": 22841,
       "acronym": "F I",
       "name": "Física I",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288852
     },
@@ -288,7 +260,6 @@
       "courseId": 22841,
       "acronym": "P",
       "name": "Programação",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288853
     },
@@ -297,7 +268,6 @@
       "courseId": 22841,
       "acronym": "TC",
       "name": "Teoria da Computação",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288854
     },
@@ -306,7 +276,6 @@
       "courseId": 22841,
       "acronym": "AED",
       "name": "Algoritmos e Estruturas de Dados",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288855
     },
@@ -315,7 +284,6 @@
       "courseId": 22841,
       "acronym": "BD",
       "name": "Bases de Dados",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288856
     },
@@ -324,7 +292,6 @@
       "courseId": 22841,
       "acronym": "F II",
       "name": "Física II",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288857
     },
@@ -333,7 +300,6 @@
       "courseId": 22841,
       "acronym": "LDTS",
       "name": "Laboratório de Desenho e Teste de Software",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288858
     },
@@ -342,7 +308,6 @@
       "courseId": 22841,
       "acronym": "SO",
       "name": "Sistemas Operativos",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288859
     },
@@ -351,7 +316,6 @@
       "courseId": 22841,
       "acronym": "DA",
       "name": "Desenho de Algoritmos",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 288860
     },
@@ -360,7 +324,6 @@
       "courseId": 22841,
       "acronym": "ES",
       "name": "Engenharia de Software",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 288861
     },
@@ -369,7 +332,6 @@
       "courseId": 22841,
       "acronym": "LC",
       "name": "Laboratório de Computadores",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 288862
     },
@@ -378,7 +340,6 @@
       "courseId": 22841,
       "acronym": "LTW",
       "name": "Linguagens e Tecnologias Web",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 288863
     },
@@ -387,7 +348,6 @@
       "courseId": 22841,
       "acronym": "ME",
       "name": "Métodos Estatísticos",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 288864
     },
@@ -396,7 +356,6 @@
       "courseId": 22841,
       "acronym": "FSI",
       "name": "Fundamentos de Segurança Informática",
-      "semester": 1,
       "courseUnitYear": 3,
       "sigarraUcId": 288865
     },
@@ -405,7 +364,6 @@
       "courseId": 22841,
       "acronym": "IPC",
       "name": "Interação Pessoa Computador",
-      "semester": 1,
       "courseUnitYear": 3,
       "sigarraUcId": 288866
     },
@@ -414,7 +372,6 @@
       "courseId": 22841,
       "acronym": "LBAW",
       "name": "Laboratório de Bases de Dados e Aplicações Web",
-      "semester": 1,
       "courseUnitYear": 3,
       "sigarraUcId": 288867
     },
@@ -423,7 +380,6 @@
       "courseId": 22841,
       "acronym": "PFL",
       "name": "Programação Funcional e em Lógica",
-      "semester": 1,
       "courseUnitYear": 3,
       "sigarraUcId": 288868
     },
@@ -432,7 +388,6 @@
       "courseId": 22841,
       "acronym": "RC",
       "name": "Redes de Computadores",
-      "semester": 1,
       "courseUnitYear": 3,
       "sigarraUcId": 288869
     },
@@ -441,7 +396,6 @@
       "courseId": 22841,
       "acronym": "C",
       "name": "Compiladores",
-      "semester": 2,
       "courseUnitYear": 3,
       "sigarraUcId": 288870
     },
@@ -450,7 +404,6 @@
       "courseId": 22841,
       "acronym": "CG",
       "name": "Computação Gráfica",
-      "semester": 2,
       "courseUnitYear": 3,
       "sigarraUcId": 288871
     },
@@ -459,7 +412,6 @@
       "courseId": 22841,
       "acronym": "CPD",
       "name": "Computação Paralela e Distribuída",
-      "semester": 2,
       "courseUnitYear": 3,
       "sigarraUcId": 288872
     },
@@ -468,7 +420,6 @@
       "courseId": 22841,
       "acronym": "IA",
       "name": "Inteligência Artificial",
-      "semester": 2,
       "courseUnitYear": 3,
       "sigarraUcId": 288873
     },
@@ -477,7 +428,6 @@
       "courseId": 22841,
       "acronym": "PI",
       "name": "Projeto Integrador",
-      "semester": 2,
       "courseUnitYear": 3,
       "sigarraUcId": 288874
     },
@@ -486,7 +436,6 @@
       "courseId": 22841,
       "acronym": "IADE",
       "name": "Introdução à análise de dados em Excel",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 290566
     },
@@ -495,7 +444,6 @@
       "courseId": 22841,
       "acronym": "MTIL",
       "name": "Competências Transversais: Montagem e Teste de Instalações Laboratoriais",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294106
     },
@@ -504,7 +452,6 @@
       "courseId": 22841,
       "acronym": "AADL",
       "name": "Competências transversais: aquisição automatizada de dados laboratoriais",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294126
     },
@@ -513,7 +460,6 @@
       "courseId": 22841,
       "acronym": "CP",
       "name": "Competências Transversais: Comunicação Profissional",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 294146
     },
@@ -522,7 +468,6 @@
       "courseId": 22841,
       "acronym": "IADP",
       "name": "Introdução à análise de dados em Python",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294167
     },
@@ -531,7 +476,6 @@
       "courseId": 22841,
       "acronym": "IR",
       "name": "Introdução à Robótica",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294168
     },
@@ -540,7 +484,6 @@
       "courseId": 22841,
       "acronym": "MPSAC",
       "name": "Mini-projetos de sistemas de aprendizagem e controlo",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294169
     },
@@ -549,7 +492,6 @@
       "courseId": 22841,
       "acronym": "CSR",
       "name": "Competições de Swarm Robotics",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294187
     },
@@ -558,7 +500,6 @@
       "courseId": 22841,
       "acronym": "SAFE",
       "name": "SAFE - Segurança química e microbiológica em laboratórios de investigação",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294586
     },
@@ -567,7 +508,6 @@
       "courseId": 22841,
       "acronym": "RNMOG01",
       "name": "Radiação natural em materiais de origem geológica",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 296926
     },
@@ -576,7 +516,6 @@
       "courseId": 22841,
       "acronym": "DDS",
       "name": "Os Desafios do Desenvolvimento Sustentável",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 310567
     },
@@ -585,7 +524,6 @@
       "courseId": 22841,
       "acronym": "IMQ",
       "name": "Introdução à Mecânica Quântica",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 312326
     },
@@ -594,7 +532,6 @@
       "courseId": 22841,
       "acronym": "IPI",
       "name": "Introduçâo à programação em Internet-of-Things",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 329809
     },
@@ -603,7 +540,6 @@
       "courseId": 22862,
       "acronym": "LATEX",
       "name": "Competências transversais para engenharia: LaTeX",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 251364
     },
@@ -612,7 +548,6 @@
       "courseId": 22862,
       "acronym": "AC",
       "name": "Aprendizagem Computacional",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288884
     },
@@ -621,7 +556,6 @@
       "courseId": 22862,
       "acronym": "DS",
       "name": "Desenvolvimento de Software de Larga Escala",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288885
     },
@@ -630,7 +564,6 @@
       "courseId": 22862,
       "acronym": "PRI",
       "name": "Processamento e Recuperação de Informação",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288886
     },
@@ -639,7 +572,6 @@
       "courseId": 22862,
       "acronym": "SDLE",
       "name": "Sistemas Distribuídos de Larga Escala",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288887
     },
@@ -648,7 +580,6 @@
       "courseId": 22862,
       "acronym": "SGI",
       "name": "Sistemas Gráficos Interativos",
-      "semester": 1,
       "courseUnitYear": 1,
       "sigarraUcId": 288888
     },
@@ -657,7 +588,6 @@
       "courseId": 22862,
       "acronym": "LGP",
       "name": "Laboratório de Gestão de Projetos",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288889
     },
@@ -666,7 +596,6 @@
       "courseId": 22862,
       "acronym": "PD",
       "name": "Preparação da Dissertação",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288890
     },
@@ -675,7 +604,6 @@
       "courseId": 22862,
       "acronym": "D",
       "name": "Dissertação",
-      "semester": 2,
       "courseUnitYear": 2,
       "sigarraUcId": 288891
     },
@@ -684,7 +612,6 @@
       "courseId": 22862,
       "acronym": "ASMA",
       "name": "Agentes e Sistemas Multi-Agente",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288892
     },
@@ -693,7 +620,6 @@
       "courseId": 22862,
       "acronym": "ASSO",
       "name": "Arquitetura de Sistemas de Software",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288893
     },
@@ -702,7 +628,6 @@
       "courseId": 22862,
       "acronym": "CAC",
       "name": "Complementos de Aprendizagem Computacional",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288894
     },
@@ -711,7 +636,6 @@
       "courseId": 22862,
       "acronym": "CPM",
       "name": "Computação Móvel",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288895
     },
@@ -720,7 +644,6 @@
       "courseId": 22862,
       "acronym": "DDJD",
       "name": "Desenho e Desenvolvimento de Jogos Digitais",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288896
     },
@@ -729,7 +652,6 @@
       "courseId": 22862,
       "acronym": "ER",
       "name": "Engenharia de Requisitos",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288897
     },
@@ -738,7 +660,6 @@
       "courseId": 22862,
       "acronym": "EDAA",
       "name": "Estruturas de Dados e Algoritmos Avançados",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288898
     },
@@ -747,7 +668,6 @@
       "courseId": 22862,
       "acronym": "GEE",
       "name": "Gestão de Empresas e Empreendedorismo",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288899
     },
@@ -756,7 +676,6 @@
       "courseId": 22862,
       "acronym": "GRS",
       "name": "Gestão de Redes e Sistemas",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288900
     },
@@ -765,7 +684,6 @@
       "courseId": 22862,
       "acronym": "GSSI",
       "name": "Gestão de Sistemas de Informação",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288902
     },
@@ -774,7 +692,6 @@
       "courseId": 22862,
       "acronym": "MK",
       "name": "Marketing",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288903
     },
@@ -783,7 +700,6 @@
       "courseId": 22862,
       "acronym": "O",
       "name": "Otimização",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288904
     },
@@ -792,7 +708,6 @@
       "courseId": 22862,
       "acronym": "PLN",
       "name": "Processamento de Linguagem Natural",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288905
     },
@@ -801,7 +716,6 @@
       "courseId": 22862,
       "acronym": "PLR",
       "name": "Programação em Lógica com Restrições",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288906
     },
@@ -810,7 +724,6 @@
       "courseId": 22862,
       "acronym": "SR",
       "name": "Segurança de Redes",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288907
     },
@@ -819,7 +732,6 @@
       "courseId": 22862,
       "acronym": "SSI",
       "name": "Segurança em Sistemas Informáticos",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288908
     },
@@ -828,7 +740,6 @@
       "courseId": 22862,
       "acronym": "SAM",
       "name": "Serviços e Aplicações Multimédia",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288909
     },
@@ -837,7 +748,6 @@
       "courseId": 22862,
       "acronym": "SETR",
       "name": "Sistemas Embutidos e de Tempo Real",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288910
     },
@@ -846,7 +756,6 @@
       "courseId": 22862,
       "acronym": "TBD",
       "name": "Tecnologias de Bases de Dados",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288911
     },
@@ -855,7 +764,6 @@
       "courseId": 22862,
       "acronym": "VC",
       "name": "Visão por Computador",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288912
     },
@@ -864,7 +772,6 @@
       "courseId": 22862,
       "acronym": "API",
       "name": "Análise de Projetos de Investimento",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288913
     },
@@ -873,7 +780,6 @@
       "courseId": 22862,
       "acronym": "AID",
       "name": "Análise e Integração de Dados",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288914
     },
@@ -882,7 +788,6 @@
       "courseId": 22862,
       "acronym": "BDNR",
       "name": "Bases de Dados Não Relacionais",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288915
     },
@@ -891,7 +796,6 @@
       "courseId": 22862,
       "acronym": "CHE",
       "name": "Computação Heterogénea Eficiente",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288916
     },
@@ -900,7 +804,6 @@
       "courseId": 22862,
       "acronym": "CPA",
       "name": "Computação Paralela Avançada",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288917
     },
@@ -909,7 +812,6 @@
       "courseId": 22862,
       "acronym": "ELS",
       "name": "Engenharia de Linguagens de Software",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288918
     },
@@ -918,7 +820,6 @@
       "courseId": 22862,
       "acronym": "ESS",
       "name": "Engenharia de Software Seguro",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288919
     },
@@ -927,7 +828,6 @@
       "courseId": 22862,
       "acronym": "MFS",
       "name": "Métodos Formais para Sistemas Críticos",
-      "semester": 2,
       "courseUnitYear": 1,
       "sigarraUcId": 288920
     },
@@ -936,7 +836,6 @@
       "courseId": 22862,
       "acronym": "MS",
       "name": "Modelação e Simulação",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288921
     },
@@ -945,7 +844,6 @@
       "courseId": 22862,
       "acronym": "MNEC",
       "name": "Modelos de Negócio para a Economia Digital",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288922
     },
@@ -954,7 +852,6 @@
       "courseId": 22862,
       "acronym": "RVA",
       "name": "Realidade Virtual e Aumentada",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288923
     },
@@ -963,7 +860,6 @@
       "courseId": 22862,
       "acronym": "RI",
       "name": "Robótica Inteligente",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288924
     },
@@ -972,7 +868,6 @@
       "courseId": 22862,
       "acronym": "S",
       "name": "Seminários",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288925
     },
@@ -981,7 +876,6 @@
       "courseId": 22862,
       "acronym": "SCI",
       "name": "Sistemas Ciberfísicos e Internet das Coisas",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288926
     },
@@ -990,7 +884,6 @@
       "courseId": 22862,
       "acronym": "TACS",
       "name": "Técnicas Avançadas de Construção de Software",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288927
     },
@@ -999,7 +892,6 @@
       "courseId": 22862,
       "acronym": "TVVS",
       "name": "Teste, Verificação e Validação de Software",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288928
     },
@@ -1008,7 +900,6 @@
       "courseId": 22862,
       "acronym": "TAIM",
       "name": "Tópicos Avançados de Interação e Multimédia",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288929
     },
@@ -1017,7 +908,6 @@
       "courseId": 22862,
       "acronym": "WSDL",
       "name": "Web Semântica e Dados Ligados",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 288930
     },
@@ -1026,7 +916,6 @@
       "courseId": 22862,
       "acronym": "CVCC",
       "name": "Competências Transversais: CiênciaVitae - o currículo científico",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 294127
     },
@@ -1035,7 +924,6 @@
       "courseId": 22862,
       "acronym": "DSEPASE",
       "name": "Descarbonizar o Setor dos Edifícios para atingir a Sustentabilidade Energética",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 300086
     },
@@ -1044,7 +932,6 @@
       "courseId": 22862,
       "acronym": "SEESTE",
       "name": "Os Sistemas Elétricos de Energia na Sustentabilidade e Transição Energética",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 310546
     },
@@ -1053,7 +940,6 @@
       "courseId": 22862,
       "acronym": "ES",
       "name": "Engenharia para a Sustentabilidade",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 310566
     },
@@ -1062,7 +948,6 @@
       "courseId": 22862,
       "acronym": "SALM",
       "name": "Spinoff Académica: Do Laboratório ao Mercado",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 314806
     },
@@ -1071,7 +956,6 @@
       "courseId": 22862,
       "acronym": "PECIA",
       "name": "Publicação e Escrita Científica: da investigação à escrita de um artigo",
-      "semester": 1,
       "courseUnitYear": 2,
       "sigarraUcId": 324049
     }
@@ -1082,6 +966,7 @@
       "courseUnitKey": "unit-10861-252645",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
       "hash": ""
@@ -1091,6 +976,7 @@
       "courseUnitKey": "unit-10861-252647",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587178",
       "hash": ""
@@ -1100,6 +986,7 @@
       "courseUnitKey": "unit-10861-331749",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587179",
       "hash": ""
@@ -1109,6 +996,7 @@
       "courseUnitKey": "unit-10861-331750",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587180",
       "hash": ""
@@ -1118,6 +1006,7 @@
       "courseUnitKey": "unit-10861-331774",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587182",
       "hash": ""
@@ -1127,6 +1016,7 @@
       "courseUnitKey": "unit-10861-331775",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587183",
       "hash": ""
@@ -1136,6 +1026,7 @@
       "courseUnitKey": "unit-10861-331753",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587184",
       "hash": ""
@@ -1145,6 +1036,7 @@
       "courseUnitKey": "unit-10861-331777",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587185",
       "hash": ""
@@ -1154,6 +1046,7 @@
       "courseUnitKey": "unit-10861-252665",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587187",
       "hash": ""
@@ -1163,6 +1056,7 @@
       "courseUnitKey": "unit-10861-252688",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587188",
       "hash": ""
@@ -1172,6 +1066,7 @@
       "courseUnitKey": "unit-10861-252689",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587189",
       "hash": ""
@@ -1181,6 +1076,7 @@
       "courseUnitKey": "unit-10861-331751",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587190",
       "hash": ""
@@ -1190,6 +1086,7 @@
       "courseUnitKey": "unit-10861-331770",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587191",
       "hash": ""
@@ -1199,6 +1096,7 @@
       "courseUnitKey": "unit-10861-331772",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587192",
       "hash": ""
@@ -1208,6 +1106,7 @@
       "courseUnitKey": "unit-10861-331778",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587193",
       "hash": ""
@@ -1217,6 +1116,7 @@
       "courseUnitKey": "unit-10861-331791",
       "courseId": 10861,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587194",
       "hash": ""
@@ -1226,6 +1126,7 @@
       "courseUnitKey": "unit-10861-252648",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 48,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587195",
       "hash": ""
@@ -1235,6 +1136,7 @@
       "courseUnitKey": "unit-10861-252646",
       "courseId": 10861,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587196",
       "hash": ""
@@ -1244,6 +1146,7 @@
       "courseUnitKey": "unit-22841-288844",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 4.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586980",
       "hash": ""
@@ -1253,6 +1156,7 @@
       "courseUnitKey": "unit-22841-288846",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586981",
       "hash": ""
@@ -1262,6 +1166,7 @@
       "courseUnitKey": "unit-22841-288847",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586982",
       "hash": ""
@@ -1271,6 +1176,7 @@
       "courseUnitKey": "unit-22841-288848",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586983",
       "hash": ""
@@ -1280,6 +1186,7 @@
       "courseUnitKey": "unit-22841-288849",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586984",
       "hash": ""
@@ -1289,6 +1196,7 @@
       "courseUnitKey": "unit-22841-288850",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586985",
       "hash": ""
@@ -1298,6 +1206,7 @@
       "courseUnitKey": "unit-22841-288852",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586986",
       "hash": ""
@@ -1307,6 +1216,7 @@
       "courseUnitKey": "unit-22841-288853",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586987",
       "hash": ""
@@ -1316,6 +1226,7 @@
       "courseUnitKey": "unit-22841-288854",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586988",
       "hash": ""
@@ -1325,6 +1236,7 @@
       "courseUnitKey": "unit-22841-288855",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586989",
       "hash": ""
@@ -1334,6 +1246,7 @@
       "courseUnitKey": "unit-22841-288856",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586990",
       "hash": ""
@@ -1343,6 +1256,7 @@
       "courseUnitKey": "unit-22841-288857",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 4.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586991",
       "hash": ""
@@ -1352,6 +1266,7 @@
       "courseUnitKey": "unit-22841-288858",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586992",
       "hash": ""
@@ -1361,6 +1276,7 @@
       "courseUnitKey": "unit-22841-288859",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586993",
       "hash": ""
@@ -1370,6 +1286,7 @@
       "courseUnitKey": "unit-22841-288860",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586994",
       "hash": ""
@@ -1379,6 +1296,7 @@
       "courseUnitKey": "unit-22841-288861",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586995",
       "hash": ""
@@ -1388,6 +1306,7 @@
       "courseUnitKey": "unit-22841-288862",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586996",
       "hash": ""
@@ -1397,6 +1316,7 @@
       "courseUnitKey": "unit-22841-288863",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586997",
       "hash": ""
@@ -1406,6 +1326,7 @@
       "courseUnitKey": "unit-22841-288864",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 4.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586998",
       "hash": ""
@@ -1415,6 +1336,7 @@
       "courseUnitKey": "unit-22841-288865",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586999",
       "hash": ""
@@ -1424,6 +1346,7 @@
       "courseUnitKey": "unit-22841-288866",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 4.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587000",
       "hash": ""
@@ -1433,6 +1356,7 @@
       "courseUnitKey": "unit-22841-288867",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587001",
       "hash": ""
@@ -1442,6 +1366,7 @@
       "courseUnitKey": "unit-22841-288868",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587002",
       "hash": ""
@@ -1451,6 +1376,7 @@
       "courseUnitKey": "unit-22841-288869",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587003",
       "hash": ""
@@ -1460,6 +1386,7 @@
       "courseUnitKey": "unit-22841-288870",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587004",
       "hash": ""
@@ -1469,6 +1396,7 @@
       "courseUnitKey": "unit-22841-288871",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587005",
       "hash": ""
@@ -1478,6 +1406,7 @@
       "courseUnitKey": "unit-22841-288872",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587006",
       "hash": ""
@@ -1487,6 +1416,7 @@
       "courseUnitKey": "unit-22841-288873",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587007",
       "hash": ""
@@ -1496,6 +1426,7 @@
       "courseUnitKey": "unit-22841-288874",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587008",
       "hash": ""
@@ -1505,6 +1436,7 @@
       "courseUnitKey": "unit-22841-288845",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587960",
       "hash": ""
@@ -1514,6 +1446,7 @@
       "courseUnitKey": "unit-22841-288851",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587961",
       "hash": ""
@@ -1523,6 +1456,7 @@
       "courseUnitKey": "unit-22841-329809",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=588980",
       "hash": ""
@@ -1532,6 +1466,7 @@
       "courseUnitKey": "unit-22841-294146",
       "courseId": 22841,
       "year": 2026,
+      "semester": 2,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=589462",
       "hash": ""
@@ -1541,6 +1476,7 @@
       "courseUnitKey": "unit-22841-294167",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590452",
       "hash": ""
@@ -1550,6 +1486,7 @@
       "courseUnitKey": "unit-22841-294106",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590454",
       "hash": ""
@@ -1559,6 +1496,7 @@
       "courseUnitKey": "unit-22841-294126",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590460",
       "hash": ""
@@ -1568,6 +1506,7 @@
       "courseUnitKey": "unit-22841-226784",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590478",
       "hash": ""
@@ -1577,6 +1516,7 @@
       "courseUnitKey": "unit-22841-290566",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590480",
       "hash": ""
@@ -1586,6 +1526,7 @@
       "courseUnitKey": "unit-22841-294168",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590482",
       "hash": ""
@@ -1595,6 +1536,7 @@
       "courseUnitKey": "unit-22841-294169",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590484",
       "hash": ""
@@ -1604,6 +1546,7 @@
       "courseUnitKey": "unit-22841-310567",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590488",
       "hash": ""
@@ -1613,6 +1556,7 @@
       "courseUnitKey": "unit-22841-294187",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590490",
       "hash": ""
@@ -1622,6 +1566,7 @@
       "courseUnitKey": "unit-22841-296926",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590494",
       "hash": ""
@@ -1631,6 +1576,7 @@
       "courseUnitKey": "unit-22841-294586",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590500",
       "hash": ""
@@ -1640,6 +1586,7 @@
       "courseUnitKey": "unit-22841-312326",
       "courseId": 22841,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590502",
       "hash": ""
@@ -1649,6 +1596,7 @@
       "courseUnitKey": "unit-22862-288884",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586780",
       "hash": ""
@@ -1658,6 +1606,7 @@
       "courseUnitKey": "unit-22862-288885",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586781",
       "hash": ""
@@ -1667,6 +1616,7 @@
       "courseUnitKey": "unit-22862-288886",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586782",
       "hash": ""
@@ -1676,6 +1626,7 @@
       "courseUnitKey": "unit-22862-288887",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586783",
       "hash": ""
@@ -1685,6 +1636,7 @@
       "courseUnitKey": "unit-22862-288888",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586784",
       "hash": ""
@@ -1694,6 +1646,7 @@
       "courseUnitKey": "unit-22862-288889",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586785",
       "hash": ""
@@ -1703,6 +1656,7 @@
       "courseUnitKey": "unit-22862-288892",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586786",
       "hash": ""
@@ -1712,6 +1666,7 @@
       "courseUnitKey": "unit-22862-288893",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586787",
       "hash": ""
@@ -1721,6 +1676,7 @@
       "courseUnitKey": "unit-22862-288891",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 30,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586788",
       "hash": ""
@@ -1730,6 +1686,7 @@
       "courseUnitKey": "unit-22862-288894",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586800",
       "hash": ""
@@ -1739,6 +1696,7 @@
       "courseUnitKey": "unit-22862-288895",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586801",
       "hash": ""
@@ -1748,6 +1706,7 @@
       "courseUnitKey": "unit-22862-288896",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586802",
       "hash": ""
@@ -1757,6 +1716,7 @@
       "courseUnitKey": "unit-22862-288897",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586803",
       "hash": ""
@@ -1766,6 +1726,7 @@
       "courseUnitKey": "unit-22862-288898",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586804",
       "hash": ""
@@ -1775,6 +1736,7 @@
       "courseUnitKey": "unit-22862-288899",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586805",
       "hash": ""
@@ -1784,6 +1746,7 @@
       "courseUnitKey": "unit-22862-288900",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586806",
       "hash": ""
@@ -1793,6 +1756,7 @@
       "courseUnitKey": "unit-22862-288902",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586808",
       "hash": ""
@@ -1802,6 +1766,7 @@
       "courseUnitKey": "unit-22862-288903",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586809",
       "hash": ""
@@ -1811,6 +1776,7 @@
       "courseUnitKey": "unit-22862-288904",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586810",
       "hash": ""
@@ -1820,6 +1786,7 @@
       "courseUnitKey": "unit-22862-288905",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586811",
       "hash": ""
@@ -1829,6 +1796,7 @@
       "courseUnitKey": "unit-22862-288906",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586812",
       "hash": ""
@@ -1838,6 +1806,7 @@
       "courseUnitKey": "unit-22862-288907",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586813",
       "hash": ""
@@ -1847,6 +1816,7 @@
       "courseUnitKey": "unit-22862-288908",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586814",
       "hash": ""
@@ -1856,6 +1826,7 @@
       "courseUnitKey": "unit-22862-288909",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586815",
       "hash": ""
@@ -1865,6 +1836,7 @@
       "courseUnitKey": "unit-22862-288910",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586816",
       "hash": ""
@@ -1874,6 +1846,7 @@
       "courseUnitKey": "unit-22862-288911",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586817",
       "hash": ""
@@ -1883,6 +1856,7 @@
       "courseUnitKey": "unit-22862-288912",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586818",
       "hash": ""
@@ -1892,6 +1866,7 @@
       "courseUnitKey": "unit-22862-288915",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586819",
       "hash": ""
@@ -1901,6 +1876,7 @@
       "courseUnitKey": "unit-22862-288913",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586820",
       "hash": ""
@@ -1910,6 +1886,7 @@
       "courseUnitKey": "unit-22862-288914",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586821",
       "hash": ""
@@ -1919,6 +1896,7 @@
       "courseUnitKey": "unit-22862-288916",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586822",
       "hash": ""
@@ -1928,6 +1906,7 @@
       "courseUnitKey": "unit-22862-288918",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586824",
       "hash": ""
@@ -1937,6 +1916,7 @@
       "courseUnitKey": "unit-22862-288919",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586825",
       "hash": ""
@@ -1946,6 +1926,7 @@
       "courseUnitKey": "unit-22862-288921",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586826",
       "hash": ""
@@ -1955,6 +1936,7 @@
       "courseUnitKey": "unit-22862-288922",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586827",
       "hash": ""
@@ -1964,6 +1946,7 @@
       "courseUnitKey": "unit-22862-288923",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586828",
       "hash": ""
@@ -1973,6 +1956,7 @@
       "courseUnitKey": "unit-22862-288924",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586829",
       "hash": ""
@@ -1982,6 +1966,7 @@
       "courseUnitKey": "unit-22862-288925",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586830",
       "hash": ""
@@ -1991,6 +1976,7 @@
       "courseUnitKey": "unit-22862-288926",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586831",
       "hash": ""
@@ -2000,6 +1986,7 @@
       "courseUnitKey": "unit-22862-288927",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586832",
       "hash": ""
@@ -2009,6 +1996,7 @@
       "courseUnitKey": "unit-22862-288928",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586833",
       "hash": ""
@@ -2018,6 +2006,7 @@
       "courseUnitKey": "unit-22862-288929",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586834",
       "hash": ""
@@ -2027,6 +2016,7 @@
       "courseUnitKey": "unit-22862-288930",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586835",
       "hash": ""
@@ -2036,6 +2026,7 @@
       "courseUnitKey": "unit-22862-288890",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 4.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586842",
       "hash": ""
@@ -2045,6 +2036,7 @@
       "courseUnitKey": "unit-22862-324049",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587200",
       "hash": ""
@@ -2054,6 +2046,7 @@
       "courseUnitKey": "unit-22862-314806",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=589000",
       "hash": ""
@@ -2063,6 +2056,7 @@
       "courseUnitKey": "unit-22862-288917",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590701",
       "hash": ""
@@ -2072,6 +2066,7 @@
       "courseUnitKey": "unit-22862-288920",
       "courseId": 22862,
       "year": 2026,
+      "semester": 2,
       "ects": 6,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=590702",
       "hash": ""
@@ -2081,6 +2076,7 @@
       "courseUnitKey": "unit-22862-294127",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=598940",
       "hash": ""
@@ -2090,6 +2086,7 @@
       "courseUnitKey": "unit-22862-300086",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599000",
       "hash": ""
@@ -2099,6 +2096,7 @@
       "courseUnitKey": "unit-22862-310566",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599002",
       "hash": ""
@@ -2108,6 +2106,7 @@
       "courseUnitKey": "unit-22862-251364",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599020",
       "hash": ""
@@ -2117,6 +2116,7 @@
       "courseUnitKey": "unit-22862-310546",
       "courseId": 22862,
       "year": 2026,
+      "semester": 1,
       "ects": 1.5,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=599040",
       "hash": ""

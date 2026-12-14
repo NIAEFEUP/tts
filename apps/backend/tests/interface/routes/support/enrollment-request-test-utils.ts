@@ -38,11 +38,11 @@ export function occurrenceOption(
     occurrence: {
       id: occurrence.id,
       year: occurrence.year,
+      semester: occurrence.semester,
       courseUnit: {
         id: courseUnit.id,
         acronym: courseUnit.acronym,
         name: courseUnit.name,
-        semester: courseUnit.semester,
       },
     },
     enrolling,

@@ -1,28 +1,29 @@
-// Extract a small, FEUP-scoped slice of the scraper's v4 catalog into a
+// Extract a small, FEUP-scoped slice of the scraper's v5 catalog into a
 // committed fixture the seeder can read without depending on the raw SQLite
 // dump.
 //
-// Source of truth: `database.db` at the repo root (the scraper's v4 SQLite
+// Source of truth: `database.db` at the repo root (the scraper's v5 SQLite
 // output — the same file `bun run catalog:ingest` consumes for real
 // databases). Only the catalog lives there — no users, classes, schedules,
 // or exchanges. The scraper owns normalization since v4 (text is trimmed at
 // source, ects is REAL, course_unit_year is an int in 1..6, course_type is
-// Sigarra's pv_tipo_cur_sigla), so this reader does no trimming or parsing —
-// only cheap sanity asserts that fail loudly instead of shipping a broken
-// fixture.
+// Sigarra's pv_tipo_cur_sigla), and v5 moved `semester` onto the occurrence,
+// so this reader does no trimming or parsing — only cheap sanity asserts that
+// fail loudly instead of shipping a broken fixture.
 //
 // Scope: FEUP's three software-engineering courses, matching the app's target:
 //   - L.EIC  (22841) Licenciatura em Engenharia Informática e Computação
 //   - M.EIC  (22862) Mestrado  em Engenharia Informática e Computação
 //   - MESW   (10861) Mestrado  em Engenharia de Software
 //
-// The v4 dump separates the abstract subject (course_unit, keyed by
+// The v5 dump separates the abstract subject (course_unit, keyed by
 // Sigarra's stable pv_ucurr_id per course) from its yearly occurrences, and
 // so does the fixture: one courseUnit entry per (course, sigarra uc) —
 // `sigarraUcId` rides along — and one occurrence per (pv_ocorrencia_id,
-// year) referencing its unit. Still one CourseUnit per course: a subject
-// shared by two courses appears twice, once per course. Collapsing those
-// into a single row is a recorded follow-up, not a fixture decision.
+// year, semester) referencing its unit. A unit taught in both semesters has
+// two occurrences in the same academic year. Still one CourseUnit per course:
+// a subject shared by two courses appears twice, once per course. Collapsing
+// those into a single row is a recorded follow-up, not a fixture decision.
 //
 // Run: bun scripts/extract-catalog.ts
 
@@ -52,7 +53,6 @@ type UnitRow = {
   sigarra_uc_id: number
   acronym: string
   name: string
-  semester: number
   course_unit_year: number
 }
 type OccurrenceRow = {
@@ -60,6 +60,7 @@ type OccurrenceRow = {
   year: number
   course_id: number
   sigarra_uc_id: number
+  semester: number
   ects: number
   url: string
   hash: string
@@ -89,7 +90,7 @@ if (courses.length !== COURSE_IDS.length) {
 
 const units = sqlite
   .query<UnitRow, number[]>(
-    `SELECT course_id, sigarra_uc_id, acronym, name, semester, course_unit_year
+    `SELECT course_id, sigarra_uc_id, acronym, name, course_unit_year
        FROM course_unit
       WHERE course_id IN (${placeholders})
       ORDER BY course_id, sigarra_uc_id`,
@@ -98,7 +99,7 @@ const units = sqlite
 
 const occurrences = sqlite
   .query<OccurrenceRow, number[]>(
-    `SELECT id, year, course_id, sigarra_uc_id, ects, url, hash
+    `SELECT id, year, course_id, sigarra_uc_id, semester, ects, url, hash
        FROM occurrence
       WHERE course_id IN (${placeholders})
       ORDER BY course_id, id, year`,
@@ -119,14 +120,17 @@ for (const unit of units) {
   }
 }
 
-// ects is REAL since v4; anything else means the dump is not what v4 promises.
+// ects is REAL since v4; anything else means the dump is not what v5 promises.
 for (const occurrence of occurrences) {
   if (typeof occurrence.ects !== 'number' || !Number.isFinite(occurrence.ects)) {
     throw new Error(`Occurrence ${occurrence.id}/${occurrence.year} has non-numeric ects (${occurrence.ects}).`)
   }
+  if (occurrence.semester !== 1 && occurrence.semester !== 2) {
+    throw new Error(`Occurrence ${occurrence.id}/${occurrence.year} has an invalid semester (${occurrence.semester}).`)
+  }
 }
 
-// One fixture CourseUnit per v4 course_unit row, keyed on the natural key.
+// One fixture CourseUnit per v5 course_unit row, keyed on the natural key.
 // The key only has to be unique per entry; occurrences reference it verbatim.
 const keyByUnit = new Map<string, string>()
 const courseUnits = units.map((u) => {
@@ -137,7 +141,6 @@ const courseUnits = units.map((u) => {
     courseId: u.course_id,
     acronym: u.acronym,
     name: u.name,
-    semester: u.semester,
     courseUnitYear: u.course_unit_year,
     sigarraUcId: u.sigarra_uc_id,
   }
@@ -146,7 +149,7 @@ const courseUnits = units.map((u) => {
 const fixtureOccurrences = occurrences.map((o) => {
   const courseUnitKey = keyByUnit.get(`${o.course_id}:${o.sigarra_uc_id}`)
   if (courseUnitKey === undefined) {
-    // The v4 dump's FK promises this cannot happen — hold it to the promise.
+    // The v5 dump's FK promises this cannot happen — hold it to the promise.
     throw new Error(
       `Occurrence ${o.id}/${o.year} has no course_unit row for (course ${o.course_id}, uc ${o.sigarra_uc_id}).`,
     )
@@ -156,6 +159,7 @@ const fixtureOccurrences = occurrences.map((o) => {
     courseUnitKey,
     courseId: o.course_id,
     year: o.year,
+    semester: o.semester,
     ects: o.ects,
     url: o.url,
     hash: o.hash,

@@ -5,10 +5,10 @@
 // brought forward with `db:update`, which skips the migration's data transform.
 //
 // This is the non-destructive repair path: it updates only that one column,
-// matches each unit by (courseId, acronym, semester), and touches no dependent
-// row — users, planner state, exchanges, enrollments and classes are left
-// alone. It runs against any DATABASE_URL, unlike `db:seed` / `db:seed:demo`,
-// which truncate every table and refuse non-loopback hosts.
+// matches each unit by (courseId, acronym), and touches no dependent row —
+// users, planner state, exchanges, enrollments and classes are left alone. It
+// runs against any DATABASE_URL, unlike `db:seed` / `db:seed:demo`, which
+// truncate every table and refuse non-loopback hosts.
 //
 // A fixture unit without a clean database match splits two ways, by risk:
 // no row at all is harmless — there is nothing to update, so it only warns
@@ -22,13 +22,13 @@ import { db } from '@/infrastructure/database/prisma'
 import fixture from './fixtures/feup-leic-meic-mesw.json' with { type: 'json' }
 
 /** A course unit's natural key — what `CourseUnit` rows are seeded from. */
-function unitKey(unit: { courseId: number; acronym: string; semester: number }): string {
-  return `${unit.courseId}:${unit.acronym}:${unit.semester}`
+function unitKey(unit: { courseId: number; acronym: string }): string {
+  return `${unit.courseId}:${unit.acronym}`
 }
 
 async function main(): Promise<void> {
   try {
-    const rows = await db.orm.public.CourseUnit.select('id', 'courseId', 'acronym', 'semester', 'courseUnitYear').all()
+    const rows = await db.orm.public.CourseUnit.select('id', 'courseId', 'acronym', 'courseUnitYear').all()
 
     const rowsByKey = new Map<string, typeof rows>()
     for (const row of rows) {
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
       const matching = rowsByKey.get(key)
 
       if (!matching) {
-        unmatched.push(`${unit.acronym} (course ${unit.courseId}, semester ${unit.semester})`)
+        unmatched.push(`${unit.acronym} (course ${unit.courseId})`)
         continue
       }
 

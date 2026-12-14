@@ -36,17 +36,14 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
 export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
   return {
     async listOccurrences({ year, courseIds }) {
-      let query = db.orm.public.Occurrence.where((occurrence) => occurrence.year.eq(year)).include(
-        'courseUnit',
-        (unit) => unit.select('semester'),
-      )
+      let query = db.orm.public.Occurrence.where((occurrence) => occurrence.year.eq(year))
 
       if (courseIds && courseIds.length > 0) {
         query = query.where((occurrence) => occurrence.courseId.in([...courseIds]))
       }
 
       const rows = await query
-        .select('id', 'year', 'courseId')
+        .select('id', 'year', 'courseId', 'semester')
         .orderBy((occurrence) => occurrence.id.asc())
         .all()
 
@@ -54,9 +51,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
         id: row.id,
         year: row.year,
         courseId: row.courseId,
-        // The relation is required by the contract and cascade-guarded, but
-        // the ORM types a to-one include as nullable.
-        semester: toCourseUnitSemester(row.courseUnit?.semester ?? -1),
+        semester: toCourseUnitSemester(row.semester),
       }))
     },
 
