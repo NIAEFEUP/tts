@@ -92,7 +92,10 @@ export const AdminExchangeCourseUnitSettings = () => {
     e.preventDefault()
     if (!editingStartDate || !editingEndDate || editingPeriodId === null) return
     const period = periods.find((candidate) => candidate.id === editingPeriodId)
-    if (!period) return
+    if (!period) {
+      setErrorMessage('Este período de troca já não existe.')
+      return
+    }
     try {
       setIsLoading(true)
       setErrorMessage(null)
@@ -114,7 +117,10 @@ export const AdminExchangeCourseUnitSettings = () => {
 
   const handleDeletePeriod = async (periodId: string) => {
     const period = periods.find((candidate) => candidate.id === periodId)
-    if (!period) return
+    if (!period) {
+      setErrorMessage('Este período de troca já não existe.')
+      return
+    }
     try {
       setIsLoading(true)
       await adminService.deletePeriod(period.occurrenceId, period.id)
