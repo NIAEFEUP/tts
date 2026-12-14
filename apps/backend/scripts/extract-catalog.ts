@@ -126,6 +126,7 @@ for (const unit of units) {
 }
 
 // ects is REAL since v4; anything else means the dump is not what v5 promises.
+const occurrenceIdByUnitSemester = new Map<string, number>()
 for (const occurrence of occurrences) {
   if (typeof occurrence.ects !== 'number' || !Number.isFinite(occurrence.ects)) {
     throw new Error(`Occurrence ${occurrence.id}/${occurrence.year} has non-numeric ects (${occurrence.ects}).`)
@@ -133,6 +134,15 @@ for (const occurrence of occurrences) {
   if (occurrence.semester !== 1 && occurrence.semester !== 2) {
     throw new Error(`Occurrence ${occurrence.id}/${occurrence.year} has an invalid semester (${occurrence.semester}).`)
   }
+  const unitSemesterKey = `${occurrence.course_id}:${occurrence.sigarra_uc_id}:${occurrence.year}:${occurrence.semester}`
+  const previousId = occurrenceIdByUnitSemester.get(unitSemesterKey)
+  if (previousId !== undefined) {
+    throw new Error(
+      `Occurrences ${previousId} and ${occurrence.id} share (course ${occurrence.course_id}, ` +
+        `sigarra uc ${occurrence.sigarra_uc_id}, year ${occurrence.year}, semester ${occurrence.semester}).`,
+    )
+  }
+  occurrenceIdByUnitSemester.set(unitSemesterKey, occurrence.id)
 }
 
 // One fixture CourseUnit per v5 course_unit row, keyed on the natural key.
