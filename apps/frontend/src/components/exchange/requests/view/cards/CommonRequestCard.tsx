@@ -1,6 +1,8 @@
 import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
-import { ClassDescriptor, DirectExchangeRequest, MarketplaceRequest } from '../../../../../@types'
-import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeRequestCommonContext'
+import { ClassDescriptor } from '../../../../../@types'
+import ExchangeRequestCommonContext, {
+  CommonExchangeRequest,
+} from '../../../../../contexts/ExchangeRequestCommonContext'
 import ScheduleContext from '../../../../../contexts/ScheduleContext'
 import useSchedule from '../../../../../hooks/useSchedule'
 import { toast } from '../../../../ui/new/toaster'
@@ -8,11 +10,11 @@ import { StudentRequestCardStatus } from '../../../../../utils/requests'
 
 type Props = {
   children: React.ReactNode
-  request: MarketplaceRequest | DirectExchangeRequest
-  hiddenRequests: Set<number>
-  setHiddenRequests: Dispatch<SetStateAction<Set<number>>>
-  chosenRequest: MarketplaceRequest | DirectExchangeRequest | null
-  setChosenRequest: Dispatch<SetStateAction<MarketplaceRequest | DirectExchangeRequest | null>>
+  request: CommonExchangeRequest
+  hiddenRequests: Set<string | number>
+  setHiddenRequests: Dispatch<SetStateAction<Set<string | number>>>
+  chosenRequest: CommonExchangeRequest | null
+  setChosenRequest: Dispatch<SetStateAction<CommonExchangeRequest | null>>
   type: string
 }
 
@@ -30,7 +32,7 @@ export const CommonRequestCard = ({
   const [selectedOptions, setSelectedOptions] = useState<Map<string, boolean>>(new Map())
   const [selectAll, setSelectAll] = useState<boolean>(true)
   const [requestStatus, setRequestStatus] = useState<StudentRequestCardStatus | undefined>(undefined)
-  const [currRequest, setCurrRequest] = useState<MarketplaceRequest | DirectExchangeRequest | null>(request)
+  const [currRequest, setCurrRequest] = useState<CommonExchangeRequest | null>(request)
   const originalSchedule = useSchedule()
 
   const hide = () => {
@@ -53,6 +55,7 @@ export const CommonRequestCard = ({
   }, [open])
 
   useEffect(() => {
+    setCurrRequest(request)
     if (!request) return
 
     const ucs = new Set(request.options?.map((option) => option.course_info.acronym))

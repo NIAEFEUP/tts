@@ -4,6 +4,7 @@ import { Checkbox } from '../../../ui/checkbox'
 import { CommonRequestCard } from '../view/cards/CommonRequestCard'
 import { RequestCard } from '../view/cards/RequestCard'
 import { CurrentView } from './CustomizeRequest'
+import { CommonExchangeRequest } from '../../../../contexts/ExchangeRequestCommonContext'
 
 type Props = {
   requests: Array<MarketplaceRequest>
@@ -12,8 +13,8 @@ type Props = {
 }
 
 export const RelatedExchanges = ({ requests, setCurrentView, setUrgentMessage }: Props) => {
-  const [hiddenRequests, setHiddenRequests] = useState<Set<number>>(new Set())
-  const [chosenRequest, setChosenRequest] = useState<MarketplaceRequest | null>(null)
+  const [hiddenRequests, setHiddenRequests] = useState<Set<string | number>>(new Set())
+  const [chosenRequest, setChosenRequest] = useState<CommonExchangeRequest | null>(null)
 
   return (
     <>

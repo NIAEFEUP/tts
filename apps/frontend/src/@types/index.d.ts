@@ -140,6 +140,10 @@ export type MarketplaceRequest = {
   canceled: boolean
 }
 
+export type V1MarketplaceRequest = Omit<MarketplaceRequest, 'id'> & {
+  id: string
+}
+
 export type DirectExchangeRequest = {
   id: number
   type: string

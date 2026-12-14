@@ -10,10 +10,9 @@ import { toast } from '../../../../ui/new/toaster'
 import useMarketplaceAcceptExchange from '../../../../../hooks/useMarketplaceAcceptExchange'
 import { MoonLoader } from 'react-spinners'
 import { SWRInfiniteKeyedMutator } from 'swr/infinite'
-import { MarketplaceRequest } from '../../../../../@types'
 
 type Props = {
-  mutate?: SWRInfiniteKeyedMutator<Promise<MarketplaceRequest[]>[]>
+  mutate?: SWRInfiniteKeyedMutator<any>
 }
 
 export const RequestCard = ({ mutate }: Props) => {
@@ -92,7 +91,7 @@ export const RequestCard = ({ mutate }: Props) => {
           <CardContent className={`p-0 px-4 ${open ? '' : 'hidden'}`}>
             {request.options?.map((option) => (
               <ListRequestChanges
-                key={crypto.randomUUID()}
+                key={`${request.id}-${option.course_info?.id ?? option.course_unit_id}`}
                 option={option}
                 selectedOptionsHook={[selectedOptions, setSelectedOptions]}
                 setSelectAll={setSelectAll}
