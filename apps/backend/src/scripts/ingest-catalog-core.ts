@@ -4,37 +4,43 @@
 // transaction — so the unit tests (tests/scripts/ingest-catalog.test.ts)
 // exercise validation, planning, the write layer and stale reporting without
 // any database: a temp SQLite dump for reading, a tiny fake tx for applying.
-// `writeV4Dump` is test/probing infrastructure: it builds a spec-exact v4
+// `writeV5Dump` is test/probing infrastructure: it builds a spec-exact v5
 // dump on disk and is used by nothing in production.
 //
 // THE DUMP. The scraper (NIAEFEUP/uporto-schedule-scrapper) emits a SQLite
-// "v4" database copied to the repo root as `database.db`, with six tables:
+// "v5" database copied to the repo root as `database.db`, with six tables:
 //
 //   faculty         (acronym PK, name?)          — one row per faculty
 //   course           (id PK, …)                   — Sigarra course id, per year
 //   faculty_course   (faculty_id, course_id) PK  — m2m
 //   course_unit      (course_id, sigarra_uc_id) PK — the abstract subject
-//   occurrence       (id, year) PK                — pv_ocorrencia_id + year
+//   occurrence       (id, year) PK                — pv_ocorrencia_id + year,
+//                                                   including `semester`
 //   meta             scrape_year / scraped_at / schema_version
+//
+// Sigarra can create more than one occurrence for the same course unit in the
+// same academic year — one per semester for a unit taught in both — so
+// (course_id, sigarra_uc_id, year) is NOT a key and the dump may legitimately
+// carry two occurrence rows for it.
 //
 // Scraper guarantees this module validates (they are promises, not accidents
 // to silently forgive): text values are trimmed at source; `ects` is REAL;
-// `course_unit_year` is an integer in 1..6; `course_type` is one of
-// L | MI | M | D (Sigarra's pv_tipo_cur_sigla, degree cycles only); every
-// occurrence has a matching course_unit row on (course_id, sigarra_uc_id);
-// `hash` is currently always '' (no producer exists yet — real
-// per-occurrence hashes belong to the schedule sync, not to this catalog
-// ingest), so the ingest neither compares nor writes it and any hash a
-// future sync stores survives an ingest. The `meta` table is read for
+// `course_unit_year` is an integer in 1..6; `semester` is 1 or 2;
+// `course_type` is one of L | MI | M | D (Sigarra's pv_tipo_cur_sigla, degree
+// cycles only); every occurrence has a matching course_unit row on
+// (course_id, sigarra_uc_id); `hash` is currently always '' (no producer
+// exists yet — real per-occurrence hashes belong to the schedule sync, not to
+// this catalog ingest), so the ingest neither compares nor writes it and any
+// hash a future sync stores survives an ingest. The `meta` table is read for
 // logging (scrape_year) and never ingested.
 //
 // COURSE-UNIT MATCHING (the one delicate rule). The ingest never deletes, so
 // a dump unit must reuse the existing Postgres row whenever there is one:
 //
-//   1. by (courseId, sigarraUcId) — the v4 natural key, once the Postgres row
-//      already carries the id (a previous v4 ingest wrote it);
-//   2. else by (courseId, acronym, semester) — the pre-v4 natural key, so
-//      units created before the id existed are adopted, not duplicated.
+//   1. by (courseId, sigarraUcId) — the v5 natural key, once the Postgres row
+//      already carries the id (a previous v4/v5 ingest wrote it);
+//   2. else by (courseId, acronym) — the pre-v4 natural key, so units created
+//      before the id existed are adopted, not duplicated.
 //      The fallback only claims rows whose sigarraUcId is null: a row that
 //      already carries a different id is never re-matched — the dump unit
 //      creates its own row and the old one surfaces in the stale report.
@@ -57,7 +63,7 @@ import { existsSync } from 'node:fs'
 // declares: SQLite columns have type *affinity*, not type enforcement, so a
 // REAL column can hold comma-decimal TEXT (the pre-v4 scraper's wart) and an
 // INTEGER column can keep non-numeric TEXT. Only the columns the validation
-// rules police are typed loosely; the rest trust the v4 DDL (rowid PKs are
+// rules police are typed loosely; the rest trust the v5 DDL (rowid PKs are
 // always integers, NOT NULL is enforced on insert).
 
 export type RawFaculty = { acronym: string; name: string | null }
@@ -75,7 +81,6 @@ export type RawCourseUnit = {
   sigarraUcId: number
   acronym: string
   name: string
-  semester: number
   courseUnitYear: number | string
 }
 export type RawOccurrence = {
@@ -83,6 +88,7 @@ export type RawOccurrence = {
   year: number
   courseId: number
   sigarraUcId: number
+  semester: number
   ects: number | string | null
   url: string
   hash: string
@@ -116,7 +122,6 @@ export type CourseUnitDump = {
   sigarraUcId: number
   acronym: string
   name: string
-  semester: number
   courseUnitYear: number
 }
 export type OccurrenceDump = {
@@ -124,6 +129,7 @@ export type OccurrenceDump = {
   year: number
   courseId: number
   sigarraUcId: number
+  semester: number
   ects: number
   url: string
   hash: string
@@ -148,7 +154,6 @@ export type DbState = {
     courseId: number
     acronym: string
     name: string
-    semester: number
     courseUnitYear: number
     sigarraUcId: number | null
   }>
@@ -157,6 +162,7 @@ export type DbState = {
     year: number
     courseUnitId: number
     courseId: number
+    semester: number
     ects: number
     url: string
     hash: string
@@ -201,14 +207,14 @@ export type CatalogPlanSummary = {
 
 // --- keys ---------------------------------------------------------------------
 
-/** The v4 course-unit natural key: one abstract subject within one course. */
+/** The v5 course-unit natural key: one abstract subject within one course. */
 export function unitKey(courseId: number, sigarraUcId: number): string {
   return `${courseId}:${sigarraUcId}`
 }
 
 /** The pre-v4 natural key — what `catalog:sync-years` matches on. */
-function naturalUnitKey(courseId: number, acronym: string, semester: number): string {
-  return `${courseId}:${acronym}:${semester}`
+function naturalUnitKey(courseId: number, acronym: string): string {
+  return `${courseId}:${acronym}`
 }
 
 // --- validation ---------------------------------------------------------------
@@ -222,13 +228,18 @@ function isCourseUnitYear(value: number | string): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 6
 }
 
-/** v4 stores ects as REAL; text or null means a pre-v4 or broken dump. */
+/** v5 stores ects as REAL; text or null means a pre-v5 or broken dump. */
 function isEcts(value: number | string | null): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+/** Semester is 1 or 2 — Sigarra creates one occurrence per semester when needed. */
+function isSemester(value: number): value is number {
+  return value === 1 || value === 2
+}
+
 /**
- * Check every promise the v4 scraper makes, collecting ALL problems into one
+ * Check every promise the v5 scraper makes, collecting ALL problems into one
  * listing (a dump that fails twice should be fixed in one round, not two).
  * Returns the narrowed rows only when every check passed — the type guards
  * below are what turn `number | string` columns back into plain numbers.
@@ -296,14 +307,18 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
 
   const occurrencesByIdYear = new Map<string, RawOccurrence[]>()
   const occurrences: OccurrenceDump[] = []
+  const occurrencesByUnitSemester = new Map<string, RawOccurrence[]>()
   for (const occurrence of raw.occurrences) {
     const label = `occurrence ${occurrence.id}/${occurrence.year} (course ${occurrence.courseId})`
+    if (!isSemester(occurrence.semester)) {
+      problems.push(`${label}: semester must be 1 or 2, got ${JSON.stringify(occurrence.semester)}`)
+    }
     if (!isEcts(occurrence.ects)) {
       problems.push(
         `${label}: ects must be a number, got ${occurrence.ects === null ? 'null' : JSON.stringify(occurrence.ects)}`,
       )
-      continue
     }
+    if (!isSemester(occurrence.semester) || !isEcts(occurrence.ects)) continue
     if (!unitKeysPresent.has(unitKey(occurrence.courseId, occurrence.sigarraUcId))) {
       problems.push(
         `${label}: no course_unit row for (course_id ${occurrence.courseId}, sigarra_uc_id ${occurrence.sigarraUcId})`,
@@ -314,8 +329,13 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
     const group = occurrencesByIdYear.get(key) ?? []
     group.push(occurrence)
     occurrencesByIdYear.set(key, group)
-    // The guard above narrowed ects; restating it types the pushed row.
-    occurrences.push({ ...occurrence, ects: occurrence.ects })
+    const unitSemesterKey = `${occurrence.courseId}:${occurrence.sigarraUcId}:${occurrence.year}:${occurrence.semester}`
+    const unitGroup = occurrencesByUnitSemester.get(unitSemesterKey) ?? []
+    unitGroup.push(occurrence)
+    occurrencesByUnitSemester.set(unitSemesterKey, unitGroup)
+    // The guards above narrowed semester and ects; restating them types the
+    // pushed row.
+    occurrences.push({ ...occurrence, semester: occurrence.semester, ects: occurrence.ects })
   }
   for (const [key, group] of occurrencesByIdYear) {
     if (group.length < 2) continue
@@ -323,26 +343,13 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
     const differing = courseIdsInGroup.length > 1 ? ` (courses ${courseIdsInGroup.join(', ')})` : ''
     problems.push(`occurrence ${key}: duplicate rows for (id, year)${differing}`)
   }
-
-  // The tts contract is stricter than the scraper's PK: Occurrence carries
-  // @@unique([courseUnitId, year, courseId]), so the dump may not hold two
-  // occurrence ids that resolve to one (course, sigarra_uc_id, year) — the
-  // (id, year) PK above would let both through, and the write would then
-  // fail inside the transaction with a raw DB error instead of this listing.
-  const occurrencesByUnitYear = new Map<string, OccurrenceDump[]>()
-  for (const occurrence of occurrences) {
-    const key = `${occurrence.courseId}:${occurrence.sigarraUcId}:${occurrence.year}`
-    const group = occurrencesByUnitYear.get(key) ?? []
-    group.push(occurrence)
-    occurrencesByUnitYear.set(key, group)
-  }
-  for (const group of occurrencesByUnitYear.values()) {
+  // At most one occurrence per (unit, course, year, semester): two semesters
+  // are legal, two rows in the SAME semester are a data error.
+  for (const [key, group] of occurrencesByUnitSemester) {
     if (group.length < 2) continue
-    const first = group[0]
     problems.push(
-      `occurrence (course ${first.courseId}, sigarra uc ${first.sigarraUcId}, year ${first.year}): ` +
-        `ids ${group.map((o) => o.id).join(', ')} resolve to one course unit — ` +
-        'Occurrence is @@unique([courseUnitId, year, courseId])',
+      `occurrence ${key}: ids ${group.map((o) => o.id).join(', ')} share one (course, sigarra_uc_id, year, semester); ` +
+        'the contract allows one occurrence per semester',
     )
   }
 
@@ -411,10 +418,64 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
       unitsBySigarra.set(key, list)
       continue
     }
-    const naturalKey = naturalUnitKey(row.courseId, row.acronym, row.semester)
+    const naturalKey = naturalUnitKey(row.courseId, row.acronym)
     const list = unitsByNatural.get(naturalKey) ?? []
     list.push(row)
     unitsByNatural.set(naturalKey, list)
+  }
+
+  // Pre-v4 rows carry no sigarraUcId, so the acronym fallback has to be careful
+  // about ambiguity on both sides: several incoming v5 units can share one
+  // acronym, and a legacy row's existing occurrences (same (id, year) identity
+  // as the dump's) can identify which incoming unit owns it.
+  const dumpUnitByOccurrence = new Map<string, string>()
+  for (const occurrence of dump.occurrences) {
+    dumpUnitByOccurrence.set(
+      `${occurrence.id}:${occurrence.year}`,
+      unitKey(occurrence.courseId, occurrence.sigarraUcId),
+    )
+  }
+  const dbOccurrencesByUnitId = new Map<number, typeof db.occurrences>()
+  for (const occurrence of db.occurrences) {
+    const list = dbOccurrencesByUnitId.get(occurrence.courseUnitId) ?? []
+    list.push(occurrence)
+    dbOccurrencesByUnitId.set(occurrence.courseUnitId, list)
+  }
+  const legacyOwnerByRowId = new Map<number, string>()
+  for (const row of db.courseUnits) {
+    if (row.sigarraUcId !== null) continue
+    const owners = new Set<string>()
+    for (const occurrence of dbOccurrencesByUnitId.get(row.id) ?? []) {
+      const owner = dumpUnitByOccurrence.get(`${occurrence.id}:${occurrence.year}`)
+      if (owner !== undefined) owners.add(owner)
+    }
+    if (owners.size === 1) legacyOwnerByRowId.set(row.id, [...owners][0]!)
+    else if (owners.size > 1) legacyOwnerByRowId.set(row.id, 'ambiguous')
+  }
+
+  const dumpIncomingByExactKey = new Map<string, number>()
+  const dumpIncomingByNormalizedKey = new Map<string, number>()
+  for (const unit of dump.courseUnits) {
+    const exactKey = naturalUnitKey(unit.courseId, unit.acronym)
+    dumpIncomingByExactKey.set(exactKey, (dumpIncomingByExactKey.get(exactKey) ?? 0) + 1)
+    const normalizedKey = naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'))
+    dumpIncomingByNormalizedKey.set(normalizedKey, (dumpIncomingByNormalizedKey.get(normalizedKey) ?? 0) + 1)
+  }
+
+  const naturalAmbiguityReason = (
+    candidates: DbState['courseUnits'],
+    incomingCount: number,
+    acronym: string,
+  ): string => {
+    const parts: string[] = []
+    if (candidates.length > 1) parts.push(`database rows ${candidates.map((row) => row.id).join(', ')}`)
+    if (incomingCount > 1) parts.push(`${incomingCount} incoming units share "${acronym}"`)
+    if (parts.length === 0) {
+      parts.push(
+        `occurrence identity does not identify one database row (candidates ${candidates.map((row) => row.id).join(', ')})`,
+      )
+    }
+    return `ambiguous (courseId, acronym) match — ${parts.join('; ')}`
   }
 
   const claimedRowIds = new Set<number>()
@@ -434,25 +495,43 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
 
     let row = sigarraCandidates[0]
     if (!row) {
-      let naturalCandidates = (
-        unitsByNatural.get(naturalUnitKey(unit.courseId, unit.acronym, unit.semester)) ?? []
-      ).filter((row) => !claimedRowIds.has(row.id))
+      const exactKey = naturalUnitKey(unit.courseId, unit.acronym)
+      let naturalCandidates = (unitsByNatural.get(exactKey) ?? []).filter((row) => !claimedRowIds.has(row.id))
+      let incomingCount = dumpIncomingByExactKey.get(exactKey) ?? 0
       if (naturalCandidates.length === 0 && unit.acronym.includes('.')) {
         // The pre-v4 scraper replaced dots with underscores when storing acronyms.
-        naturalCandidates = (
-          unitsByNatural.get(naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'), unit.semester)) ?? []
-        ).filter((row) => !claimedRowIds.has(row.id))
+        const fallbackKey = naturalUnitKey(unit.courseId, unit.acronym.replaceAll('.', '_'))
+        naturalCandidates = (unitsByNatural.get(fallbackKey) ?? []).filter((row) => !claimedRowIds.has(row.id))
+        incomingCount = dumpIncomingByNormalizedKey.get(fallbackKey) ?? 0
       }
-      if (naturalCandidates.length > 1) {
-        return {
-          unit,
-          action: {
-            kind: 'skip',
-            reason: `ambiguous (courseId, acronym, semester) match — database rows ${naturalCandidates.map((r) => r.id).join(', ')}`,
-          } satisfies CourseUnitAction,
+
+      if (naturalCandidates.length === 1 && incomingCount <= 1) {
+        row = naturalCandidates[0]
+      } else if (naturalCandidates.length > 0) {
+        const currentUnitKey = unitKey(unit.courseId, unit.sigarraUcId)
+        const ownedByCurrent = naturalCandidates.filter(
+          (candidate) => legacyOwnerByRowId.get(candidate.id) === currentUnitKey,
+        )
+        if (ownedByCurrent.length === 1) {
+          row = ownedByCurrent[0]
+        } else {
+          const unresolved = naturalCandidates.some((candidate) => {
+            const owner = legacyOwnerByRowId.get(candidate.id)
+            return owner === undefined || owner === 'ambiguous'
+          })
+          if (unresolved || ownedByCurrent.length > 1) {
+            return {
+              unit,
+              action: {
+                kind: 'skip',
+                reason: naturalAmbiguityReason(naturalCandidates, incomingCount, unit.acronym),
+              } satisfies CourseUnitAction,
+            }
+          }
+          // Every remaining candidate is already identified as another incoming
+          // unit's row: this unit creates its own row.
         }
       }
-      row = naturalCandidates[0]
     }
 
     if (!row) return { unit, action: { kind: 'create' } as CourseUnitAction }
@@ -461,7 +540,6 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
     const changed =
       row.acronym !== unit.acronym ||
       row.name !== unit.name ||
-      row.semester !== unit.semester ||
       row.courseUnitYear !== unit.courseUnitYear ||
       row.sigarraUcId !== unit.sigarraUcId
     const action: CourseUnitAction = changed ? { kind: 'update', rowId: row.id } : { kind: 'unchanged', rowId: row.id }
@@ -497,13 +575,15 @@ export function planCatalog(db: DbState, dump: Dump): CatalogPlan {
     // existing occurrence's courseUnitId necessarily changes; for a matched
     // unit compare against the matched row id.
     const courseUnitChanges = unitAction.kind === 'create' || existing.courseUnitId !== unitAction.rowId
-    // `hash` is deliberately excluded: the v4 dump always carries '' (no
+    // `hash` is deliberately excluded: the v5 dump always carries '' (no
     // producer exists), so comparing it would flag — and writing it (see
     // `applyPlan`) would wipe — any real hash a future schedule sync stores.
-    // An occurrence that differs only in hash is unchanged.
+    // `semester` is included: the dump is now its authoritative source, and a
+    // unit taught in both semesters has one occurrence per semester.
     const changed =
       courseUnitChanges ||
       existing.courseId !== occurrence.courseId ||
+      existing.semester !== occurrence.semester ||
       existing.ects !== occurrence.ects ||
       existing.url !== occurrence.url
     const action: OccurrenceAction = changed ? { kind: 'update', unitKey: key } : { kind: 'unchanged' }
@@ -608,7 +688,6 @@ export type IngestTx = {
           update(data: {
             acronym: string
             name: string
-            semester: number
             courseUnitYear: number
             sigarraUcId: number
           }): PromiseLike<unknown>
@@ -618,7 +697,6 @@ export type IngestTx = {
             courseId: number
             acronym: string
             name: string
-            semester: number
             courseUnitYear: number
             sigarraUcId: number
           }>,
@@ -630,11 +708,18 @@ export type IngestTx = {
           year: number
           courseUnitId: number
           courseId: number
+          semester: number
           ects: number
           url: string
         }): PromiseLike<unknown>
         where(filter: { id: number; year: number }): {
-          update(data: { courseUnitId: number; courseId: number; ects: number; url: string }): PromiseLike<unknown>
+          update(data: {
+            courseUnitId?: number
+            courseId?: number
+            semester?: number
+            ects?: number
+            url?: string
+          }): PromiseLike<unknown>
         }
       }
     }
@@ -686,7 +771,6 @@ export async function applyPlan(tx: IngestTx, plan: CatalogPlan): Promise<void> 
     await tx.orm.public.CourseUnit.where({ id: action.rowId }).update({
       acronym: unit.acronym,
       name: unit.name,
-      semester: unit.semester,
       courseUnitYear: unit.courseUnitYear,
       sigarraUcId: unit.sigarraUcId,
     })
@@ -700,7 +784,6 @@ export async function applyPlan(tx: IngestTx, plan: CatalogPlan): Promise<void> 
             courseId: unit.courseId,
             acronym: unit.acronym,
             name: unit.name,
-            semester: unit.semester,
             courseUnitYear: unit.courseUnitYear,
             sigarraUcId: unit.sigarraUcId,
           })),
@@ -725,6 +808,21 @@ export async function applyPlan(tx: IngestTx, plan: CatalogPlan): Promise<void> 
     unitIdByKey.set(unitKey(row.courseId, row.sigarraUcId), row.id)
   }
 
+  // Existing occurrences that will be updated must leave their current unique
+  // key before any create/update claims a semester slot. A v5 dump can move
+  // an occurrence to another semester while a new (or other) occurrence takes
+  // its old (courseUnitId, year, courseId, semester) key, including a swap
+  // cycle. Parking every updated row on a unique negative semester vacates
+  // those keys inside the transaction without deleting rows or touching hash.
+  let parkedSemester = 0
+  for (const { occurrence, action } of plan.occurrences) {
+    if (action.kind !== 'update') continue
+    parkedSemester++
+    await tx.orm.public.Occurrence.where({ id: occurrence.id, year: occurrence.year }).update({
+      semester: -parkedSemester,
+    })
+  }
+
   for (const { occurrence, action } of plan.occurrences) {
     if (action.kind !== 'create' && action.kind !== 'update') continue
     const courseUnitId = unitIdByKey.get(action.unitKey)
@@ -739,6 +837,7 @@ export async function applyPlan(tx: IngestTx, plan: CatalogPlan): Promise<void> 
     const values = {
       courseUnitId,
       courseId: occurrence.courseId,
+      semester: occurrence.semester,
       ects: occurrence.ects,
       url: occurrence.url,
     }
@@ -781,7 +880,6 @@ const COURSE_UNIT_DDL = `
     sigarra_uc_id int NOT NULL,
     acronym varchar(16) NOT NULL,
     name varchar(200) NOT NULL,
-    semester smallint NOT NULL,
     course_unit_year smallint NOT NULL,
     PRIMARY KEY (course_id, sigarra_uc_id)
   )
@@ -792,6 +890,7 @@ const OCCURRENCE_DDL = `
     year int NOT NULL,
     course_id int NOT NULL,
     sigarra_uc_id int NOT NULL,
+    semester smallint NOT NULL,
     ects float NOT NULL,
     url varchar(2000) NOT NULL,
     hash varchar(64) NOT NULL DEFAULT '',
@@ -805,7 +904,7 @@ const META_DDL = `
   )
 `
 
-export type V4DumpData = {
+export type V5DumpData = {
   faculties?: Array<{ acronym: string; name: string | null }>
   courses?: Array<{ id: number; acronym: string; name: string; courseType: string; year: number; url: string }>
   facultyCourses?: Array<{ facultyId: string; courseId: number }>
@@ -814,7 +913,6 @@ export type V4DumpData = {
     sigarraUcId: number
     acronym: string
     name: string
-    semester: number
     courseUnitYear: number | string
   }>
   occurrences?: Array<{
@@ -822,20 +920,21 @@ export type V4DumpData = {
     year: number
     courseId: number
     sigarraUcId: number
+    semester: number
     ects: number | string | null
     url: string
     hash?: string
   }>
   meta?: Record<string, string>
-  /** Swap a table's DDL — only for tests that need rule-violating rows the v4 PK/NOT NULL would forbid. */
+  /** Swap a table's DDL — only for tests that need rule-violating rows the v5 PK/NOT NULL would forbid. */
   ddlOverrides?: { courseUnit?: string; occurrence?: string }
 }
 
 /**
- * Build a v4-shaped SQLite dump on disk — the scraper's contract in testable
+ * Build a v5-shaped SQLite dump on disk — the scraper's contract in testable
  * form. Used by the unit tests and by nothing in production.
  */
-export function writeV4Dump(path: string, data: V4DumpData): void {
+export function writeV5Dump(path: string, data: V5DumpData): void {
   const sqlite = new Database(path)
   try {
     sqlite.exec('PRAGMA foreign_keys = OFF')
@@ -864,18 +963,19 @@ export function writeV4Dump(path: string, data: V4DumpData): void {
     }
     for (const unit of data.courseUnits ?? []) {
       sqlite.run(
-        'INSERT INTO course_unit (course_id, sigarra_uc_id, acronym, name, semester, course_unit_year) VALUES (?, ?, ?, ?, ?, ?)',
-        [unit.courseId, unit.sigarraUcId, unit.acronym, unit.name, unit.semester, unit.courseUnitYear],
+        'INSERT INTO course_unit (course_id, sigarra_uc_id, acronym, name, course_unit_year) VALUES (?, ?, ?, ?, ?)',
+        [unit.courseId, unit.sigarraUcId, unit.acronym, unit.name, unit.courseUnitYear],
       )
     }
     for (const occurrence of data.occurrences ?? []) {
       sqlite.run(
-        'INSERT INTO occurrence (id, year, course_id, sigarra_uc_id, ects, url, hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO occurrence (id, year, course_id, sigarra_uc_id, semester, ects, url, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [
           occurrence.id,
           occurrence.year,
           occurrence.courseId,
           occurrence.sigarraUcId,
+          occurrence.semester,
           occurrence.ects,
           occurrence.url,
           occurrence.hash ?? '',
@@ -891,7 +991,7 @@ export function writeV4Dump(path: string, data: V4DumpData): void {
 }
 
 /**
- * Read the scraper's v4 dump. Returns the raw rows (validation's input) plus
+ * Read the scraper's v5 dump. Returns the raw rows (validation's input) plus
  * `scrape_year` for logging — the meta table is never ingested. Reading is
  * the only thing this module does to the file; the database is opened
  * readonly.
@@ -917,7 +1017,7 @@ export function readDump(path: string): { raw: RawDump; scrapeYear: string | nul
       .all()
     const courseUnits = sqlite
       .query<RawCourseUnit, []>(
-        `SELECT course_id AS courseId, sigarra_uc_id AS sigarraUcId, acronym, name, semester,
+        `SELECT course_id AS courseId, sigarra_uc_id AS sigarraUcId, acronym, name,
                 course_unit_year AS courseUnitYear
            FROM course_unit
           ORDER BY course_id, sigarra_uc_id`,
@@ -925,7 +1025,7 @@ export function readDump(path: string): { raw: RawDump; scrapeYear: string | nul
       .all()
     const occurrences = sqlite
       .query<RawOccurrence, []>(
-        `SELECT id, year, course_id AS courseId, sigarra_uc_id AS sigarraUcId, ects, url, hash
+        `SELECT id, year, course_id AS courseId, sigarra_uc_id AS sigarraUcId, semester, ects, url, hash
            FROM occurrence
           ORDER BY id, year`,
       )
@@ -939,7 +1039,7 @@ export function readDump(path: string): { raw: RawDump; scrapeYear: string | nul
     }
   } catch (error) {
     throw new Error(
-      `Failed to read ${path} as a v4 catalog dump (is it the scraper's new database.db?): ${error instanceof Error ? error.message : String(error)}`,
+      `Failed to read ${path} as a v5 catalog dump (is it the scraper's new database.db?): ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     )
   } finally {

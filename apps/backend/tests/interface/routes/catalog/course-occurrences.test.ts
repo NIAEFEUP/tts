@@ -71,8 +71,7 @@ describe('occurrence routes', () => {
   })
 
   it('the semester query param filters the occurrences', async () => {
-    // Semester lives on CourseUnit, not Occurrence — the fake joins in memory.
-    // Unit 42 (BD) is semester 1; unit 43 (COMP) is semester 2.
+    // Semester lives on the occurrence: 587177/BD is 1st, 587179/COMP is 2nd.
     const sem1 = await get('/v1/courses/22841/occurrences?semester=1')
     const sem2 = await get('/v1/courses/22841/occurrences?semester=2')
 

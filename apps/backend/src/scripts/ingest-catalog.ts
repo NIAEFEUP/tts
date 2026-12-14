@@ -1,4 +1,4 @@
-// Ingest the scraper's v4 catalog dump (`database.db`, SQLite) into Postgres
+// Ingest the scraper's v5 catalog dump (`database.db`, SQLite) into Postgres
 // with a non-destructive upsert. THE production-safe catalog refresh.
 //
 // Unlike `db:seed` / `db:seed:demo` there is deliberately NO loopback guard:
@@ -10,18 +10,19 @@
 //
 // Two phases, both required before any write happens:
 //
-//   VALIDATE — every promise the v4 scraper makes is checked up front
+//   VALIDATE — every promise the v5 scraper makes is checked up front
 //   (reference integrity, course_type vocabulary, curricular-year range,
-//   numeric ects, duplicate keys, empty text). ALL problems are collected
-//   into one listing; if there are any, the script prints them and exits
-//   non-zero having written nothing.
+//   semester 1|2, numeric ects, duplicate keys, empty text). ALL problems are
+//   collected into one listing; if there are any, the script prints them and
+//   exits non-zero having written nothing.
 //
 //   UPSERT — one db.transaction: CourseUnit rows are matched first by
-//   (courseId, sigarraUcId), else by the legacy (courseId, acronym,
-//   semester) key; an ambiguous match is skipped with a warning instead of
-//   guessed at (see ingest-catalog-core.ts for the full rule). Occurrences
-//   follow their unit, and Occurrence.hash is never written — the schedule
-//   sync owns it. A stale report closes the run: counts only, no deletes.
+//   (courseId, sigarraUcId), else by the legacy (courseId, acronym) key; an
+//   ambiguous match is skipped with a warning instead of guessed at (see
+//   ingest-catalog-core.ts for the full rule). Occurrences follow their unit,
+//   and Occurrence.hash is never written — the schedule sync owns it. A stale
+//   report closes the run: counts only, no deletes. Two occurrences for one
+//   (unit, course, year) with different semesters are legal and both upserted.
 //
 // Usage:
 //   bun run catalog:ingest                  # upsert repo-root database.db
@@ -90,7 +91,6 @@ async function readDbState(): Promise<DbState> {
     'courseId',
     'acronym',
     'name',
-    'semester',
     'courseUnitYear',
     'sigarraUcId',
   ).all()
@@ -99,6 +99,7 @@ async function readDbState(): Promise<DbState> {
     'year',
     'courseUnitId',
     'courseId',
+    'semester',
     'ects',
     'url',
     'hash',

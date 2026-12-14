@@ -51,8 +51,9 @@ function enrollment(
     occurrence: {
       id: occurrenceId,
       year: occurrenceYear,
+      semester: 1,
       url: `https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=${occurrenceId}`,
-      courseUnit: { id: 0, acronym: 'UC', name: 'Course unit', semester: 1 },
+      courseUnit: { id: 0, acronym: 'UC', name: 'Course unit' },
     },
     class: { id: classId, name: className, vacancies: null, slots },
   }

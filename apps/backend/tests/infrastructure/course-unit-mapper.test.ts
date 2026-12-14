@@ -10,7 +10,7 @@ describe('course-unit mappers', () => {
 
   it('rejects a semester outside 1..2', () => {
     for (const value of [0, 3, -1]) {
-      expect(() => toCourseUnitSemester(value)).toThrow(`CourseUnit row has an invalid semester: ${value}`)
+      expect(() => toCourseUnitSemester(value)).toThrow(`Course catalog row has an invalid semester: ${value}`)
     }
   })
 

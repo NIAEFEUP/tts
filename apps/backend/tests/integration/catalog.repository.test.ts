@@ -1,6 +1,6 @@
 import { beforeAll, expect, it } from 'bun:test'
 
-import type { CourseUnitSemester, CourseUnitYear } from '@/domain/ports/course-unit.repository'
+import type { CourseUnitYear } from '@/domain/ports/course-unit.repository'
 import { db } from '@/infrastructure/database/prisma'
 import { createCourseRepository } from '@/infrastructure/database/repositories/prisma-course.repository'
 import { createCourseUnitRepository } from '@/infrastructure/database/repositories/prisma-course-unit.repository'
@@ -27,7 +27,6 @@ type CourseUnitRow = {
   courseId: number
   acronym: string
   name: string
-  semester: number
   courseUnitYear: number
 }
 
@@ -36,6 +35,7 @@ type OccurrenceRow = {
   courseUnitId: number
   courseId: number
   year: number
+  semester: 1 | 2
   ects: number
   url: string
   hash: string
@@ -89,7 +89,6 @@ describeDb('catalog repositories against the database', () => {
       'courseId',
       'acronym',
       'name',
-      'semester',
       'courseUnitYear',
     ).all()) as CourseUnitRow[]
     unitsById = new Map(unitRows.map((row) => [row.id, row]))
@@ -100,6 +99,7 @@ describeDb('catalog repositories against the database', () => {
       'courseUnitId',
       'courseId',
       'year',
+      'semester',
       'ects',
       'url',
       'hash',
@@ -173,16 +173,14 @@ describeDb('catalog repositories against the database', () => {
     expect(result.map((row) => row.acronym)).toEqual(expected.map((row) => row.acronym))
   })
 
-  it('returns a course unit with its semester and curricular year narrowed', async () => {
+  it('returns a course unit with its curricular year narrowed', async () => {
     expect(await courseUnits.findById(unit.id)).toEqual({
       id: unit.id,
       courseId: unit.courseId,
       acronym: unit.acronym,
       name: unit.name,
-      semester: unit.semester as CourseUnitSemester,
       courseUnitYear: unit.courseUnitYear as CourseUnitYear,
     })
-    expect([1, 2]).toContain(unit.semester)
     expect([1, 2, 3, 4, 5, 6]).toContain(unit.courseUnitYear)
   })
 
@@ -248,17 +246,17 @@ describeDb('catalog repositories against the database', () => {
   })
 
   it('filters a course occurrences by semester', async () => {
-    const semester = occurrenceUnit.semester as 1 | 2
+    const semester = occurrence.semester as 1 | 2
     const result = await occurrences.findByCourse(occurrence.courseId, { semester })
 
     expect(result.length).toBeGreaterThan(0)
     for (const row of result) {
-      expect(unitsById.get(row.courseUnitId)?.semester).toBe(semester)
+      expect(row.semester).toBe(semester)
     }
   })
 
   it('combines the year and semester filters', async () => {
-    const semester = occurrenceUnit.semester as 1 | 2
+    const semester = occurrence.semester as 1 | 2
     const result = await occurrences.findByCourse(occurrence.courseId, {
       year: occurrence.year,
       semester,
@@ -266,7 +264,7 @@ describeDb('catalog repositories against the database', () => {
 
     expect(result.every((row) => row.year === occurrence.year)).toBe(true)
     for (const row of result) {
-      expect(unitsById.get(row.courseUnitId)?.semester).toBe(semester)
+      expect(row.semester).toBe(semester)
     }
   })
 

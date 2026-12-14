@@ -21,13 +21,16 @@
 //                  is visible — so the PK is a synthetic serial. Multiple
 //                  courses (e.g. LEIC + MIEIC) can share one CourseUnit row.
 //
-//   Occurrence  → "this subject, this year, in this course":
+//   Occurrence  → "this subject, this year, in this course, in this semester":
 //                  BD at LEIC 2025/26, BD at MIEIC 2025/26, ...
 //                  PK is the Sigarra `pv_ocorrencia_id`. Sigarra reuses the
 //                  same occurrence id across academic years, so the PK is the
-//                  composite (id, year) and the natural key
-//                  (courseUnitId, year, courseId) rejects duplicate inserts
-//                  within a single sync run.
+//                  composite (id, year). Sigarra can also create more than one
+//                  occurrence for the same (course unit, course, academic
+//                  year) — one per semester for a unit taught in both — so
+//                  `semester` is a per-occurrence fact and uniqueness is per
+//                  (courseUnitId, year, courseId, semester): at most one
+//                  occurrence per semester.
 //                  Classes / periods / admin / offers and exchange items all
 //                  hang off Occurrence, not CourseUnit.
 //
@@ -138,7 +141,7 @@ model FacultyCourse {
 }
 
 // Abstract course unit (year-agnostic). The yearly, course-scoped facts
-// (classes, schedule, periods, admin scope) live on Occurrence.
+// (semester, classes, schedule, periods, admin scope) live on Occurrence.
 model CourseUnit {
   // Synthetic: Sigarra exposes no stable course-unit id on the URLs the
   // sync hits — only `pv_ocorrencia_id` (the occurrence id) is visible.
@@ -150,7 +153,9 @@ model CourseUnit {
 
   acronym  String // "BD"
   name     String
-  semester Int // 1 | 2
+  // `semester` moved to Occurrence: Sigarra legitimately creates one
+  // occurrence per semester for a unit taught in both, so it is a fact about
+  // the occurrence, not the abstract unit.
   // Curricular year of the unit in its course plan (1..6) — "BD is a 2nd-year
   // unit". A plan-level position, distinct from `Occurrence.year`, which is the
   // academic year the unit is taught in.
@@ -177,11 +182,12 @@ model CourseUnit {
   @@index([sigarraUcId])
 }
 
-// One row per (CourseUnit, Course, academic year) tuple in the Sigarra
-// catalog. `id` is Sigarra's `pv_ocorrencia_id`. The PK is the composite
-// (id, year) because Sigarra reuses the same occurrence id across academic
-// years; the unique (courseUnitId, year, courseId) rejects duplicate
-// inserts inside a single sync run.
+// One row per Sigarra occurrence in the catalog. `id` is Sigarra's
+// `pv_ocorrencia_id`. The PK is the composite (id, year) because Sigarra
+// reuses the same occurrence id across academic years. There is at most one
+// occurrence per (courseUnit, course, academic year, semester): Sigarra
+// creates one occurrence per semester for a unit taught in both, and duplicate
+// occurrences within one semester are a data error.
 model Occurrence {
   id          Int
   courseUnitId Int
@@ -190,6 +196,7 @@ model Occurrence {
   course      Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   year     Int // academic year, e.g. 2025
+  semester Int // 1 = first semester, 2 = second — Sigarra creates one occurrence per semester for units taught in both
   ects     Float
   // Sigarra occurrence page URL (ucurr_geral.ficha_uc_view?pv_ocorrencia_id=…).
   url      String
@@ -205,7 +212,8 @@ model Occurrence {
   items        ExchangeItem[]
 
   @@id([id, year])
-  @@unique([courseUnitId, year, courseId])
+  @@unique([courseUnitId, year, courseId, semester])
+  @@index([courseUnitId, year])
   @@index([courseId, year])
 }
 

@@ -26,13 +26,14 @@ export const slotDetailsSchema = t.Composite([slotSchema, t.Object({ classes: t.
 export const occurrenceSchema = t.Object({
   id: t.Number(),
   year: t.Number(),
+  // 1 = first semester, 2 = second — a per-occurrence fact.
+  semester: t.Union([t.Literal(1), t.Literal(2)]),
   // Sigarra occurrence page; the planner links the course unit name to it.
   url: t.String(),
   courseUnit: t.Object({
     id: t.Number(),
     acronym: t.String(),
     name: t.String(),
-    semester: t.Number(),
   }),
 })
 

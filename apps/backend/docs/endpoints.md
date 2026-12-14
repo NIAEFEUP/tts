@@ -59,9 +59,9 @@ Every failing response is `{ error, code }`: `error` is written for the caller, 
 ## Schema summary (as it affects the API)
 
 - **`Faculty` ↔ `Course`** is many-to-many via `FacultyCourse`.
-- **`CourseUnit`** is abstract/year-agnostic (e.g. _“BD”_). It does **not** own classes, periods, or enrollments.
-- **`Occurrence`** is the concrete per-course, per-year instance (e.g. _“BD in LEIC, 2025/26”_). It owns `Class`, `ExchangePeriod`, exchange offers and items, `EnrollmentRequestOption`, `AdminOccurrence`.
-- `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years.
+- **`CourseUnit`** is abstract/year-agnostic (e.g. _“BD”_). It does **not** own classes, periods, semesters, or enrollments.
+- **`Occurrence`** is the concrete per-course, per-year, per-semester instance (e.g. _“BD in LEIC, 2025/26, 1st semester”_). It owns `Class`, `ExchangePeriod`, exchange offers and items, `EnrollmentRequestOption`, `AdminOccurrence`.
+- `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years. Uniqueness is per `(courseUnitId, year, courseId, semester)`: a unit taught in both semesters has one occurrence per semester, so two occurrences for one unit/year are legal, but not two in the same semester.
 - **`PlannerState`** stores the user’s planner choices and timetable drafts per academic year.
 
 ---
@@ -199,7 +199,6 @@ The abstract course units the course offers, ordered by acronym. An unknown cour
     "courseId": 22841,
     "acronym": "BD",
     "name": "Bases de Dados",
-    "semester": 1,
     "courseUnitYear": 2
   }
 ]
@@ -223,6 +222,7 @@ Every occurrence of the course, enriched with its course unit's `acronym`, `name
     "courseUnitId": 42,
     "courseId": 22841,
     "year": 2025,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
     "hash": "abc...",
@@ -233,7 +233,7 @@ Every occurrence of the course, enriched with its course unit's `acronym`, `name
 ]
 ```
 
-`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`. `year` is the academic year; `courseUnitYear` is the unit's position in the course plan.
+`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`. `year` is the academic year; `semester` belongs to the occurrence (a unit taught in both semesters has two occurrence rows); `courseUnitYear` is the unit's position in the course plan.
 
 Legacy mapping:
 
@@ -315,12 +315,11 @@ Requires an admin role and an `AdminCourse` row for the course. An anonymous cal
   "courseId": 22841,
   "acronym": "BD",
   "name": "Bases de Dados",
-  "semester": 1,
   "courseUnitYear": 2
 }
 ```
 
-An unknown id answers `404 course-unit-not-found`.
+An unknown id answers `404 course-unit-not-found`. Semester is not a unit-level fact: see the occurrence examples below.
 
 ### `GET /course-units/:id/occurrences` — response
 
@@ -333,6 +332,7 @@ Every concrete occurrence of the unit, across the courses and academic years it 
     "courseUnitId": 42,
     "courseId": 22841,
     "year": 2025,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
     "hash": "abc..."
@@ -340,7 +340,7 @@ Every concrete occurrence of the unit, across the courses and academic years it 
 ]
 ```
 
-`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`.
+`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`. A unit taught in both semesters appears twice for the same year, with different occurrence ids and semesters.
 
 ---
 
@@ -545,6 +545,7 @@ uses `classes` to name an offer's `fromClassId` / `toClassId`. An unknown
   "courseUnitId": 42,
   "courseId": 22841,
   "year": 2025,
+  "semester": 1,
   "ects": 6,
   "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
   "hash": "…",
@@ -650,7 +651,7 @@ semantics (see the Auth section above).
 ### `GET /users/me/enrollments` — response
 
 Returns an array containing one item per class enrollment. Each item includes
-the occurrence year, its Sigarra page (`url`) and course-unit details (including semester), plus the
+the occurrence year and semester, its Sigarra page (`url`) and course-unit details, plus the
 class, schedule slots, and each slot's professors. A missing or invalid session
 returns `401 unauthorized`.
 
@@ -660,12 +661,12 @@ returns `401 unauthorized`.
     "occurrence": {
       "id": 12345,
       "year": 2025,
+      "semester": 1,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=12345",
       "courseUnit": {
         "id": 42,
         "acronym": "BD",
-        "name": "Bases de Dados",
-        "semester": 1
+        "name": "Bases de Dados"
       }
     },
     "class": {
@@ -691,7 +692,7 @@ returns `401 unauthorized`.
 ### `GET /users/me/schedule` — response
 
 Returns the authenticated student's class schedule, derived from their
-enrollments: one item per enrolled class, with the occurrence year, its Sigarra
+enrollments: one item per enrolled class, with the occurrence year and semester, its Sigarra
 page (`url`), the course-unit details and the class's schedule slots (each with its professors).
 A missing or invalid session returns `401 unauthorized`.
 
@@ -708,12 +709,12 @@ the client can render them without sorting. `dayOfWeek` is `0` for Sunday;
     "occurrence": {
       "id": 12345,
       "year": 2025,
+      "semester": 1,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=12345",
       "courseUnit": {
         "id": 42,
         "acronym": "BD",
-        "name": "Bases de Dados",
-        "semester": 1
+        "name": "Bases de Dados"
       }
     },
     "slots": [
@@ -773,6 +774,7 @@ returns `401 unauthorized`.
     "courseUnitId": 42,
     "courseId": 22841,
     "year": 2025,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=12345",
     "hash": "occurrence-hash",
@@ -1588,8 +1590,9 @@ occurrences in the admin's `AdminOccurrence` rows.
 
 List responses return an array of request objects (`[]` when the student has
 no requests). Detail and create responses return one request object. Each
-option carries the occurrence `(id, year)` pair and the course-unit fields the
-UI renders; `enrolling: true` adds the occurrence and `false` drops it.
+option carries the occurrence `(id, year, semester)` triple and the course-unit
+fields the UI renders; `enrolling: true` adds the occurrence and `false` drops
+it.
 
 ```json
 {
@@ -1603,11 +1606,11 @@ UI renders; `enrolling: true` adds the occurrence and `false` drops it.
       "occurrence": {
         "id": 123,
         "year": 2025,
+        "semester": 1,
         "courseUnit": {
           "id": 42,
           "acronym": "BD",
-          "name": "Bases de Dados",
-          "semester": 1
+          "name": "Bases de Dados"
         }
       },
       "enrolling": true
@@ -1616,11 +1619,11 @@ UI renders; `enrolling: true` adds the occurrence and `false` drops it.
       "occurrence": {
         "id": 124,
         "year": 2025,
+        "semester": 2,
         "courseUnit": {
           "id": 43,
           "acronym": "COMP",
-          "name": "Computação",
-          "semester": 2
+          "name": "Computação"
         }
       },
       "enrolling": false
@@ -1810,6 +1813,7 @@ because Sigarra reuses the id across years.
     "courseUnitId": 31,
     "courseId": 22841,
     "year": 2026,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586990",
     "hash": "",
