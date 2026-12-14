@@ -163,6 +163,23 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
           }
         }
 
+        // A lesson that survives for only some of its classes (the later
+        // sample moved the others) must not keep links to the classes it no
+        // longer serves: the slot stays fresh, so the prune below would leave
+        // those stale associations in place.
+        for (const lesson of schedule.lessons) {
+          const classIds = new Set(
+            lesson.classNames.map((name) => classIdByName.get(name)).filter((id): id is number => id !== undefined),
+          )
+          const links = await tx.orm.public.SlotClass.where({ slotId: lesson.id }).select('classId').all()
+          const stale = links.map((link) => link.classId).filter((id) => !classIds.has(id))
+          if (stale.length === 0) continue
+
+          counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
+            and(link.slotId.eq(lesson.id), link.classId.in(stale)),
+          ).deleteAndCount()
+        }
+
         if (scheduledClassIds.length === 0) return counts
 
         // Sigarra is the source of truth for the classes it still reports: drop

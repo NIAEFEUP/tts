@@ -144,9 +144,15 @@ export function mergeOccurrenceSchedules(schedules: readonly OccurrenceSchedule[
   const earlier = schedules
     .slice(0, -1)
     .flatMap((schedule) => schedule.lessons)
-    // Keep a lesson only when at least one of its classes is absent from the
-    // latest sample; lessons of persisting classes are superseded.
-    .filter((lesson) => !lesson.classNames.every((name) => latestClasses.has(name)))
+    // Apply the precedence per class association, not per whole lesson: a
+    // composed lesson (A + B) whose class A moved keeps its slot for B only,
+    // so A does not retain both schedule versions.
+    .map((lesson) => {
+      const remaining = lesson.classNames.filter((name) => !latestClasses.has(name))
+      if (remaining.length === 0) return null
+      return remaining.length === lesson.classNames.length ? lesson : { ...lesson, classNames: remaining }
+    })
+    .filter((lesson): lesson is NonNullable<typeof lesson> => lesson !== null)
 
   return collapseLessons([...earlier, ...latest.lessons])
 }

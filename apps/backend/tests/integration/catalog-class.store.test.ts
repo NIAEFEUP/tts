@@ -14,6 +14,7 @@ const SLOT_ID = 900000001
 const ALT_SLOT_ID = 900000002
 const PROFESSOR_ID = 900000001
 const CLASS_NAME = 'ZZSYNC01'
+const OTHER_CLASS_NAME = 'ZZSYNC02'
 
 const occurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1 }
 
@@ -61,6 +62,11 @@ describeDb('catalog class store', () => {
         occurrenceId: occurrence.id,
         occurrenceYear: occurrence.year,
         name: CLASS_NAME,
+      }).deleteAll()
+      await db.orm.public.Class.where({
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        name: OTHER_CLASS_NAME,
       }).deleteAll()
     }
   }
@@ -110,6 +116,18 @@ describeDb('catalog class store', () => {
     expect(classes[0]!.vacancies).toBeNull()
     expect(slots).toHaveLength(1)
     expect(links).toEqual([{ slotId: SLOT_ID, classId: classes[0]!.id }])
+  })
+
+  it('removes a class association the lesson no longer serves', async () => {
+    await store.applySchedule(occurrence, {
+      lessons: [{ ...schedule.lessons[0]!, classNames: [CLASS_NAME, OTHER_CLASS_NAME] }],
+    })
+    expect(await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()).toHaveLength(2)
+
+    const counts = await store.applySchedule(occurrence, schedule)
+
+    expect(counts.removedSlotClasses).toBe(1)
+    expect(await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()).toHaveLength(1)
   })
 
   it('is a no-op on a second run', async () => {

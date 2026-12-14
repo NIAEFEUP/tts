@@ -230,6 +230,30 @@ describe('sigarra class sync', () => {
     expect(merged.lessons.map((lesson) => lesson.id)).toEqual([3, 4])
   })
 
+  it('splits a composed lesson when only one of its classes moved later', () => {
+    const early = parseOccurrenceSchedule(
+      {
+        horario: [
+          rawLesson({
+            aula_id: 1,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }, { turma_sigla: '1MESW02' }],
+          }),
+        ],
+      },
+      587177,
+    )
+    const late = parseOccurrenceSchedule(
+      { horario: [rawLesson({ aula_id: 2, turma_sigla: '1MESW01', turmas: [{ turma_sigla: '1MESW01' }] })] },
+      587177,
+    )
+
+    const merged = mergeOccurrenceSchedules([early, late])
+
+    expect(merged.lessons.find((lesson) => lesson.id === 1)?.classNames).toEqual(['1MESW02'])
+    expect(merged.lessons.find((lesson) => lesson.id === 2)?.classNames).toEqual(['1MESW01'])
+  })
+
   it('reads both representative weeks and merges them', async () => {
     const { stub, requests, logins } = createSigarraFetch((url: URL) =>
       url.searchParams.get('pv_semana_ini') === '20261006'
