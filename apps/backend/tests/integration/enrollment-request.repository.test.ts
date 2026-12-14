@@ -68,12 +68,16 @@ describeDb('enrollment request repository against the database', () => {
       [firstOccurrence.id, firstOccurrence.year, false],
       [secondOccurrence.id, secondOccurrence.year, true],
     ])
+    expect(request.options[0]?.occurrence).toEqual(
+      expect.objectContaining({
+        semester: expect.any(Number),
+      }),
+    )
     expect(request.options[0]?.occurrence.courseUnit).toEqual(
       expect.objectContaining({
         id: expect.any(Number),
         acronym: expect.any(String),
         name: expect.any(String),
-        semester: expect.any(Number),
       }),
     )
 
