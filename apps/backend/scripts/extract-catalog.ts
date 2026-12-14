@@ -39,6 +39,11 @@ const OUT_PATH = resolve(HERE, '../src/scripts/fixtures/feup-leic-meic-mesw.json
 const FACULTY = 'feup'
 const COURSE_IDS = [22841, 22862, 10861] as const
 
+// A course shared by several faculties (L.EIC is offered by both FEUP and FCUP)
+// carries the URL of whichever faculty context the crawl resolved it under.
+// The fixture is FEUP-scoped, so keep its course links on FEUP's view.
+const facultyScopedUrl = (url: string) => url.replace(/^(https:\/\/sigarra\.up\.pt\/)[^/]+(\/pt\/)/, `$1${FACULTY}$2`)
+
 type FacultyRow = { acronym: string; name: string | null }
 type CourseRow = {
   id: number
@@ -178,7 +183,7 @@ const fixture = {
     name: c.name,
     courseType: c.course_type,
     year: c.year,
-    url: c.url,
+    url: facultyScopedUrl(c.url),
   })),
   courseUnits,
   occurrences: fixtureOccurrences,
