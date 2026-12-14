@@ -50,7 +50,7 @@
     "execute": [
       {
         "description": "Run backfill-Occurrence-semester",
-        "sql": "\n            UPDATE \"public\".\"Occurrence\" AS o\n               SET \"semester\" = u.\"semester\"\n              FROM \"public\".\"CourseUnit\" AS u\n             WHERE o.\"courseUnitId\" = u.\"id\"\n               AND o.\"semester\" IS NULL\n          ",
+        "sql": "\n            UPDATE \"public\".\"Occurrence\" AS o\n               SET \"semester\" = u.\"semester\"\n              FROM \"public\".\"CourseUnit\" AS u\n             WHERE o.\"courseUnitId\" = u.\"id\"\n               AND o.\"semester\" IS NULL\n               AND u.\"semester\" IN (1, 2)\n          ",
         "params": []
       }
     ],

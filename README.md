@@ -245,7 +245,8 @@ then upserts faculties, courses, links, course units and occurrences in one tran
 what it created, updated and left untouched plus a stale report (counts only; it never deletes).
 It matches course units by `(courseId, sigarraUcId)`, falling back to the legacy
 `(courseId, acronym)` key so pre-v4 rows are adopted rather than duplicated. Semester lives on
-the occurrence, so a unit taught in both semesters has two occurrences for the same academic year.
+the occurrence, so a unit taught in both semesters has two occurrences for the same academic year
+(at most one per semester).
 Unlike the
 seeds it has **no loopback guard**: it is safe against production precisely because it never
 truncates and never touches users, classes, enrollments, exchanges or planner state. `db:seed` /

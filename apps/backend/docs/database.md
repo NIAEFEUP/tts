@@ -156,8 +156,9 @@ ambiguous fallback is skipped with a warning instead of guessed at. The run ends
 the schedule sync owns it, and the dump's `''` must not wipe a real hash.
 
 `semester` lives on `Occurrence`, not `CourseUnit`, because Sigarra creates a separate occurrence
-per semester for a unit taught in both. There is therefore no unique
-`(courseUnitId, year, courseId)`: a unit/year can have two occurrence rows. The first full crawl
+per semester for a unit taught in both. Uniqueness is per
+`(courseUnitId, year, courseId, semester)`: a unit/year can have up to two occurrence rows, one per
+semester, but never two in the same semester. The first full crawl
 found 268 such units in 2026 (for example MIARQ “Paisagismo”, occurrences 591247 = 1S and
 601420 = 2S). Validation, planning and the transaction-replay write layer live in
 `src/scripts/ingest-catalog-core.ts`, unit-tested without Postgres (a temp SQLite dump and a

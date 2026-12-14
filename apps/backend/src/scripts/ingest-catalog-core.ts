@@ -307,6 +307,7 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
 
   const occurrencesByIdYear = new Map<string, RawOccurrence[]>()
   const occurrences: OccurrenceDump[] = []
+  const occurrencesByUnitSemester = new Map<string, RawOccurrence[]>()
   for (const occurrence of raw.occurrences) {
     const label = `occurrence ${occurrence.id}/${occurrence.year} (course ${occurrence.courseId})`
     if (!isSemester(occurrence.semester)) {
@@ -329,6 +330,10 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
     const group = occurrencesByIdYear.get(key) ?? []
     group.push(occurrence)
     occurrencesByIdYear.set(key, group)
+    const unitSemesterKey = `${occurrence.courseId}:${occurrence.sigarraUcId}:${occurrence.year}:${occurrence.semester}`
+    const unitGroup = occurrencesByUnitSemester.get(unitSemesterKey) ?? []
+    unitGroup.push(occurrence)
+    occurrencesByUnitSemester.set(unitSemesterKey, unitGroup)
     // The guards above narrowed semester and ects; restating them types the
     // pushed row.
     occurrences.push({ ...occurrence, semester: occurrence.semester, ects: occurrence.ects })
@@ -339,11 +344,15 @@ export function validateDump(raw: RawDump): { problems: string[]; dump: Dump | n
     const differing = courseIdsInGroup.length > 1 ? ` (courses ${courseIdsInGroup.join(', ')})` : ''
     problems.push(`occurrence ${key}: duplicate rows for (id, year)${differing}`)
   }
-
-  // Two occurrence rows for one (course, sigarra_uc_id, year) are legal: they
-  // are the two semesters of a unit taught in both. The contract no longer has
-  // a unique (courseUnitId, year, courseId) constraint, so no check is needed
-  // beyond the (id, year) PK above.
+  // At most one occurrence per (unit, course, year, semester): two semesters
+  // are legal, two rows in the SAME semester are a data error.
+  for (const [key, group] of occurrencesByUnitSemester) {
+    if (group.length < 2) continue
+    problems.push(
+      `occurrence ${key}: ids ${group.map((o) => o.id).join(', ')} share one (course, sigarra_uc_id, year, semester); ` +
+        'the contract allows one occurrence per semester',
+    )
+  }
 
   if (problems.length > 0) return { problems, dump: null }
 

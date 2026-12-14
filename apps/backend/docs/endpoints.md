@@ -61,7 +61,7 @@ Every failing response is `{ error, code }`: `error` is written for the caller, 
 - **`Faculty` ↔ `Course`** is many-to-many via `FacultyCourse`.
 - **`CourseUnit`** is abstract/year-agnostic (e.g. _“BD”_). It does **not** own classes, periods, semesters, or enrollments.
 - **`Occurrence`** is the concrete per-course, per-year, per-semester instance (e.g. _“BD in LEIC, 2025/26, 1st semester”_). It owns `Class`, `ExchangePeriod`, exchange offers and items, `EnrollmentRequestOption`, `AdminOccurrence`.
-- `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years. There is no unique `(courseUnitId, year, courseId)`: a unit taught in both semesters has one occurrence per semester, so two occurrences for one unit/year are legal.
+- `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years. Uniqueness is per `(courseUnitId, year, courseId, semester)`: a unit taught in both semesters has one occurrence per semester, so two occurrences for one unit/year are legal, but not two in the same semester.
 - **`PlannerState`** stores the user’s planner choices and timetable drafts per academic year.
 
 ---

@@ -323,8 +323,8 @@ describe('catalog ingest', () => {
 
   it('accepts two occurrences for one unit/year with different semesters', () => {
     // Sigarra opens a second occurrence for a unit taught in both semesters.
-    // The contract has no unique (courseUnitId, year, courseId), so both are
-    // legal as long as their (id, year) keys differ.
+    // Uniqueness is per (unit, course, year, semester), so both are legal as
+    // long as their (id, year) keys differ.
     const { problems, dump } = validateDump(
       readDump(tempDump({ ...VALID_DUMP, occurrences: [OCC_BD, { ...OCC_BD, id: 587500, semester: 2 }] })).raw,
     )
@@ -340,6 +340,16 @@ describe('catalog ingest', () => {
         [587500, 2, 'create'],
       ],
     )
+  })
+
+  it('rejects two occurrences for one unit/year/semester', () => {
+    const { problems } = validateDump(
+      readDump(tempDump({ ...VALID_DUMP, occurrences: [OCC_BD, { ...OCC_BD, id: 587500, semester: 1 }] })).raw,
+    )
+
+    expect(problems).toEqual([
+      'occurrence 22841:12345:2026:1: ids 586990, 587500 share one (course, sigarra_uc_id, year, semester); the contract allows one occurrence per semester',
+    ])
   })
 
   it('rejects a semester outside 1 | 2', () => {

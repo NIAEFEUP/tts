@@ -39,12 +39,18 @@ export default class M extends Migration<Start, End> {
             .where((occurrence, fns) => fns.eq(occurrence.semester, null))
             .limit(1),
         run: () =>
+          // A legacy unit semester outside 1..2 (the v4 importer could store
+          // arbitrary ints) is left NULL on purpose: `setNotNull` below then
+          // aborts the migration with the affected rows still queryable,
+          // instead of copying an invalid value that the API would reject
+          // with a 500 later. Fix those CourseUnit rows and re-run.
           raw.sql`
             UPDATE "public"."Occurrence" AS o
                SET "semester" = u."semester"
               FROM "public"."CourseUnit" AS u
              WHERE o."courseUnitId" = u."id"
                AND o."semester" IS NULL
+               AND u."semester" IN (1, 2)
           `
             .affectedCount()
             .build(),

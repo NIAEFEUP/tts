@@ -28,8 +28,9 @@
 //                  composite (id, year). Sigarra can also create more than one
 //                  occurrence for the same (course unit, course, academic
 //                  year) — one per semester for a unit taught in both — so
-//                  `semester` is a per-occurrence fact and there is no unique
-//                  constraint across (courseUnitId, year, courseId).
+//                  `semester` is a per-occurrence fact and uniqueness is per
+//                  (courseUnitId, year, courseId, semester): at most one
+//                  occurrence per semester.
 //                  Classes / periods / admin / offers and exchange items all
 //                  hang off Occurrence, not CourseUnit.
 //
@@ -183,9 +184,10 @@ model CourseUnit {
 
 // One row per Sigarra occurrence in the catalog. `id` is Sigarra's
 // `pv_ocorrencia_id`. The PK is the composite (id, year) because Sigarra
-// reuses the same occurrence id across academic years. It is NOT unique per
-// (courseUnitId, year, courseId): Sigarra creates one occurrence per semester
-// for a unit taught in both, so a unit/year can legitimately have two rows.
+// reuses the same occurrence id across academic years. There is at most one
+// occurrence per (courseUnit, course, academic year, semester): Sigarra
+// creates one occurrence per semester for a unit taught in both, and duplicate
+// occurrences within one semester are a data error.
 model Occurrence {
   id          Int
   courseUnitId Int
@@ -210,6 +212,7 @@ model Occurrence {
   items        ExchangeItem[]
 
   @@id([id, year])
+  @@unique([courseUnitId, year, courseId, semester])
   @@index([courseUnitId, year])
   @@index([courseId, year])
 }
