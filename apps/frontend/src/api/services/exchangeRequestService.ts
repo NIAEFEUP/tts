@@ -1,4 +1,3 @@
-import { Key } from 'swr'
 import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData, MarketplaceRequest } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
@@ -141,18 +140,6 @@ const retrieveMarketplaceRequest = async (url: string): Promise<MarketplaceReque
     .then(async (res) => {
       const json = await res.json()
       return json
-    })
-    .catch((e) => {
-      console.error(e)
-      return []
-    })
-}
-
-const retrieveRequestCardMetadata = async (courseUnitId: Key) => {
-  return fetch(`${api.BACKEND_URL}/course_unit/${courseUnitId}/exchange/metadata`, { credentials: 'include' })
-    .then(async (res) => {
-      if (!res.ok) return []
-      return await res.json()
     })
     .catch((e) => {
       console.error(e)
@@ -348,7 +335,6 @@ const exchangeRequestService = {
   getMarketplace,
   getExchangeMetadata,
   retrieveMarketplaceRequest,
-  retrieveRequestCardMetadata,
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
