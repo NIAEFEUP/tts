@@ -195,10 +195,47 @@ describe('sigarra class sync', () => {
     expect(merged.lessons.map((lesson) => lesson.id)).toEqual([1, 2])
   })
 
+  it('prefers the later sample when a class schedule changes, keeping part-term classes', () => {
+    const early = parseOccurrenceSchedule(
+      {
+        horario: [
+          rawLesson({ aula_id: 1, aula_duracao: 1, turma_sigla: '1MESW01', turmas: [{ turma_sigla: '1MESW01' }] }),
+          rawLesson({
+            aula_id: 2,
+            hora_inicio: 54000, // 15:00
+            aula_duracao: 2,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }],
+          }),
+          // A class that only exists in the early sample (part-term/ended).
+          rawLesson({ aula_id: 3, turma_sigla: '1MESW99', turmas: [{ turma_sigla: '1MESW99' }] }),
+        ],
+      },
+      587177,
+    )
+    const late = parseOccurrenceSchedule(
+      {
+        horario: [
+          // The two PL lessons were merged into one longer lesson.
+          rawLesson({ aula_id: 4, aula_duracao: 3, turma_sigla: '1MESW01', turmas: [{ turma_sigla: '1MESW01' }] }),
+        ],
+      },
+      587177,
+    )
+
+    const merged = mergeOccurrenceSchedules([early, late])
+
+    // The persisting class keeps only the later (merged) lesson; the class
+    // that disappeared from the later sample is kept as part-term.
+    expect(merged.lessons.map((lesson) => lesson.id)).toEqual([3, 4])
+  })
+
   it('reads both representative weeks and merges them', async () => {
     const { stub, requests, logins } = createSigarraFetch((url: URL) =>
       url.searchParams.get('pv_semana_ini') === '20261006'
-        ? { horario: [rawLesson({ aula_id: 1 })] }
+        ? {
+            horario: [rawLesson({ aula_id: 1, turma_sigla: '1MESW99', turmas: [{ turma_sigla: '1MESW99' }] })],
+          }
         : { horario: [rawLesson({ aula_id: 2, tipo: 'T' })] },
     )
     const source = createSigarraClassSync({ username: 'up202000001', password: 'secret', fetch: stub })

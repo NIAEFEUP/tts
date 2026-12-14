@@ -126,9 +126,29 @@ function collapseLessons(lessons: Iterable<SyncedLesson>): OccurrenceSchedule {
   return { lessons: [...byContent.values()].sort(lessonOrder) }
 }
 
-/** Unions several weekly payloads into one occurrence schedule. */
+/**
+ * Unions several weekly payloads into one occurrence schedule.
+ *
+ * The later sample wins for any class it still reports: a class whose lessons
+ * changed between the two weeks (e.g. two PL lessons merged into one longer
+ * one) must not keep both versions, or the planner shows overlapping ghost
+ * slots. Classes that only appear in an earlier week are part-term/ended
+ * classes and their lessons are kept. Collapsing by content afterwards removes
+ * exact duplicates shared by both samples.
+ */
 export function mergeOccurrenceSchedules(schedules: readonly OccurrenceSchedule[]): OccurrenceSchedule {
-  return collapseLessons(schedules.flatMap((schedule) => schedule.lessons))
+  if (schedules.length === 0) return { lessons: [] }
+
+  const latest = schedules[schedules.length - 1]!
+  const latestClasses = new Set(latest.lessons.flatMap((lesson) => lesson.classNames))
+  const earlier = schedules
+    .slice(0, -1)
+    .flatMap((schedule) => schedule.lessons)
+    // Keep a lesson only when at least one of its classes is absent from the
+    // latest sample; lessons of persisting classes are superseded.
+    .filter((lesson) => !lesson.classNames.every((name) => latestClasses.has(name)))
+
+  return collapseLessons([...earlier, ...latest.lessons])
 }
 
 /**
