@@ -124,7 +124,7 @@ bun run catalog:sync-years   # rewrite CourseUnit.courseUnitYear from the fixtur
 ```
 
 `catalog:sync-years` updates only `CourseUnit.courseUnitYear`, matched by
-`(courseId, acronym, semester)`, and leaves every dependent row (users, planner state, exchanges,
+`(courseId, acronym)`, and leaves every dependent row (users, planner state, exchanges,
 classes) untouched. It works against any `DATABASE_URL` — unlike `db:seed` / `db:seed:demo`, which
 truncate every table and refuse non-loopback hosts, so neither can repair a shared database.
 
@@ -142,19 +142,24 @@ which row to update is worse than leaving it untouched.
 ### Refreshing the whole catalog — `catalog:ingest`
 
 `catalog:sync-years` repairs one column from the committed fixture; `bun run catalog:ingest` is the
-full-catalog refresh from the scraper's v4 SQLite dump (repo-root `database.db`, or
+full-catalog refresh from the scraper's v5 SQLite dump (repo-root `database.db`, or
 `--source <path>`). It is the non-destructive counterpart of the seeds: `db:seed` / `db:seed:demo`
 truncate every table and refuse non-loopback hosts, while `catalog:ingest` only ever creates or
 updates — never deletes — and deliberately has **no loopback guard**, because it must be able to run
-against production. Everything the v4 scraper promises is validated before any write (reference
-integrity, the `L | MI | M | D` course-type vocabulary, curricular years in 1..6, numeric ects,
-duplicate keys); a dump that fails prints every problem and exits non-zero having written nothing.
-Course units are matched by `(courseId, sigarraUcId)`, falling back to the legacy
-`(courseId, acronym, semester)` key so pre-v4 rows without an id are adopted rather than
-duplicated; an ambiguous fallback is skipped with a warning instead of guessed at. The run ends
-with a stale report (counts only — stale rows are never deleted), and `Occurrence.hash` is never
-compared or written: the schedule sync owns it, and the dump's `''` must not wipe a real hash.
-Validation, planning and the transaction-replay write layer live in
+against production. Everything the v5 scraper promises is validated before any write (reference
+integrity, the `L | MI | M | D` course-type vocabulary, curricular years in 1..6, semester in 1..2,
+numeric ects, duplicate keys); a dump that fails prints every problem and exits non-zero having
+written nothing. Course units are matched by `(courseId, sigarraUcId)`, falling back to the legacy
+`(courseId, acronym)` key so pre-v4 rows without an id are adopted rather than duplicated; an
+ambiguous fallback is skipped with a warning instead of guessed at. The run ends with a stale report
+(counts only — stale rows are never deleted), and `Occurrence.hash` is never compared or written:
+the schedule sync owns it, and the dump's `''` must not wipe a real hash.
+
+`semester` lives on `Occurrence`, not `CourseUnit`, because Sigarra creates a separate occurrence
+per semester for a unit taught in both. There is therefore no unique
+`(courseUnitId, year, courseId)`: a unit/year can have two occurrence rows. The first full crawl
+found 268 such units in 2026 (for example MIARQ “Paisagismo”, occurrences 591247 = 1S and
+601420 = 2S). Validation, planning and the transaction-replay write layer live in
 `src/scripts/ingest-catalog-core.ts`, unit-tested without Postgres (a temp SQLite dump and a
 fake transaction).
 
