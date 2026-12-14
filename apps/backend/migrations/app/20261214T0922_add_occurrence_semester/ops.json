@@ -1,0 +1,207 @@
+[
+  {
+    "id": "column.public.Occurrence.semester",
+    "label": "Add column \"semester\" to \"Occurrence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "semester",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"semester\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "semester"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"semester\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" ADD COLUMN \"semester\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"semester\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "semester"]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-Occurrence-semester",
+    "label": "Data transform: backfill-Occurrence-semester",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-Occurrence-semester has work to do",
+        "sql": "SELECT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"Occurrence\" WHERE \"semester\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-Occurrence-semester",
+        "sql": "\n            UPDATE \"public\".\"Occurrence\" AS o\n               SET \"semester\" = u.\"semester\"\n              FROM \"public\".\"CourseUnit\" AS u\n             WHERE o.\"courseUnitId\" = u.\"id\"\n               AND o.\"semester\" IS NULL\n          ",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-Occurrence-semester resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"Occurrence\" WHERE \"semester\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.setNotNull.Occurrence.semester",
+    "label": "Set NOT NULL on \"Occurrence\".\"semester\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "semester",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"semester\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "semester"]
+      },
+      {
+        "description": "ensure no NULL values in \"semester\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"public\".\"Occurrence\" WHERE \"semester\" IS NULL) AS \"result\"",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "set NOT NULL on \"semester\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" ALTER COLUMN \"semester\" SET NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"semester\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "Occurrence", "semester", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.Occurrence.Occurrence_courseUnitId_year_courseId_key",
+    "label": "Drop constraint \"Occurrence_courseUnitId_year_courseId_key\" on \"Occurrence\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "Occurrence_courseUnitId_year_courseId_key",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"Occurrence_courseUnitId_year_courseId_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["Occurrence_courseUnitId_year_courseId_key", "public", "\"public\".\"Occurrence\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"Occurrence_courseUnitId_year_courseId_key\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" DROP CONSTRAINT \"Occurrence_courseUnitId_year_courseId_key\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"Occurrence_courseUnitId_year_courseId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["Occurrence_courseUnitId_year_courseId_key", "public", "\"public\".\"Occurrence\""]
+      }
+    ]
+  },
+  {
+    "id": "dropColumn.CourseUnit.semester",
+    "label": "Drop column \"semester\" from \"CourseUnit\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "semester",
+        "table": "CourseUnit"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"semester\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "CourseUnit", "semester"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop column \"semester\"",
+        "sql": "ALTER TABLE \"public\".\"CourseUnit\" DROP COLUMN \"semester\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"semester\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "CourseUnit", "semester"]
+      }
+    ]
+  },
+  {
+    "id": "index.Occurrence.Occurrence_courseUnitId_year_idx_bea21125",
+    "label": "Create index \"Occurrence_courseUnitId_year_idx_bea21125\" on \"Occurrence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Occurrence_courseUnitId_year_idx_bea21125",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Occurrence_courseUnitId_year_idx_bea21125\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"Occurrence_courseUnitId_year_idx_bea21125\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Occurrence_courseUnitId_year_idx_bea21125\"",
+        "sql": "CREATE INDEX \"Occurrence_courseUnitId_year_idx_bea21125\" ON \"public\".\"Occurrence\" (\"courseUnitId\", \"year\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Occurrence_courseUnitId_year_idx_bea21125\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"Occurrence_courseUnitId_year_idx_bea21125\""]
+      }
+    ]
+  }
+]
