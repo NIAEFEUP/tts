@@ -1,9 +1,11 @@
 import { Key } from 'swr'
-import { AdminRequestType, CreateRequestData, MarketplaceRequest } from '../../@types'
+import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData, MarketplaceRequest } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
-import { readEdenError } from '../errors'
+import { edenErrorMessage, readEdenError } from '../errors'
 import { exchangeErrorToText } from '../../utils/error'
+import { getAcademicYear } from '../../utils'
+import { toCourseInfoWithClasses } from './occurrenceService'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   for (const request of requests) {
@@ -61,6 +63,76 @@ const submitExchangeRequest = async (
   } catch (error) {
     console.error(error)
     throw new Error('Network error')
+  }
+}
+
+type MarketplaceResponse = NonNullable<Awaited<ReturnType<typeof client.v1.exchanges.get>>['data']>
+export type MarketplaceOffer = MarketplaceResponse['data'][number]
+
+type ExchangeMetadataResponse = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof client.v1.occurrences>['exchange-metadata']['get']>>['data']
+>
+export type ExchangeMetadata = CourseInfo & {
+  classes: ClassInfo[]
+  period: ExchangeMetadataResponse['period']
+}
+
+export type MarketplaceQueryParams = {
+  page?: number
+  limit?: number
+  courseUnitNameFilter?: Set<number> | number[]
+  classesFilter?: Map<string, Set<string>>
+}
+
+const encodeClassesFilter = (classesFilter?: Map<string, Set<string>>) => {
+  if (!classesFilter || classesFilter.size === 0) return undefined
+  const pairs = Array.from(classesFilter, ([acronym, classNames]) => [acronym, Array.from(classNames)] as const).filter(
+    ([, classNames]) => classNames.length > 0,
+  )
+  return pairs.length > 0 ? btoa(JSON.stringify(pairs)) : undefined
+}
+
+const encodeCourseUnitFilter = (courseUnitNameFilter?: Set<number> | number[]) => {
+  if (!courseUnitNameFilter) return undefined
+  const ids = Array.from(courseUnitNameFilter)
+  return ids.length > 0 ? ids.join(',') : undefined
+}
+
+const getMarketplace = async ({
+  page = 1,
+  limit = 10,
+  courseUnitNameFilter,
+  classesFilter,
+}: MarketplaceQueryParams = {}): Promise<MarketplaceResponse> => {
+  // Backend uses TypeBox `t.Transform(t.String())` on these query params, so
+  // Eden types them as the decoded shapes (`number[]` / `Record<string, string[]>`),
+  // whereas at runtime Treaty serializes query values directly onto the URL.
+  const encodedCourseUnitFilter = encodeCourseUnitFilter(courseUnitNameFilter) as unknown as number[] | undefined
+  const encodedClassesFilter = encodeClassesFilter(classesFilter) as unknown as Record<string, string[]> | undefined
+
+  const { data, error } = await client.v1.exchanges.get({
+    query: {
+      type: 'MARKETPLACE',
+      page,
+      limit,
+      courseUnitNameFilter: encodedCourseUnitFilter,
+      classesFilter: encodedClassesFilter,
+    },
+  })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar os pedidos do marketplace.'))
+  return data
+}
+
+const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear()): Promise<ExchangeMetadata> => {
+  const { data, error } = await client.v1.occurrences({ id: occurrenceId })['exchange-metadata'].get({
+    query: { year },
+  })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar os metadados da unidade curricular.'))
+  return {
+    ...toCourseInfoWithClasses(data),
+    period: data.period,
   }
 }
 
@@ -273,6 +345,8 @@ const revalidateExchangeRequest = async (exchangeRequestId: number) => {
 
 const exchangeRequestService = {
   submitExchangeRequest,
+  getMarketplace,
+  getExchangeMetadata,
   retrieveMarketplaceRequest,
   retrieveRequestCardMetadata,
   adminRejectExchangeRequest,

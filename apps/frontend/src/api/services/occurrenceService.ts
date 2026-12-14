@@ -26,7 +26,7 @@ export const toCourseInfo = (occurrence: Occurrence): CourseInfo => ({
   hash: occurrence.hash,
 })
 
-const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): CourseInfo => ({
+export const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): CourseInfo & { classes: ClassInfo[] } => ({
   ...toCourseInfo(occurrence),
   classes: occurrence.classes.map((classInfo): ClassInfo => ({
     id: classInfo.id,
