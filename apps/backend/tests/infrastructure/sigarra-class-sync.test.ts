@@ -254,6 +254,97 @@ describe('sigarra class sync', () => {
     expect(merged.lessons.find((lesson) => lesson.id === 2)?.classNames).toEqual(['1MESW01'])
   })
 
+  it('keeps a part-term lesson of a class that still appears later with another type', () => {
+    const early = parseOccurrenceSchedule(
+      {
+        horario: [
+          // Full-semester T lesson, replaced by a moved one in the later sample.
+          rawLesson({
+            aula_id: 1,
+            tipo: 'T',
+            dia: 2,
+            hora_inicio: 36000, // 10:00
+            aula_duracao: 2,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }],
+          }),
+          // First-half-only PL lesson: the late week no longer has it.
+          rawLesson({
+            aula_id: 2,
+            tipo: 'PL',
+            dia: 4,
+            hora_inicio: 50400, // 14:00
+            aula_duracao: 2,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }],
+          }),
+        ],
+      },
+      587177,
+    )
+    const late = parseOccurrenceSchedule(
+      {
+        horario: [
+          rawLesson({
+            aula_id: 3,
+            tipo: 'T',
+            dia: 2,
+            hora_inicio: 39600, // 11:00
+            aula_duracao: 2,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }],
+          }),
+        ],
+      },
+      587177,
+    )
+
+    const merged = mergeOccurrenceSchedules([early, late])
+
+    // The moved T supersedes the early T, but the missing PL is part-term and stays.
+    expect(merged.lessons.map((lesson) => [lesson.id, lesson.lessonType])).toEqual([
+      [3, 'T'],
+      [2, 'PL'],
+    ])
+  })
+
+  it('merges the remaining classes into the later lesson when a split shares its aula_id', () => {
+    const early = parseOccurrenceSchedule(
+      {
+        horario: [
+          rawLesson({
+            aula_id: 1,
+            aula_duracao: 2,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }, { turma_sigla: '1MESW02' }],
+          }),
+        ],
+      },
+      587177,
+    )
+    const late = parseOccurrenceSchedule(
+      {
+        horario: [
+          rawLesson({
+            aula_id: 1,
+            aula_duracao: 3,
+            turma_sigla: '1MESW01',
+            turmas: [{ turma_sigla: '1MESW01' }],
+          }),
+        ],
+      },
+      587177,
+    )
+
+    const merged = mergeOccurrenceSchedules([early, late])
+
+    expect(merged.lessons).toHaveLength(1)
+    const lesson = merged.lessons[0]!
+    expect(lesson.id).toBe(1)
+    expect(lesson.durationMin).toBe(180)
+    expect([...lesson.classNames].sort()).toEqual(['1MESW01', '1MESW02'])
+  })
+
   it('reads both representative weeks and merges them', async () => {
     const { stub, requests, logins } = createSigarraFetch((url: URL) =>
       url.searchParams.get('pv_semana_ini') === '20261006'

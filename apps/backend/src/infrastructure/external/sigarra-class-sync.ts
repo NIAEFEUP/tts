@@ -12,7 +12,8 @@ const SIGARRA_COURSE_UNIT_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob
 /**
  * Two representative weeks per semester — one early, one late. A single week
  * can miss a part-term or alternating-week class entirely; the weeks are
- * unioned by content so the result is the union of both samples.
+ * merged so the later sample supersedes a class's changed lessons while
+ * earlier-only classes and lesson types are kept.
  *
  * The weeks are fixed (not "today") so re-running the command asks Sigarra the
  * same question and stays idempotent. The offsets count from the first day of
@@ -127,34 +128,61 @@ function collapseLessons(lessons: Iterable<SyncedLesson>): OccurrenceSchedule {
 }
 
 /**
- * Unions several weekly payloads into one occurrence schedule.
+ * Merges several weekly payloads into one occurrence schedule.
  *
- * The later sample wins for any class it still reports: a class whose lessons
- * changed between the two weeks (e.g. two PL lessons merged into one longer
- * one) must not keep both versions, or the planner shows overlapping ghost
- * slots. Classes that only appear in an earlier week are part-term/ended
- * classes and their lessons are kept. Collapsing by content afterwards removes
+ * The later sample wins for each class's lesson type it still reports: when a
+ * class's lesson changed between the two weeks (e.g. two PL lessons merged
+ * into one longer one, or the slot moved), the earlier version must not stay
+ * as an overlapping ghost slot. A lesson type the later sample no longer
+ * reports for a class is part-term (e.g. a first-half-only PL next to a
+ * full-semester T) and its earlier lessons are kept, as is any class that
+ * only appears in an earlier week. Collapsing by content afterwards removes
  * exact duplicates shared by both samples.
  */
 export function mergeOccurrenceSchedules(schedules: readonly OccurrenceSchedule[]): OccurrenceSchedule {
   if (schedules.length === 0) return { lessons: [] }
 
   const latest = schedules[schedules.length - 1]!
-  const latestClasses = new Set(latest.lessons.flatMap((lesson) => lesson.classNames))
+  const latestTypesByClass = new Map<string, Set<string>>()
+  for (const lesson of latest.lessons) {
+    for (const name of lesson.classNames) {
+      const types = latestTypesByClass.get(name) ?? new Set<string>()
+      types.add(lesson.lessonType)
+      latestTypesByClass.set(name, types)
+    }
+  }
+
   const earlier = schedules
     .slice(0, -1)
     .flatMap((schedule) => schedule.lessons)
-    // Apply the precedence per class association, not per whole lesson: a
+    // Apply the precedence per class and lesson type, not per whole lesson: a
     // composed lesson (A + B) whose class A moved keeps its slot for B only,
-    // so A does not retain both schedule versions.
+    // while a part-term lesson of another type survives even when its class is
+    // still reported later.
     .map((lesson) => {
-      const remaining = lesson.classNames.filter((name) => !latestClasses.has(name))
+      const remaining = lesson.classNames.filter((name) => !latestTypesByClass.get(name)?.has(lesson.lessonType))
       if (remaining.length === 0) return null
       return remaining.length === lesson.classNames.length ? lesson : { ...lesson, classNames: remaining }
     })
-    .filter((lesson): lesson is NonNullable<typeof lesson> => lesson !== null)
+    .filter((lesson): lesson is SyncedLesson => lesson !== null)
 
-  return collapseLessons([...earlier, ...latest.lessons])
+  // A split earlier lesson can retain an aula_id the later sample reports for
+  // another class (the aula row persists while its turmas change), so folding
+  // the remaining class associations into the later lesson keeps every lesson
+  // id unique; the later sample's slot details win for that id.
+  const byId = new Map<number, SyncedLesson>()
+  const mergeInto = (lesson: SyncedLesson) => {
+    const existing = byId.get(lesson.id)
+    if (!existing) {
+      byId.set(lesson.id, { ...lesson, classNames: [...lesson.classNames] })
+      return
+    }
+    existing.classNames = [...new Set([...existing.classNames, ...lesson.classNames])]
+  }
+  for (const lesson of latest.lessons) mergeInto(lesson)
+  for (const lesson of earlier) mergeInto(lesson)
+
+  return collapseLessons(byId.values())
 }
 
 /**
