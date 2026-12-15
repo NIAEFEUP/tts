@@ -147,9 +147,11 @@ export type CoercedEnvSchema = {
   /**
    * **SIGARRA_USERNAME**  
    * Sigarra account used by the dev login when the request carries no credentials,  
-   * by the schedule refresh service account in every environment, and by  
+   * by the schedule refresh service account in every environment, by the lazy  
+   * class refresh on `GET /v1/occurrences/:id/classes`, and by  
    * `bun run catalog:sync-classes`.  
-   * Leave either empty to disable the dev login, the schedule refresh and the catalog sync.  
+   * Leave either empty to disable the dev login, the schedule refresh, the lazy  
+   * class refresh and the catalog sync.  
    * ![icon](data:image/svg+xml;utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20fill%3D%22%23808080%22%20d%3D%22M29%2022h-5a2.003%202.003%200%200%201-2-2v-6a2%202%200%200%201%202-2h5v2h-5v6h5ZM18%2012h-4V8h-2v14h6a2.003%202.003%200%200%200%202-2v-6a2%202%200%200%200-2-2m-4%208v-6h4v6Zm-6-8H3v2h5v2H4a2%202%200%200%200-2%202v2a2%202%200%200%200%202%202h6v-8a2%202%200%200%200-2-2m0%208H4v-2h4Z%22%2F%3E%3C%2Fsvg%3E)   
    */
   SIGARRA_USERNAME?: string;
@@ -160,13 +162,30 @@ export type CoercedEnvSchema = {
    */
   SIGARRA_PASSWORD?: string;
   
+  /**
+   * **CLASSES_SYNC_TTL_MINUTES**  
+   * How long a successful class/schedule sync stays fresh before a read-path  
+   * request asks Sigarra again, in minutes.  
+   * ![icon](data:image/svg+xml;utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20fill%3D%22%23808080%22%20d%3D%22M26%2012h-4v2h4v2h-3v2h3v2h-4v2h4a2.003%202.003%200%200%200%202-2v-6a2%202%200%200%200-2-2m-7%2010h-6v-4a2%202%200%200%201%202-2h2v-2h-4v-2h4a2%202%200%200%201%202%202v2a2%202%200%200%201-2%202h-2v2h4ZM8%2020v-8H6v1H4v2h2v5H4v2h6v-2z%22%2F%3E%3C%2Fsvg%3E)   
+   */
+  CLASSES_SYNC_TTL_MINUTES: number;
+  
+  /**
+   * **CLASSES_SYNC_RETRY_MINUTES**  
+   * Minimum wait before the lazy read-path refresh retries after a failed or empty  
+   * attempt, in minutes. Also negative-caches timetables Sigarra has not published  
+   * yet.  
+   * ![icon](data:image/svg+xml;utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20fill%3D%22%23808080%22%20d%3D%22M26%2012h-4v2h4v2h-3v2h3v2h-4v2h4a2.003%202.003%200%200%200%202-2v-6a2%202%200%200%200-2-2m-7%2010h-6v-4a2%202%200%200%201%202-2h2v-2h-4v-2h4a2%202%200%200%201%202%202v2a2%202%200%200%201-2%202h-2v2h4ZM8%2020v-8H6v1H4v2h2v5H4v2h6v-2z%22%2F%3E%3C%2Fsvg%3E)   
+   */
+  CLASSES_SYNC_RETRY_MINUTES: number;
+  
 };
 
-type _CoercedEnvSchema_7ad91f77 = CoercedEnvSchema;
+type _CoercedEnvSchema_a4a900b7 = CoercedEnvSchema;
 
 declare module 'varlock/env' {
-  export interface TypedEnvSchema extends Readonly<_CoercedEnvSchema_7ad91f77> {}
-  export interface PublicTypedEnvSchema extends Readonly<Pick<_CoercedEnvSchema_7ad91f77, 'NODE_ENV' | 'PORT' | 'ADMIN_UP' | 'ADMIN_ROLE' | 'SESSION_TTL_DAYS' | 'COOKIE_SECURE' | 'DEV_LOGIN_ENABLED' | 'PUBLIC_API_PREFIX' | 'SIGARRA_USERNAME'>> {}
+  export interface TypedEnvSchema extends Readonly<_CoercedEnvSchema_a4a900b7> {}
+  export interface PublicTypedEnvSchema extends Readonly<Pick<_CoercedEnvSchema_a4a900b7, 'NODE_ENV' | 'PORT' | 'ADMIN_UP' | 'ADMIN_ROLE' | 'SESSION_TTL_DAYS' | 'COOKIE_SECURE' | 'DEV_LOGIN_ENABLED' | 'PUBLIC_API_PREFIX' | 'SIGARRA_USERNAME' | 'CLASSES_SYNC_TTL_MINUTES' | 'CLASSES_SYNC_RETRY_MINUTES'>> {}
 }
 
 
@@ -176,17 +195,17 @@ export type EnvSchemaAsStrings = {
       : (NonNullable<CoercedEnvSchema[Property]> extends boolean ? ('true' | 'false') : string)
 };
 
-type _EnvSchemaAsStrings_7ad91f77 = EnvSchemaAsStrings;
+type _EnvSchemaAsStrings_a4a900b7 = EnvSchemaAsStrings;
 declare global {
 
   // add types for global import.meta.env
-  interface ImportMetaEnv extends _EnvSchemaAsStrings_7ad91f77 {}
+  interface ImportMetaEnv extends _EnvSchemaAsStrings_a4a900b7 {}
   interface ImportMeta {
     readonly env: ImportMetaEnv;
   }
 
   // add types for global process.env
   namespace NodeJS {
-    interface ProcessEnv extends _EnvSchemaAsStrings_7ad91f77 {}
+    interface ProcessEnv extends _EnvSchemaAsStrings_a4a900b7 {}
   }
 }

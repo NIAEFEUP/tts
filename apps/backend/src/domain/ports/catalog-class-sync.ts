@@ -79,3 +79,31 @@ export type CatalogClassStore = {
   listOccurrences(input: { year: number; courseIds?: readonly number[] }): Promise<CatalogOccurrence[]>
   applySchedule(occurrence: CatalogOccurrence, schedule: OccurrenceSchedule): Promise<CatalogClassWriteCounts>
 }
+
+/**
+ * Freshness state of one occurrence's class/schedule cache (#1069).
+ *
+ * `classesSyncedAt` is the last successful non-empty sync (the TTL anchor),
+ * `classesSyncAttemptedAt` is the last attempt (success, empty or failure) and
+ * `classesSyncLockedUntil` is the lease held by an in-flight refresh.
+ */
+export type CatalogClassSyncState = {
+  occurrence: CatalogOccurrence
+  classesSyncedAt: Date | null
+  classesSyncAttemptedAt: Date | null
+  classesSyncLockedUntil: Date | null
+}
+
+/**
+ * Store used by the lazy class refresh: the CLI's write surface plus the
+ * per-occurrence freshness timestamps and the single-flight lease.
+ */
+export type CatalogClassSyncStore = CatalogClassStore & {
+  getSyncState(id: number, year: number): Promise<CatalogClassSyncState | null>
+  /** Claims the lease when it is free or expired; true when this caller owns it. */
+  claimSync(id: number, year: number, lockedUntil: Date): Promise<boolean>
+  /** Records the attempt and clears the lease only if this caller still holds it. */
+  finishSync(id: number, year: number, lockedUntil: Date, attemptedAt: Date): Promise<void>
+  /** Clears the lease only if this caller still holds it. */
+  releaseSync(id: number, year: number, lockedUntil: Date): Promise<void>
+}

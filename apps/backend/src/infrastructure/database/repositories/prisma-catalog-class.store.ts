@@ -1,7 +1,8 @@
 import { and } from '@prisma/orm-postgres/orm-client'
 
 import type {
-  CatalogClassStore,
+  CatalogClassSyncState,
+  CatalogClassSyncStore,
   CatalogClassWriteCounts,
   CatalogOccurrence,
   OccurrenceSchedule,
@@ -129,6 +130,12 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
   removedSlotProfessors: 0,
 }
 
+type InstantLike = { epochMilliseconds: number }
+
+function toDate(value: InstantLike | null): Date | null {
+  return value === null ? null : new Date(value.epochMilliseconds)
+}
+
 /**
  * Prisma implementation of the catalog class/slot store.
  *
@@ -138,8 +145,79 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
  * so an unchanged re-run is a true no-op — unchanged rows are not touched and
  * their `updatedAt` stays put.
  */
-export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
+export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncStore {
   return {
+    async getSyncState(id, year): Promise<CatalogClassSyncState | null> {
+      const row = await db.orm.public.Occurrence.where({ id, year })
+        .select(
+          'id',
+          'year',
+          'courseId',
+          'semester',
+          'classesSyncedAt',
+          'classesSyncAttemptedAt',
+          'classesSyncLockedUntil',
+        )
+        .first()
+      if (!row) return null
+
+      return {
+        occurrence: {
+          id: row.id,
+          year: row.year,
+          courseId: row.courseId,
+          semester: toCourseUnitSemester(row.semester),
+        },
+        classesSyncedAt: toDate(row.classesSyncedAt),
+        classesSyncAttemptedAt: toDate(row.classesSyncAttemptedAt),
+        classesSyncLockedUntil: toDate(row.classesSyncLockedUntil),
+      }
+    },
+
+    async claimSync(id, year, lockedUntil) {
+      const plan = db.raw.sql`
+        UPDATE "Occurrence"
+        SET "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
+        WHERE "id" = ${id} AND "year" = ${year}
+          AND ("classesSyncLockedUntil" IS NULL OR "classesSyncLockedUntil" < now())
+      `
+        .affectedCount()
+        .build()
+
+      return db.transaction(async (tx) => (await tx.execute(plan)).affectedRows > 0)
+    },
+
+    async finishSync(id, year, lockedUntil, attemptedAt) {
+      const plan = db.raw.sql`
+        UPDATE "Occurrence"
+        SET "classesSyncAttemptedAt" = ${attemptedAt.toISOString()}::timestamptz,
+            "classesSyncLockedUntil" = NULL
+        WHERE "id" = ${id} AND "year" = ${year}
+          AND "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
+      `
+        .affectedCount()
+        .build()
+
+      await db.transaction(async (tx) => {
+        await tx.execute(plan)
+      })
+    },
+
+    async releaseSync(id, year, lockedUntil) {
+      const plan = db.raw.sql`
+        UPDATE "Occurrence"
+        SET "classesSyncLockedUntil" = NULL
+        WHERE "id" = ${id} AND "year" = ${year}
+          AND "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
+      `
+        .affectedCount()
+        .build()
+
+      await db.transaction(async (tx) => {
+        await tx.execute(plan)
+      })
+    },
+
     async listOccurrences({ year, courseIds }) {
       let query = db.orm.public.Occurrence.where((occurrence) => occurrence.year.eq(year))
 
@@ -360,6 +438,18 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
             }).update({ hash })
           }
         }
+
+        // A non-empty apply is a successful sync of the target occurrence:
+        // stamp both the TTL anchor and the attempt with the DB clock, so the
+        // CLI warm-up and lazy refresh share the same freshness semantics.
+        const stamp = db.raw.sql`
+          UPDATE "Occurrence"
+          SET "classesSyncedAt" = now(), "classesSyncAttemptedAt" = now()
+          WHERE "id" = ${occurrence.id} AND "year" = ${occurrence.year}
+        `
+          .affectedCount()
+          .build()
+        await tx.execute(stamp)
 
         return counts
       })
