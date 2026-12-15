@@ -52,6 +52,7 @@ function state(overrides: Partial<CatalogClassSyncState> = {}): CatalogClassSync
     classesSyncedAt: null,
     classesSyncAttemptedAt: null,
     classesSyncLockedUntil: null,
+    now: NOW,
     ...overrides,
   }
 }
@@ -60,8 +61,8 @@ function createFakeStore(
   options: {
     initial?: CatalogClassSyncState | null
     getSyncState?: (id: number, year: number) => Promise<CatalogClassSyncState | null>
-    claimSync?: (id: number, year: number, lockedUntil: Date) => Promise<boolean>
-    finishSync?: (id: number, year: number, lockedUntil: Date, attemptedAt: Date) => Promise<void>
+    claimSync?: (id: number, year: number, leaseMs: number) => Promise<Date | null>
+    finishSync?: (id: number, year: number, lockedUntil: Date) => Promise<Date | null>
     releaseSync?: (id: number, year: number, lockedUntil: Date) => Promise<void>
     applySchedule?: (
       occurrence: CatalogOccurrence,
@@ -74,8 +75,8 @@ function createFakeStore(
   let current = initial
   const calls = {
     getSyncState: [] as Array<{ id: number; year: number }>,
-    claim: [] as Array<{ id: number; year: number; lockedUntil: Date }>,
-    finish: [] as Array<{ id: number; year: number; lockedUntil: Date; attemptedAt: Date }>,
+    claim: [] as Array<{ id: number; year: number; leaseMs: number }>,
+    finish: [] as Array<{ id: number; year: number; lockedUntil: Date }>,
     release: [] as Array<{ id: number; year: number; lockedUntil: Date }>,
     apply: [] as Array<{
       occurrence: CatalogOccurrence
@@ -94,16 +95,18 @@ function createFakeStore(
       if (!current || current.occurrence.id !== id || current.occurrence.year !== year) return null
       return { ...current }
     },
-    async claimSync(id, year, lockedUntil) {
-      calls.claim.push({ id, year, lockedUntil })
-      if (options.claimSync) return options.claimSync(id, year, lockedUntil)
+    async claimSync(id, year, leaseMs) {
+      calls.claim.push({ id, year, leaseMs })
+      if (options.claimSync) return options.claimSync(id, year, leaseMs)
+      const lockedUntil = new Date(NOW.getTime() + leaseMs)
       if (current) current = { ...current, classesSyncLockedUntil: lockedUntil }
-      return true
+      return lockedUntil
     },
-    async finishSync(id, year, lockedUntil, attemptedAt) {
-      calls.finish.push({ id, year, lockedUntil, attemptedAt })
-      if (options.finishSync) await options.finishSync(id, year, lockedUntil, attemptedAt)
-      else if (current) current = { ...current, classesSyncAttemptedAt: attemptedAt, classesSyncLockedUntil: null }
+    async finishSync(id, year, lockedUntil) {
+      calls.finish.push({ id, year, lockedUntil })
+      if (options.finishSync) return options.finishSync(id, year, lockedUntil)
+      if (current) current = { ...current, classesSyncAttemptedAt: NOW, classesSyncLockedUntil: null }
+      return NOW
     },
     async releaseSync(id, year, lockedUntil) {
       calls.release.push({ id, year, lockedUntil })
@@ -149,7 +152,6 @@ function createUseCase(
     store,
     ttlMinutes: 360,
     retryMinutes: 5,
-    now: () => NOW,
     ...overrides,
   })
 }
@@ -180,7 +182,7 @@ describe('ensure occurrence classes use case', () => {
 
     expect(result).toEqual({ status: 'refreshed', classesSyncedAt: NOW })
     expect(fetched).toEqual([OCCURRENCE])
-    expect(calls.claim).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil }])
+    expect(calls.claim).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, leaseMs: 2 * MINUTE_MS }])
     expect(calls.apply).toEqual([{ occurrence: OCCURRENCE, schedule: SCHEDULE, lockedUntil }])
     expect(calls.finish).toEqual([])
     expect(calls.release).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil }])
@@ -211,7 +213,7 @@ describe('ensure occurrence classes use case', () => {
   })
 
   it('returns busy without fetching when another worker holds the lease', async () => {
-    const { store, calls } = createFakeStore({ claimSync: async () => false })
+    const { store, calls } = createFakeStore({ claimSync: async () => null })
     const { source, calls: fetched } = createSource()
     const ensure = createUseCase(source, store)
 
@@ -277,7 +279,7 @@ describe('ensure occurrence classes use case', () => {
 
     expect(result).toEqual({ status: 'empty', attemptedAt: NOW })
     expect(calls.apply).toEqual([])
-    expect(calls.finish).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil, attemptedAt: NOW }])
+    expect(calls.finish).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil }])
   })
 
   it('returns the stored DB timestamp after a successful apply instead of the app clock', async () => {
@@ -315,7 +317,7 @@ describe('ensure occurrence classes use case', () => {
     expect(result.status).toBe('failed')
     if (result.status === 'failed') expect(result.error.message).toBe('Sigarra is down')
     expect(calls.apply).toEqual([])
-    expect(calls.finish).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil, attemptedAt: NOW }])
+    expect(calls.finish).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil }])
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('Sigarra is down')
   })
@@ -338,7 +340,7 @@ describe('ensure occurrence classes use case', () => {
     expect(result.status).toBe('failed')
     if (result.status === 'failed') expect(result.error.message).toBe('database is closed')
     expect(calls.apply).toHaveLength(1)
-    expect(calls.finish).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil, attemptedAt: NOW }])
+    expect(calls.finish).toEqual([{ id: OCCURRENCE.id, year: OCCURRENCE.year, lockedUntil }])
     expect(warnings).toHaveLength(1)
   })
 

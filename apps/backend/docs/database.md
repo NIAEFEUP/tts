@@ -223,17 +223,19 @@ again once Sigarra publishes them.
   last attempt is newer than the last success and still inside the retry window, reads serve the
   cached rows and skip Sigarra. Empty timetables stamp it without applying writes or changing the
   schedule hash, so an unpublished timetable never wipes existing rows.
-- `classesSyncLockedUntil` — a crash-safe lease (2 minutes) claimed with a conditional `UPDATE`
-  whose predicate uses Postgres `now()`, so instances agree on clock validity. Concurrent requests
-  in one process also share an in-flight promise; across instances, `claimSync` lets only one
-  worker own the refresh. `finishSync` / `releaseSync` update only while the lease still equals
-  the caller's `lockedUntil`, so an expired lease reclaimed elsewhere is never clobbered. If a
-  worker dies, the lease expires on its own and a later read reclaims it. `applySchedule` also
-  accepts the lease and verifies ownership under the occurrence row lock inside its transaction,
-  so a worker that lost its lease cannot overwrite a newer schedule; `catalog:sync-classes`
-  claims the same lease before fetching and releases it after applying. Transactions that
-  deadlock while repairing shared-professor hashes retry a bounded number of times, with the
-  lease fence re-checked on every attempt.
+- `classesSyncLockedUntil` — a crash-safe lease (2 minutes) whose expiry and duration are set and
+  compared with Postgres `now()`, so instances agree on clock validity. Concurrent requests in one
+  process also share an in-flight promise; across instances, `claimSync` lets only one worker own
+  the refresh and returns the database-generated lease token. `finishSync` records the attempt with
+  the database clock and `finishSync` / `releaseSync` update only while the lease still equals the
+  caller's token, so an expired lease reclaimed elsewhere is never clobbered. If a worker dies, the
+  lease expires on its own and a later read reclaims it. Freshness and retry checks compare the
+  stored timestamps against the database `now()` read with the state, so clock drift between app
+  servers does not change TTL/backoff decisions. `applySchedule` also accepts the lease and verifies
+  ownership under the occurrence row lock inside its transaction, so a worker that lost its lease
+  cannot overwrite a newer schedule; `catalog:sync-classes` claims the same lease before fetching
+  and releases it after applying. Transactions that deadlock while repairing shared-professor
+  hashes retry a bounded number of times, with the lease fence re-checked on every attempt.
 
 The refresh reuses `createSigarraClassSync` and `applySchedule` (upsert, prune, stamp, hash). A
 Sigarra failure logs, keeps cached data, stamps the attempt and backs off; it never becomes a 5xx.

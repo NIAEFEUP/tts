@@ -101,6 +101,8 @@ export type CatalogClassSyncState = {
   classesSyncedAt: Date | null
   classesSyncAttemptedAt: Date | null
   classesSyncLockedUntil: Date | null
+  /** The database clock when the state was read; freshness/backoff compare against it. */
+  now: Date
 }
 
 /**
@@ -109,10 +111,17 @@ export type CatalogClassSyncState = {
  */
 export type CatalogClassSyncStore = CatalogClassStore & {
   getSyncState(id: number, year: number): Promise<CatalogClassSyncState | null>
-  /** Claims the lease when it is free or expired; true when this caller owns it. */
-  claimSync(id: number, year: number, lockedUntil: Date): Promise<boolean>
-  /** Records a failed/empty attempt and clears the lease if this caller still holds it. */
-  finishSync(id: number, year: number, lockedUntil: Date, attemptedAt: Date): Promise<void>
+  /**
+   * Claims the lease for `leaseMs` using the database clock when free/expired.
+   * Returns the lease token when this caller owns it, or null when it is busy.
+   */
+  claimSync(id: number, year: number, leaseMs: number): Promise<Date | null>
+  /**
+   * Records a failed/empty attempt with the database clock and clears the lease
+   * if this caller still holds it. Returns the stored attempt timestamp, or null
+   * when the lease did not match.
+   */
+  finishSync(id: number, year: number, lockedUntil: Date): Promise<Date | null>
   /** Clears the lease only if this caller still holds it, leaving timestamps untouched. */
   releaseSync(id: number, year: number, lockedUntil: Date): Promise<void>
 }

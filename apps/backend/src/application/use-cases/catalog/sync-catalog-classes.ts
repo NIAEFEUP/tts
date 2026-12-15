@@ -67,23 +67,24 @@ export function createSyncCatalogClasses({
     const failures: SyncCatalogClassesFailure[] = []
 
     for (const occurrence of targets) {
-      const lockedUntil = new Date(Date.now() + LEASE_MS)
+      let lockedUntil: Date | null = null
       let claimed = false
 
       try {
-        claimed = await store.claimSync(occurrence.id, occurrence.year, lockedUntil)
-        if (!claimed) {
+        lockedUntil = await store.claimSync(occurrence.id, occurrence.year, LEASE_MS)
+        if (!lockedUntil) {
           failures.push({
             occurrence,
             message: 'Class sync lease is already held by another worker',
           })
           continue
         }
+        claimed = true
 
         const schedule = await source.fetchSchedule(occurrence)
         if (schedule.lessons.length === 0) {
           emptyOccurrenceIds.push(occurrence.id)
-          await store.finishSync(occurrence.id, occurrence.year, lockedUntil, new Date())
+          await store.finishSync(occurrence.id, occurrence.year, lockedUntil)
           claimed = false
           continue
         }
@@ -107,9 +108,9 @@ export function createSyncCatalogClasses({
         written.removedSlotClasses += counts.removedSlotClasses
         written.removedSlotProfessors += counts.removedSlotProfessors
       } catch (error) {
-        if (claimed) {
+        if (claimed && lockedUntil) {
           try {
-            await store.finishSync(occurrence.id, occurrence.year, lockedUntil, new Date())
+            await store.finishSync(occurrence.id, occurrence.year, lockedUntil)
           } catch {
             // Best effort: the lease expires on its own.
           }

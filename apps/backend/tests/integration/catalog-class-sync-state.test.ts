@@ -86,70 +86,72 @@ describeDb('catalog class sync state', () => {
       classesSyncLockedUntil: toInstant(lockedUntil),
     })
 
-    expect(await store.getSyncState(TEST_ID, TEST_YEAR)).toEqual({
+    const state = await store.getSyncState(TEST_ID, TEST_YEAR)
+    expect(state).toMatchObject({
       occurrence: { id: TEST_ID, year: TEST_YEAR, courseId, semester: 1 },
       classesSyncedAt: syncedAt,
       classesSyncAttemptedAt: attemptedAt,
       classesSyncLockedUntil: lockedUntil,
     })
+    expect(state?.now).toBeInstanceOf(Date)
     expect(await store.getSyncState(TEST_ID + 1, TEST_YEAR)).toBeNull()
   })
 
   it('claims a free lease only once', async () => {
-    const lockedUntil = new Date('2099-01-01T00:00:00.000Z')
-
-    expect(await store.claimSync(TEST_ID, TEST_YEAR, lockedUntil)).toBe(true)
-    expect(await store.claimSync(TEST_ID, TEST_YEAR, new Date('2099-02-01T00:00:00.000Z'))).toBe(false)
+    const lease = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    expect(lease).toBeInstanceOf(Date)
+    expect(await store.claimSync(TEST_ID, TEST_YEAR, 60_000)).toBeNull()
 
     const state = await store.getSyncState(TEST_ID, TEST_YEAR)
-    expect(state?.classesSyncLockedUntil).toEqual(lockedUntil)
+    expect(state?.classesSyncLockedUntil).toEqual(lease!)
+    const remainingMs = lease!.getTime() - state!.now.getTime()
+    expect(remainingMs).toBeGreaterThan(50_000)
+    expect(remainingMs).toBeLessThanOrEqual(60_000)
   })
 
   it('claims again after the lease is released', async () => {
-    const first = new Date('2099-01-01T00:00:00.000Z')
-    const second = new Date('2099-02-01T00:00:00.000Z')
+    const first = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    expect(first).toBeInstanceOf(Date)
+    await store.releaseSync(TEST_ID, TEST_YEAR, first!)
+    const second = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    expect(second).toBeInstanceOf(Date)
 
-    expect(await store.claimSync(TEST_ID, TEST_YEAR, first)).toBe(true)
-    await store.releaseSync(TEST_ID, TEST_YEAR, first)
-    expect(await store.claimSync(TEST_ID, TEST_YEAR, second)).toBe(true)
-
-    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncLockedUntil).toEqual(second)
+    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncLockedUntil).toEqual(second!)
   })
 
   it('reclaims an expired lease', async () => {
     const expired = new Date('2000-01-01T00:00:00.000Z')
-    const fresh = new Date('2099-01-01T00:00:00.000Z')
     await db.orm.public.Occurrence.where({ id: TEST_ID, year: TEST_YEAR }).update({
       classesSyncLockedUntil: toInstant(expired),
     })
 
-    expect(await store.claimSync(TEST_ID, TEST_YEAR, fresh)).toBe(true)
-    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncLockedUntil).toEqual(fresh)
+    const lease = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    expect(lease).toBeInstanceOf(Date)
+    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncLockedUntil).toEqual(lease!)
   })
 
   it('only clears the matching lease in finishSync and stamps the attempt', async () => {
-    const lease = new Date('2099-01-01T00:00:00.000Z')
-    const otherLease = new Date('2099-02-01T00:00:00.000Z')
-    const attemptedAt = new Date('2026-12-15T11:00:00.000Z')
+    const lease = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    if (!lease) throw new Error('Expected the lease to be claimed')
+    const otherLease = new Date(lease.getTime() + 1_000)
 
-    await store.claimSync(TEST_ID, TEST_YEAR, lease)
-    await store.finishSync(TEST_ID, TEST_YEAR, otherLease, attemptedAt)
-
+    expect(await store.finishSync(TEST_ID, TEST_YEAR, otherLease)).toBeNull()
     let state = await store.getSyncState(TEST_ID, TEST_YEAR)
     expect(state?.classesSyncLockedUntil).toEqual(lease)
     expect(state?.classesSyncAttemptedAt).toBeNull()
 
-    await store.finishSync(TEST_ID, TEST_YEAR, lease, attemptedAt)
+    const attemptedAt = await store.finishSync(TEST_ID, TEST_YEAR, lease)
+    expect(attemptedAt).toBeInstanceOf(Date)
     state = await store.getSyncState(TEST_ID, TEST_YEAR)
     expect(state?.classesSyncLockedUntil).toBeNull()
     expect(state?.classesSyncAttemptedAt).toEqual(attemptedAt)
   })
 
   it('only clears the matching lease in releaseSync', async () => {
-    const lease = new Date('2099-01-01T00:00:00.000Z')
-    const otherLease = new Date('2099-02-01T00:00:00.000Z')
+    const lease = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    if (!lease) throw new Error('Expected the lease to be claimed')
+    const otherLease = new Date(lease.getTime() + 1_000)
 
-    await store.claimSync(TEST_ID, TEST_YEAR, lease)
     await store.releaseSync(TEST_ID, TEST_YEAR, otherLease)
     expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncLockedUntil).toEqual(lease)
 
@@ -158,9 +160,9 @@ describeDb('catalog class sync state', () => {
   })
 
   it('rejects applySchedule when the supplied lease does not match and writes nothing', async () => {
-    const lease = new Date('2099-01-01T00:00:00.000Z')
-    const wrongLease = new Date('2099-02-01T00:00:00.000Z')
-    await store.claimSync(TEST_ID, TEST_YEAR, lease)
+    const lease = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
+    if (!lease) throw new Error('Expected the lease to be claimed')
+    const wrongLease = new Date(lease.getTime() + 1_000)
 
     let error: unknown
     try {

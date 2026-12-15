@@ -47,8 +47,8 @@ function leaseStore(overrides: Partial<CatalogClassSyncStore>): CatalogClassSync
   return {
     listOccurrences: async () => [],
     getSyncState: async () => null,
-    claimSync: async () => true,
-    finishSync: async () => {},
+    claimSync: async () => new Date(0),
+    finishSync: async () => new Date(0),
     releaseSync: async () => {},
     applySchedule: async () => counts(1),
     ...overrides,
@@ -120,6 +120,7 @@ describe('sync catalog classes use case', () => {
         },
         finishSync: async (id) => {
           finished.push(id)
+          return new Date(0)
         },
       }),
     })
@@ -151,6 +152,7 @@ describe('sync catalog classes use case', () => {
         },
         finishSync: async (id) => {
           finished.push(id)
+          return new Date(0)
         },
       }),
     })
@@ -199,6 +201,7 @@ describe('sync catalog classes use case', () => {
   it('claims the lease before fetching, fences apply with it and releases it after', async () => {
     const events: string[] = []
     let claimedUntil: Date | undefined
+    let requestedLeaseMs = 0
 
     const sync = createSyncCatalogClasses({
       source: {
@@ -209,10 +212,11 @@ describe('sync catalog classes use case', () => {
       },
       store: leaseStore({
         listOccurrences: async () => [occurrence(1)],
-        claimSync: async (_id, _year, lockedUntil) => {
-          claimedUntil = lockedUntil
+        claimSync: async (_id, _year, leaseMs) => {
+          requestedLeaseMs = leaseMs
+          claimedUntil = new Date('2099-01-01T00:00:00.000Z')
           events.push('claim')
-          return true
+          return claimedUntil
         },
         applySchedule: async (_target, _schedule, options) => {
           events.push(`apply:${options?.lockedUntil === claimedUntil}`)
@@ -227,6 +231,7 @@ describe('sync catalog classes use case', () => {
     const result = await sync({ year: 2026 })
 
     expect(result.failures).toEqual([])
+    expect(requestedLeaseMs).toBe(2 * 60 * 1000)
     expect(events).toEqual(['claim', 'fetch', 'apply:true', 'release:true'])
   })
 
@@ -243,7 +248,7 @@ describe('sync catalog classes use case', () => {
       },
       store: leaseStore({
         listOccurrences: async () => [occurrence(1)],
-        claimSync: async () => false,
+        claimSync: async () => null,
         applySchedule: async () => {
           applied = true
           return counts(1)

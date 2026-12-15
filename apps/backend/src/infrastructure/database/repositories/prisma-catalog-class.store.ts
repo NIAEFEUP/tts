@@ -156,17 +156,31 @@ function isRetryableTransactionError(error: unknown): boolean {
 export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncStore {
   return {
     async getSyncState(id, year): Promise<CatalogClassSyncState | null> {
-      const row = await db.orm.public.Occurrence.where({ id, year })
-        .select(
-          'id',
-          'year',
-          'courseId',
-          'semester',
-          'classesSyncedAt',
-          'classesSyncAttemptedAt',
-          'classesSyncLockedUntil',
-        )
-        .first()
+      const plan = db.raw.sql`
+        SELECT
+          "id",
+          "year",
+          "courseId",
+          "semester",
+          "classesSyncedAt",
+          "classesSyncAttemptedAt",
+          "classesSyncLockedUntil",
+          now() AS "now"
+        FROM "Occurrence"
+        WHERE "id" = ${id} AND "year" = ${year}
+      `
+        .returnsRow({
+          id: 'pg/int4@1',
+          year: 'pg/int4@1',
+          courseId: 'pg/int4@1',
+          semester: 'pg/int4@1',
+          classesSyncedAt: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
+          classesSyncAttemptedAt: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
+          classesSyncLockedUntil: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
+          now: 'pg/timestamptz-temporal@1',
+        })
+        .build()
+      const [row] = await db.runtime().query(plan)
       if (!row) return null
 
       return {
@@ -179,35 +193,43 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
         classesSyncedAt: toDate(row.classesSyncedAt),
         classesSyncAttemptedAt: toDate(row.classesSyncAttemptedAt),
         classesSyncLockedUntil: toDate(row.classesSyncLockedUntil),
+        now: toDate(row.now)!,
       }
     },
 
-    async claimSync(id, year, lockedUntil) {
-      const plan = db.raw.sql`
-        UPDATE "Occurrence"
-        SET "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
-        WHERE "id" = ${id} AND "year" = ${year}
-          AND ("classesSyncLockedUntil" IS NULL OR "classesSyncLockedUntil" < now())
-      `
-        .affectedCount()
-        .build()
+    async claimSync(id, year, leaseMs) {
+      return db.transaction(async (tx) => {
+        const plan = db.raw.sql`
+          UPDATE "Occurrence"
+          SET "classesSyncLockedUntil" = date_trunc('milliseconds', now())
+            + (${leaseMs}::double precision * interval '1 millisecond')
+          WHERE "id" = ${id} AND "year" = ${year}
+            AND ("classesSyncLockedUntil" IS NULL OR "classesSyncLockedUntil" < now())
+        `
+          .affectedCount()
+          .build()
+        if ((await tx.execute(plan)).affectedRows === 0) return null
 
-      return db.transaction(async (tx) => (await tx.execute(plan)).affectedRows > 0)
+        const row = await tx.orm.public.Occurrence.where({ id, year }).select('classesSyncLockedUntil').first()
+        return row ? toDate(row.classesSyncLockedUntil) : null
+      })
     },
 
-    async finishSync(id, year, lockedUntil, attemptedAt) {
-      const plan = db.raw.sql`
-        UPDATE "Occurrence"
-        SET "classesSyncAttemptedAt" = ${attemptedAt.toISOString()}::timestamptz,
-            "classesSyncLockedUntil" = NULL
-        WHERE "id" = ${id} AND "year" = ${year}
-          AND "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
-      `
-        .affectedCount()
-        .build()
+    async finishSync(id, year, lockedUntil) {
+      return db.transaction(async (tx) => {
+        const plan = db.raw.sql`
+          UPDATE "Occurrence"
+          SET "classesSyncAttemptedAt" = now(),
+              "classesSyncLockedUntil" = NULL
+          WHERE "id" = ${id} AND "year" = ${year}
+            AND "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
+        `
+          .affectedCount()
+          .build()
+        if ((await tx.execute(plan)).affectedRows === 0) return null
 
-      await db.transaction(async (tx) => {
-        await tx.execute(plan)
+        const row = await tx.orm.public.Occurrence.where({ id, year }).select('classesSyncAttemptedAt').first()
+        return row ? toDate(row.classesSyncAttemptedAt) : null
       })
     },
 

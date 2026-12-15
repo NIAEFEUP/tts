@@ -20,7 +20,6 @@ export type EnsureOccurrenceClassesDeps = {
   store: CatalogClassSyncStore
   ttlMinutes: number
   retryMinutes: number
-  now?: () => Date
   leaseMs?: number
   maxConcurrent?: number
   log?: Pick<Console, 'warn'>
@@ -68,22 +67,20 @@ export function createEnsureOccurrenceClasses({
   store,
   ttlMinutes,
   retryMinutes,
-  now,
   leaseMs,
   maxConcurrent = DEFAULT_MAX_CONCURRENT,
   log = console,
 }: EnsureOccurrenceClassesDeps): EnsureOccurrenceClasses {
-  const clock = now ?? (() => new Date())
   const ttlMs = ttlMinutes * 60 * 1000
   const retryMs = retryMinutes * 60 * 1000
   const leaseDurationMs = leaseMs ?? DEFAULT_LEASE_MS
   const withSlot = createSemaphore(maxConcurrent)
   const inFlight = new Map<string, Promise<EnsureOccurrenceClassesResult>>()
 
-  const isFresh = (state: CatalogClassSyncState, at: Date) =>
-    state.classesSyncedAt !== null && at.getTime() - state.classesSyncedAt.getTime() < ttlMs
+  const isFresh = (state: CatalogClassSyncState) =>
+    state.classesSyncedAt !== null && state.now.getTime() - state.classesSyncedAt.getTime() < ttlMs
 
-  const isBackoff = (state: CatalogClassSyncState, at: Date) => {
+  const isBackoff = (state: CatalogClassSyncState) => {
     const attemptedAt = state.classesSyncAttemptedAt
     if (attemptedAt === null) return false
 
@@ -91,14 +88,15 @@ export function createEnsureOccurrenceClasses({
     const lastAttempt = attemptedAt.getTime()
     if (lastSuccess !== null && lastAttempt <= lastSuccess) return false
 
-    return at.getTime() - lastAttempt < retryMs
+    return state.now.getTime() - lastAttempt < retryMs
   }
 
-  const safeFinish = async (id: number, year: number, lockedUntil: Date, attemptedAt: Date) => {
+  const safeFinish = async (id: number, year: number, lockedUntil: Date): Promise<Date | null> => {
     try {
-      await store.finishSync(id, year, lockedUntil, attemptedAt)
+      return await store.finishSync(id, year, lockedUntil)
     } catch (error) {
       log.warn(`Failed to record class sync attempt for occurrence ${id}/${year}: ${messageOf(error)}`)
+      return null
     }
   }
 
@@ -117,15 +115,14 @@ export function createEnsureOccurrenceClasses({
       const state = await store.getSyncState(id, year)
       if (!state) return { status: 'missing' }
 
-      const at = clock()
-      if (isFresh(state, at)) return { status: 'fresh', classesSyncedAt: state.classesSyncedAt! }
-      if (isBackoff(state, at)) return { status: 'backoff', attemptedAt: state.classesSyncAttemptedAt! }
+      if (isFresh(state)) return { status: 'fresh', classesSyncedAt: state.classesSyncedAt! }
+      if (isBackoff(state)) return { status: 'backoff', attemptedAt: state.classesSyncAttemptedAt! }
 
       // Acquire a semaphore slot before claiming so queued requests never hold
-      // a lease while they wait; the lease clock starts once a slot is free.
+      // a lease while they wait; the database clock starts the lease.
       return await withSlot(async () => {
-        const lockedUntil = new Date(clock().getTime() + leaseDurationMs)
-        if (!(await store.claimSync(id, year, lockedUntil))) return { status: 'busy' }
+        const lockedUntil = await store.claimSync(id, year, leaseDurationMs)
+        if (!lockedUntil) return { status: 'busy' }
         heldLease = lockedUntil
 
         const afterClaim = await store.getSyncState(id, year)
@@ -135,13 +132,12 @@ export function createEnsureOccurrenceClasses({
           return { status: 'missing' }
         }
 
-        const afterClaimAt = clock()
-        if (isFresh(afterClaim, afterClaimAt)) {
+        if (isFresh(afterClaim)) {
           await safeRelease(id, year, lockedUntil)
           heldLease = null
           return { status: 'fresh', classesSyncedAt: afterClaim.classesSyncedAt! }
         }
-        if (isBackoff(afterClaim, afterClaimAt)) {
+        if (isBackoff(afterClaim)) {
           await safeRelease(id, year, lockedUntil)
           heldLease = null
           return { status: 'backoff', attemptedAt: afterClaim.classesSyncAttemptedAt! }
@@ -151,8 +147,7 @@ export function createEnsureOccurrenceClasses({
           const schedule = await source.fetchSchedule(afterClaim.occurrence)
 
           if (schedule.lessons.length === 0) {
-            const attemptedAt = clock()
-            await safeFinish(id, year, lockedUntil, attemptedAt)
+            const attemptedAt = (await safeFinish(id, year, lockedUntil)) ?? afterClaim.now
             heldLease = null
             return { status: 'empty', attemptedAt }
           }
@@ -163,10 +158,9 @@ export function createEnsureOccurrenceClasses({
           await safeRelease(id, year, lockedUntil)
           heldLease = null
           const stored = await store.getSyncState(id, year)
-          return { status: 'refreshed', classesSyncedAt: stored?.classesSyncedAt ?? clock() }
+          return { status: 'refreshed', classesSyncedAt: stored?.classesSyncedAt ?? afterClaim.now }
         } catch (error) {
-          const attemptedAt = clock()
-          await safeFinish(id, year, lockedUntil, attemptedAt)
+          await safeFinish(id, year, lockedUntil)
           heldLease = null
           const failure = errorOf(error)
           log.warn(`Class refresh failed for occurrence ${id}/${year}: ${failure.message}`)
