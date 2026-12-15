@@ -480,9 +480,10 @@ The read path may refresh the occurrence's classes from Sigarra lazily using the
   Postgres only and never contacts Sigarra.
 - Stale (older than the TTL, or never synced) **with classes in the database**: the cached classes are
   returned immediately and one refresh runs in the background. Callers never wait on Sigarra.
-- Stale **with no classes**: the request waits for one refresh (bounded by Sigarra's request timeout)
-  and then re-reads the classes; an upstream failure still answers `200` with whatever is cached (empty
-  when nothing is stored).
+- Stale **with no classes**: the request waits up to a 10s cold-read deadline (including time in the
+  refresh queue) for one refresh, then re-reads the occurrence and classes; if the deadline expires,
+  the cached/empty rows are returned while the refresh continues in the background. An upstream
+  failure still answers `200` with whatever is cached (empty when nothing is stored).
 - Failed or empty Sigarra answers stamp `classesSyncAttemptedAt` and back off for
   `CLASSES_SYNC_RETRY_MINUTES` (default `5`), so a not-yet-published timetable is negative-cached without
   wiping existing rows or changing the schedule hash.

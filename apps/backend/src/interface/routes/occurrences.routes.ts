@@ -150,12 +150,33 @@ type OccurrenceDependencies = {
   resolve: {}
 }
 
+const COLD_REFRESH_WAIT_MS = 10_000
+
+async function waitForRefresh(refresh: Promise<unknown>, timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      refresh,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export type OccurrenceRoutesDeps = {
   sessions: SessionRepository
   classesRefresh?: EnsureOccurrenceClasses
+  classesRefreshWaitMs?: number
 }
 
-export const occurrenceRoutes = ({ sessions, classesRefresh }: OccurrenceRoutesDeps) =>
+export const occurrenceRoutes = ({
+  sessions,
+  classesRefresh,
+  classesRefreshWaitMs = COLD_REFRESH_WAIT_MS,
+}: OccurrenceRoutesDeps) =>
   new Elysia<'/v1/occurrences', OccurrenceDependencies>({ prefix: '/v1/occurrences' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     // Error responses below reference a named model. Elysia resolves model
@@ -240,7 +261,7 @@ export const occurrenceRoutes = ({ sessions, classesRefresh }: OccurrenceRoutesD
           })
 
           if (classes.length === 0) {
-            await refresh
+            await waitForRefresh(refresh, classesRefreshWaitMs)
             const refreshedOccurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
             if (!refreshedOccurrence)
               throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)

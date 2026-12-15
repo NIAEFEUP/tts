@@ -35,6 +35,7 @@ export type AppDependencies = {
   }>
   scheduleSync?: ScheduleSync
   classesRefresh?: EnsureOccurrenceClasses
+  classesRefreshWaitMs?: number
 }
 
 /**
@@ -130,6 +131,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         config,
         scheduleSync,
         classesRefresh,
+        classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
       }),
     )
     .get('/', () => ({ message: 'Hello from tts-be!' }))

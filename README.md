@@ -269,10 +269,11 @@ for its L.EIC/M.EIC mock occurrences; a real student (including MESW) needs the 
 `GET /v1/occurrences/:id/classes` refreshes an occurrence's classes lazily from Sigarra using the
 `Occurrence.classesSyncedAt` / `classesSyncAttemptedAt` / `classesSyncLockedUntil` timestamps: a
 successful sync stays fresh for `CLASSES_SYNC_TTL_MINUTES` (default 6h), warm-but-stale reads
-return immediately and refresh in the background, cold reads wait for one refresh, and failures
-or empty timetables back off for `CLASSES_SYNC_RETRY_MINUTES` (default 5) without wiping data or
-returning a 5xx. Concurrent requests and instances share one fetch via single-flight and a DB
-lease. Without `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database.
+return immediately and refresh in the background, and cold reads wait up to a 10s deadline for one
+refresh before returning cached/empty rows while it continues. Failures or empty timetables back
+off for `CLASSES_SYNC_RETRY_MINUTES` (default 5) without wiping data or returning a 5xx. Concurrent
+requests and instances share one fetch via single-flight and a DB lease. Without
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database.
 
 `catalog:sync-classes` stays as an optional warm-up/backfill (it claims the same sync lease and
 stamps `classesSyncedAt` too):

@@ -234,6 +234,29 @@ describe('occurrence routes', () => {
     expect(body).toMatchObject({ classes: [{ id: 777, name: '1LEIC09' }] })
   })
 
+  it('bounds a cold read wait and returns cached rows while the refresh continues', async () => {
+    let release: (() => void) | undefined
+    const classesRefresh: EnsureOccurrenceClasses = async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return { status: 'missing' }
+    }
+    const { get: getWithRefresh } = createCatalogApp({
+      classes: [],
+      classesRefresh,
+      classesRefreshWaitMs: 20,
+    })
+
+    const started = Date.now()
+    const { status, body } = await getWithRefresh('/v1/occurrences/587178/classes?year=2024')
+    release?.()
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ classes: [] })
+    expect(Date.now() - started).toBeLessThan(1_000)
+  })
+
   it('re-reads the occurrence after a cold refresh so the hash matches the new classes', async () => {
     const occurrences = OCCURRENCES.map((row) => ({ ...row }))
     const target = occurrences.find((row) => row.id === 587178 && row.year === 2024)!

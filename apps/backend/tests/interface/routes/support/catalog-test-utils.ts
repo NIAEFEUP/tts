@@ -688,6 +688,8 @@ export type CatalogRepositories = CatalogFixtures &
     adminRepository?: AdminRepository
     /** Lazy class-refresh hook for `GET /v1/occurrences/:id/classes`. */
     classesRefresh?: EnsureOccurrenceClasses
+    /** Optional cold-read deadline override for refresh tests. */
+    classesRefreshWaitMs?: number
     /** Signed-in user for this app. Defaults to `TEST_USER`; pass `ADMIN` for admin-only routes. */
     user?: AuthUser
   }
@@ -723,6 +725,7 @@ export function createCatalogApp({
   exchangePeriodsRepository,
   adminRepository,
   classesRefresh,
+  classesRefreshWaitMs,
   user,
 }: CatalogRepositories = {}) {
   const fixtures: CatalogFixtures = {
@@ -756,6 +759,7 @@ export function createCatalogApp({
         }),
     },
     classesRefresh: classesRefresh ?? inertClassesRefresh,
+    classesRefreshWaitMs,
   })
 
   return { app, ...createRequester(app) }
