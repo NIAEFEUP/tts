@@ -23,6 +23,7 @@ import { createUpdateExchangeOccurrencePeriod } from '@/application/use-cases/ex
 import { createDeleteOccurrencePeriod } from '@/application/use-cases/exchange/delete-exchange-occurrence-period'
 import type { OccurrencePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
 import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-exchange-metadata'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
@@ -149,11 +150,40 @@ type OccurrenceDependencies = {
   resolve: {}
 }
 
-export type OccurrenceRoutesDeps = {
-  sessions: SessionRepository
+const COLD_REFRESH_WAIT_MS = 10_000
+const COLD_REFRESH_POLL_MS = 250
+const TIMED_OUT = Symbol('refresh-wait-timeout')
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+async function waitForRefresh<T>(refresh: Promise<T>, deadline: number): Promise<T | typeof TIMED_OUT> {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return TIMED_OUT
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      refresh,
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), remaining)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
-export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
+export type OccurrenceRoutesDeps = {
+  sessions: SessionRepository
+  classesRefresh?: EnsureOccurrenceClasses
+  classesRefreshWaitMs?: number
+}
+
+export const occurrenceRoutes = ({
+  sessions,
+  classesRefresh,
+  classesRefreshWaitMs = COLD_REFRESH_WAIT_MS,
+}: OccurrenceRoutesDeps) =>
   new Elysia<'/v1/occurrences', OccurrenceDependencies>({ prefix: '/v1/occurrences' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     // Error responses below reference a named model. Elysia resolves model
@@ -228,10 +258,38 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
     .get(
       '/:id/classes',
       async ({ repositories, params, query }) => {
-        const occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
+        let occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
         if (!occurrence) throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
 
-        const classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
+        let classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
+        if (classesRefresh) {
+          const startRefresh = () =>
+            classesRefresh({ id: params.id, year: query.year }).catch((error) => {
+              console.warn(`Class refresh failed for occurrence ${params.id}/${query.year}:`, error)
+              return null
+            })
+
+          if (classes.length === 0) {
+            const deadline = Date.now() + classesRefreshWaitMs
+            for (;;) {
+              const result = await waitForRefresh(startRefresh(), deadline)
+              if (result === TIMED_OUT || result?.status !== 'busy') break
+
+              const remaining = deadline - Date.now()
+              if (remaining <= 0) break
+              await delay(Math.min(COLD_REFRESH_POLL_MS, remaining))
+            }
+
+            const refreshedOccurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
+            if (!refreshedOccurrence)
+              throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
+            occurrence = refreshedOccurrence
+            classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
+          } else {
+            void startRefresh()
+          }
+        }
+
         return {
           ...occurrence,
           classes: classes.map(toClassResponse),

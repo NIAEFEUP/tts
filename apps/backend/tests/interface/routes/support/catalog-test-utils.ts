@@ -16,6 +16,7 @@ import type {
 } from '@/domain/ports/exchange-period.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { ScheduleSlotDetails, SlotRepository } from '@/domain/ports/slot.repository'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 import { createFakeSessions } from './auth-test-utils'
@@ -573,6 +574,12 @@ export function createFakeClassRepository({
 
 export type OccurrenceKey = { id: number; year: number }
 
+/**
+ * Default route-test refresh: never touches Sigarra or Postgres even when the
+ * developer's `.env` has Sigarra credentials configured.
+ */
+const inertClassesRefresh: EnsureOccurrenceClasses = async () => ({ status: 'missing' })
+
 export type AdminScopeFixtures = {
   /** `AdminCourse` rows: user id → course ids. */
   courseScopes?: Record<string, number[]>
@@ -679,6 +686,10 @@ export type CatalogRepositories = CatalogFixtures &
     sessionRepository?: SessionRepository
     exchangePeriodsRepository?: ExchangePeriodsRepository
     adminRepository?: AdminRepository
+    /** Lazy class-refresh hook for `GET /v1/occurrences/:id/classes`. */
+    classesRefresh?: EnsureOccurrenceClasses
+    /** Optional cold-read deadline override for refresh tests. */
+    classesRefreshWaitMs?: number
     /** Signed-in user for this app. Defaults to `TEST_USER`; pass `ADMIN` for admin-only routes. */
     user?: AuthUser
   }
@@ -713,6 +724,8 @@ export function createCatalogApp({
   sessionRepository,
   exchangePeriodsRepository,
   adminRepository,
+  classesRefresh,
+  classesRefreshWaitMs,
   user,
 }: CatalogRepositories = {}) {
   const fixtures: CatalogFixtures = {
@@ -745,6 +758,8 @@ export function createCatalogApp({
           courseUnits: courseUnits ?? COURSE_UNITS,
         }),
     },
+    classesRefresh: classesRefresh ?? inertClassesRefresh,
+    classesRefreshWaitMs,
   })
 
   return { app, ...createRequester(app) }

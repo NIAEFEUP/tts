@@ -204,6 +204,17 @@ model Occurrence {
   // changes without re-fetching every occurrence.
   hash String @default("")
 
+  // Lazy class/schedule freshness (#1069). `classesSyncedAt` is the TTL anchor,
+  // stamped by a successful non-empty sync (applySchedule or the lazy refresh).
+  // `classesSyncAttemptedAt` records every attempt (success/empty/failure) so
+  // failures and not-yet-published timetables back off instead of refetching.
+  // `classesSyncLockedUntil` is a crash-safe lease claimed with a conditional
+  // UPDATE so concurrent requests and instances cause one Sigarra fetch per
+  // occurrence per TTL.
+  classesSyncedAt        DateTime?
+  classesSyncAttemptedAt DateTime?
+  classesSyncLockedUntil DateTime?
+
   classes      Class[]
   admins       AdminOccurrence[]
   periods      ExchangePeriod[]

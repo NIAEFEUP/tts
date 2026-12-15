@@ -469,7 +469,34 @@ Applies to `POST`, `PUT`, and `DELETE` above:
 | `409`  | `exchange-period-has-pending-requests` | PUT: the new window would leave a pending request outside it; DELETE: pending requests depend on the period. |
 | `422`  | `validation-error`                     | Invalid path params, missing/invalid `year` on POST, missing/invalid body, or dates that are not ISO 8601.   |
 
-### `GET /occurrences/:id/classes` — response shape
+### `GET /occurrences/:id/classes` — query params, freshness and response shape
+
+`year` is required (the occurrence key is `(id, year)`); an unknown pair answers `404 occurrence-not-found`.
+
+The read path may refresh the occurrence's classes from Sigarra lazily using the
+`Occurrence.classesSyncedAt` / `classesSyncAttemptedAt` / `classesSyncLockedUntil` timestamps:
+
+- Within `CLASSES_SYNC_TTL_MINUTES` (default `360` = 6h) of the last successful sync, the endpoint serves
+  Postgres only and never contacts Sigarra.
+- Stale (older than the TTL, or never synced) **with classes in the database**: the cached classes are
+  returned immediately and one refresh runs in the background. Callers never wait on Sigarra.
+- Stale **with no classes**: the request waits up to a 10s cold-read deadline (including time in the
+  refresh queue and joining an active refresh held by another instance) for one refresh, then
+  re-reads the occurrence and classes; if the deadline expires, the cached/empty rows are returned
+  while the refresh continues in the background. An upstream failure still answers `200` with
+  whatever is cached (empty when nothing is stored).
+- Failed or empty Sigarra answers stamp `classesSyncAttemptedAt` and back off for
+  `CLASSES_SYNC_RETRY_MINUTES` (default `5`), so a not-yet-published timetable is negative-cached without
+  wiping existing rows or changing the schedule hash.
+- Concurrent requests and instances collapse into one fetch per occurrence per TTL through an in-process
+  single-flight and a DB lease; upstream failures never become a 5xx. When `SIGARRA_USERNAME` /
+  `SIGARRA_PASSWORD` are not configured the endpoint serves the database without refreshing.
+
+The response shape is unchanged; a warm-but-stale response can therefore be older than the TTL while
+the background refresh runs, and upstream failures keep serving the last cached rows until a later
+refresh succeeds. The refreshed timetable appears on a later request or after a planner reload.
+`GET /v1/occurrences/hashes` exposes the schedule hash that changes when the refreshed classes/slots
+differ.
 
 Matches the frontend’s `CourseInfo` with embedded `ClassInfo`. The `id` here is the occurrence id, and `year` is the academic year.
 

@@ -1,7 +1,8 @@
 import { and } from '@prisma/orm-postgres/orm-client'
 
 import type {
-  CatalogClassStore,
+  CatalogClassSyncState,
+  CatalogClassSyncStore,
   CatalogClassWriteCounts,
   CatalogOccurrence,
   OccurrenceSchedule,
@@ -129,6 +130,20 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
   removedSlotProfessors: 0,
 }
 
+type InstantLike = { epochMilliseconds: number }
+
+function toDate(value: InstantLike | null): Date | null {
+  return value === null ? null : new Date(value.epochMilliseconds)
+}
+
+const MAX_APPLY_ATTEMPTS = 3
+
+function isRetryableTransactionError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const sqlState = (error as { sqlState?: unknown }).sqlState
+  return sqlState === '40P01' || sqlState === '40001'
+}
+
 /**
  * Prisma implementation of the catalog class/slot store.
  *
@@ -138,8 +153,101 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
  * so an unchanged re-run is a true no-op — unchanged rows are not touched and
  * their `updatedAt` stays put.
  */
-export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
+export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncStore {
   return {
+    async getSyncState(id, year): Promise<CatalogClassSyncState | null> {
+      const plan = db.raw.sql`
+        SELECT
+          "id",
+          "year",
+          "courseId",
+          "semester",
+          "classesSyncedAt",
+          "classesSyncAttemptedAt",
+          "classesSyncLockedUntil",
+          now() AS "now"
+        FROM "Occurrence"
+        WHERE "id" = ${id} AND "year" = ${year}
+      `
+        .returnsRow({
+          id: 'pg/int4@1',
+          year: 'pg/int4@1',
+          courseId: 'pg/int4@1',
+          semester: 'pg/int4@1',
+          classesSyncedAt: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
+          classesSyncAttemptedAt: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
+          classesSyncLockedUntil: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
+          now: 'pg/timestamptz-temporal@1',
+        })
+        .build()
+      const [row] = await db.runtime().query(plan)
+      if (!row) return null
+
+      return {
+        occurrence: {
+          id: row.id,
+          year: row.year,
+          courseId: row.courseId,
+          semester: toCourseUnitSemester(row.semester),
+        },
+        classesSyncedAt: toDate(row.classesSyncedAt),
+        classesSyncAttemptedAt: toDate(row.classesSyncAttemptedAt),
+        classesSyncLockedUntil: toDate(row.classesSyncLockedUntil),
+        now: toDate(row.now)!,
+      }
+    },
+
+    async claimSync(id, year, leaseMs) {
+      return db.transaction(async (tx) => {
+        const plan = db.raw.sql`
+          UPDATE "Occurrence"
+          SET "classesSyncLockedUntil" = date_trunc('milliseconds', clock_timestamp())
+            + (${leaseMs}::double precision * interval '1 millisecond')
+          WHERE "id" = ${id} AND "year" = ${year}
+            AND ("classesSyncLockedUntil" IS NULL OR "classesSyncLockedUntil" < clock_timestamp())
+        `
+          .affectedCount()
+          .build()
+        if ((await tx.execute(plan)).affectedRows === 0) return null
+
+        const row = await tx.orm.public.Occurrence.where({ id, year }).select('classesSyncLockedUntil').first()
+        return row ? toDate(row.classesSyncLockedUntil) : null
+      })
+    },
+
+    async finishSync(id, year, lockedUntil) {
+      return db.transaction(async (tx) => {
+        const plan = db.raw.sql`
+          UPDATE "Occurrence"
+          SET "classesSyncAttemptedAt" = now(),
+              "classesSyncLockedUntil" = NULL
+          WHERE "id" = ${id} AND "year" = ${year}
+            AND "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
+        `
+          .affectedCount()
+          .build()
+        if ((await tx.execute(plan)).affectedRows === 0) return null
+
+        const row = await tx.orm.public.Occurrence.where({ id, year }).select('classesSyncAttemptedAt').first()
+        return row ? toDate(row.classesSyncAttemptedAt) : null
+      })
+    },
+
+    async releaseSync(id, year, lockedUntil) {
+      const plan = db.raw.sql`
+        UPDATE "Occurrence"
+        SET "classesSyncLockedUntil" = NULL
+        WHERE "id" = ${id} AND "year" = ${year}
+          AND "classesSyncLockedUntil" = ${lockedUntil.toISOString()}::timestamptz
+      `
+        .affectedCount()
+        .build()
+
+      await db.transaction(async (tx) => {
+        await tx.execute(plan)
+      })
+    },
+
     async listOccurrences({ year, courseIds }) {
       let query = db.orm.public.Occurrence.where((occurrence) => occurrence.year.eq(year))
 
@@ -160,7 +268,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
       }))
     },
 
-    async applySchedule(occurrence, schedule: OccurrenceSchedule) {
+    async applySchedule(occurrence, schedule: OccurrenceSchedule, options) {
       if (schedule.lessons.length === 0) return { ...ZERO_COUNTS }
 
       const seenLessonIds = new Set<number>()
@@ -172,197 +280,246 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
       }
       const freshSlotIds = [...seenLessonIds]
 
-      return db.transaction(async (tx) => {
-        const counts: CatalogClassWriteCounts = { ...ZERO_COUNTS }
-        const changedProfessorIds = new Set<number>()
+      const apply = () =>
+        db.transaction(async (tx) => {
+          const counts: CatalogClassWriteCounts = { ...ZERO_COUNTS }
+          const changedProfessorIds = new Set<number>()
 
-        const storedOccurrence = await tx.orm.public.Occurrence.where({
-          id: occurrence.id,
-          year: occurrence.year,
-        })
-          .select('id')
-          .first()
-        if (!storedOccurrence) {
-          throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) was not found`)
-        }
-
-        const storedClasses = await tx.orm.public.Class.where((classRow) =>
-          and(classRow.occurrenceId.eq(occurrence.id), classRow.occurrenceYear.eq(occurrence.year)),
-        ).all()
-        const classIdByName = new Map(storedClasses.map((classRow) => [classRow.name, classRow.id] as const))
-
-        for (const name of new Set(schedule.lessons.flatMap((lesson) => lesson.classNames))) {
-          if (classIdByName.has(name)) continue
-
-          const created = await tx.orm.public.Class.create({
-            name,
-            occurrenceId: occurrence.id,
-            occurrenceYear: occurrence.year,
+          const storedOccurrence = await tx.orm.public.Occurrence.where({
+            id: occurrence.id,
+            year: occurrence.year,
           })
-          classIdByName.set(name, created.id)
-          counts.classes++
-        }
-
-        const scheduledClassIds: number[] = []
-        for (const name of new Set(schedule.lessons.flatMap((lesson) => lesson.classNames))) {
-          const classId = classIdByName.get(name)
-          if (classId === undefined) throw new Error(`Class ${name} was not created for occurrence ${occurrence.id}`)
-          scheduledClassIds.push(classId)
-        }
-
-        for (const lesson of schedule.lessons) {
-          const storedSlot = await tx.orm.public.ScheduleSlot.where({ id: lesson.id }).first()
-
-          if (!storedSlot) {
-            await tx.orm.public.ScheduleSlot.create({
-              id: lesson.id,
-              lessonType: lesson.lessonType,
-              dayOfWeek: lesson.dayOfWeek,
-              startMinute: lesson.startMinute,
-              durationMin: lesson.durationMin,
-              location: lesson.location,
-            })
-            counts.slots++
-          } else if (slotChanged(storedSlot, lesson)) {
-            await tx.orm.public.ScheduleSlot.where({ id: lesson.id }).update({
-              lessonType: lesson.lessonType,
-              dayOfWeek: lesson.dayOfWeek,
-              startMinute: lesson.startMinute,
-              durationMin: lesson.durationMin,
-              location: lesson.location,
-            })
-            counts.updatedSlots++
+            .select('id')
+            .first()
+          if (!storedOccurrence) {
+            throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) was not found`)
           }
 
-          for (const name of lesson.classNames) {
+          if (options?.lockedUntil) {
+            // A no-op UPDATE takes the occurrence row lock so a concurrent
+            // claimSync waits until this transaction commits; affectedRows = 0
+            // means the lease expired and was reclaimed by another worker.
+            const lease = db.raw.sql`
+            UPDATE "Occurrence"
+            SET "classesSyncLockedUntil" = "classesSyncLockedUntil"
+            WHERE "id" = ${occurrence.id} AND "year" = ${occurrence.year}
+              AND "classesSyncLockedUntil" = ${options.lockedUntil.toISOString()}::timestamptz
+          `
+              .affectedCount()
+              .build()
+            const result = await tx.execute(lease)
+            if (result.affectedRows === 0) {
+              throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) class sync lease was lost`)
+            }
+          }
+
+          const storedClasses = await tx.orm.public.Class.where((classRow) =>
+            and(classRow.occurrenceId.eq(occurrence.id), classRow.occurrenceYear.eq(occurrence.year)),
+          ).all()
+          const classIdByName = new Map(storedClasses.map((classRow) => [classRow.name, classRow.id] as const))
+
+          for (const name of new Set(schedule.lessons.flatMap((lesson) => lesson.classNames))) {
+            if (classIdByName.has(name)) continue
+
+            const created = await tx.orm.public.Class.create({
+              name,
+              occurrenceId: occurrence.id,
+              occurrenceYear: occurrence.year,
+            })
+            classIdByName.set(name, created.id)
+            counts.classes++
+          }
+
+          const scheduledClassIds: number[] = []
+          for (const name of new Set(schedule.lessons.flatMap((lesson) => lesson.classNames))) {
             const classId = classIdByName.get(name)
             if (classId === undefined) throw new Error(`Class ${name} was not created for occurrence ${occurrence.id}`)
-
-            const storedLink = await tx.orm.public.SlotClass.where({ slotId: lesson.id, classId }).first()
-            if (storedLink) continue
-
-            await tx.orm.public.SlotClass.create({ slotId: lesson.id, classId })
-            counts.slotClasses++
+            scheduledClassIds.push(classId)
           }
 
-          for (const professor of lesson.professors) {
-            const storedProfessor = await tx.orm.public.Professor.where({ id: professor.id }).first()
+          for (const lesson of schedule.lessons) {
+            const storedSlot = await tx.orm.public.ScheduleSlot.where({ id: lesson.id }).first()
 
-            if (!storedProfessor) {
-              await tx.orm.public.Professor.create({
-                id: professor.id,
-                acronym: professor.acronym,
-                name: professor.name,
+            if (!storedSlot) {
+              await tx.orm.public.ScheduleSlot.create({
+                id: lesson.id,
+                lessonType: lesson.lessonType,
+                dayOfWeek: lesson.dayOfWeek,
+                startMinute: lesson.startMinute,
+                durationMin: lesson.durationMin,
+                location: lesson.location,
               })
-              counts.professors++
-            } else {
-              const changes = professorChanges(storedProfessor, professor)
-              if (changes) {
-                await tx.orm.public.Professor.where({ id: professor.id }).update(changes)
-                counts.updatedProfessors++
-                if (changes.acronym !== undefined) changedProfessorIds.add(professor.id)
+              counts.slots++
+            } else if (slotChanged(storedSlot, lesson)) {
+              await tx.orm.public.ScheduleSlot.where({ id: lesson.id }).update({
+                lessonType: lesson.lessonType,
+                dayOfWeek: lesson.dayOfWeek,
+                startMinute: lesson.startMinute,
+                durationMin: lesson.durationMin,
+                location: lesson.location,
+              })
+              counts.updatedSlots++
+            }
+
+            for (const name of lesson.classNames) {
+              const classId = classIdByName.get(name)
+              if (classId === undefined)
+                throw new Error(`Class ${name} was not created for occurrence ${occurrence.id}`)
+
+              const storedLink = await tx.orm.public.SlotClass.where({ slotId: lesson.id, classId }).first()
+              if (storedLink) continue
+
+              await tx.orm.public.SlotClass.create({ slotId: lesson.id, classId })
+              counts.slotClasses++
+            }
+
+            for (const professor of lesson.professors) {
+              const inserted = await tx.orm.public.Professor.createAndCount(
+                [{ id: professor.id, acronym: professor.acronym, name: professor.name }],
+                { onConflict: 'skip' },
+              )
+
+              if (inserted > 0) {
+                counts.professors += inserted
+              } else {
+                const storedProfessor = await tx.orm.public.Professor.where({ id: professor.id }).first()
+                if (!storedProfessor) {
+                  throw new Error(`Professor ${professor.id} was not found after insert conflict`)
+                }
+
+                const changes = professorChanges(storedProfessor, professor)
+                if (changes) {
+                  await tx.orm.public.Professor.where({ id: professor.id }).update(changes)
+                  counts.updatedProfessors++
+                  if (changes.acronym !== undefined) changedProfessorIds.add(professor.id)
+                }
+              }
+
+              const storedLink = await tx.orm.public.SlotProfessor.where({
+                slotId: lesson.id,
+                professorId: professor.id,
+              }).first()
+              if (storedLink) continue
+
+              await tx.orm.public.SlotProfessor.create({ slotId: lesson.id, professorId: professor.id })
+              counts.slotProfessors++
+            }
+          }
+
+          // A fresh slot must not keep associations to classes or professors the
+          // lesson no longer serves: the slot stays fresh, so the stale-slot
+          // prune below would leave those associations in place.
+          for (const lesson of schedule.lessons) {
+            const classIds = new Set(
+              lesson.classNames.map((name) => classIdByName.get(name)).filter((id): id is number => id !== undefined),
+            )
+            const classLinks = await tx.orm.public.SlotClass.where({ slotId: lesson.id }).select('classId').all()
+            const staleClassIds = classLinks.map((link) => link.classId).filter((id) => !classIds.has(id))
+            if (staleClassIds.length > 0) {
+              counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
+                and(link.slotId.eq(lesson.id), link.classId.in(staleClassIds)),
+              ).deleteAndCount()
+            }
+
+            const professorIds = new Set(lesson.professors.map((professor) => professor.id))
+            const professorLinks = await tx.orm.public.SlotProfessor.where({ slotId: lesson.id })
+              .select('professorId')
+              .all()
+            const staleProfessorIds = professorLinks
+              .map((link) => link.professorId)
+              .filter((id) => !professorIds.has(id))
+            if (staleProfessorIds.length > 0) {
+              counts.removedSlotProfessors += await tx.orm.public.SlotProfessor.where((link) =>
+                and(link.slotId.eq(lesson.id), link.professorId.in(staleProfessorIds)),
+              ).deleteAndCount()
+            }
+          }
+
+          if (scheduledClassIds.length > 0) {
+            // Sigarra is the source of truth for the classes it still reports: drop
+            // links to lessons absent from both sampled weeks, then the slots left
+            // without any class. Restricting cleanup to `scheduledClassIds` keeps
+            // links for part-term classes that the sampled weeks missed from being
+            // mistaken for stale ones.
+            const staleLinks = await tx.orm.public.SlotClass.where((link) =>
+              and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
+            )
+              .select('slotId')
+              .all()
+
+            if (staleLinks.length > 0) {
+              counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
+                and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
+              ).deleteAndCount()
+
+              const staleSlotIds = [...new Set(staleLinks.map((link) => link.slotId))]
+              const orphanedSlotIds: number[] = []
+              for (const slotId of staleSlotIds) {
+                const remainingLink = await tx.orm.public.SlotClass.where({ slotId }).first()
+                if (!remainingLink) orphanedSlotIds.push(slotId)
+              }
+
+              if (orphanedSlotIds.length > 0) {
+                counts.removedSlotProfessors = await tx.orm.public.SlotProfessor.where((link) =>
+                  link.slotId.in(orphanedSlotIds),
+                ).deleteAndCount()
+                counts.removedSlots = await tx.orm.public.ScheduleSlot.where((slot) =>
+                  slot.id.in(orphanedSlotIds),
+                ).deleteAndCount()
               }
             }
-
-            const storedLink = await tx.orm.public.SlotProfessor.where({
-              slotId: lesson.id,
-              professorId: professor.id,
-            }).first()
-            if (storedLink) continue
-
-            await tx.orm.public.SlotProfessor.create({ slotId: lesson.id, professorId: professor.id })
-            counts.slotProfessors++
-          }
-        }
-
-        // A fresh slot must not keep associations to classes or professors the
-        // lesson no longer serves: the slot stays fresh, so the stale-slot
-        // prune below would leave those associations in place.
-        for (const lesson of schedule.lessons) {
-          const classIds = new Set(
-            lesson.classNames.map((name) => classIdByName.get(name)).filter((id): id is number => id !== undefined),
-          )
-          const classLinks = await tx.orm.public.SlotClass.where({ slotId: lesson.id }).select('classId').all()
-          const staleClassIds = classLinks.map((link) => link.classId).filter((id) => !classIds.has(id))
-          if (staleClassIds.length > 0) {
-            counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
-              and(link.slotId.eq(lesson.id), link.classId.in(staleClassIds)),
-            ).deleteAndCount()
           }
 
-          const professorIds = new Set(lesson.professors.map((professor) => professor.id))
-          const professorLinks = await tx.orm.public.SlotProfessor.where({ slotId: lesson.id })
-            .select('professorId')
-            .all()
-          const staleProfessorIds = professorLinks.map((link) => link.professorId).filter((id) => !professorIds.has(id))
-          if (staleProfessorIds.length > 0) {
-            counts.removedSlotProfessors += await tx.orm.public.SlotProfessor.where((link) =>
-              and(link.slotId.eq(lesson.id), link.professorId.in(staleProfessorIds)),
-            ).deleteAndCount()
+          const targets = new Map<string, { id: number; year: number }>()
+          targets.set(`${occurrence.id}:${occurrence.year}`, { id: occurrence.id, year: occurrence.year })
+          for (const target of await occurrencesUsingProfessors(tx, changedProfessorIds)) {
+            targets.set(`${target.id}:${target.year}`, target)
           }
-        }
 
-        if (scheduledClassIds.length > 0) {
-          // Sigarra is the source of truth for the classes it still reports: drop
-          // links to lessons absent from both sampled weeks, then the slots left
-          // without any class. Restricting cleanup to `scheduledClassIds` keeps
-          // links for part-term classes that the sampled weeks missed from being
-          // mistaken for stale ones.
-          const staleLinks = await tx.orm.public.SlotClass.where((link) =>
-            and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
-          )
-            .select('slotId')
-            .all()
-
-          if (staleLinks.length > 0) {
-            counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
-              and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
-            ).deleteAndCount()
-
-            const staleSlotIds = [...new Set(staleLinks.map((link) => link.slotId))]
-            const orphanedSlotIds: number[] = []
-            for (const slotId of staleSlotIds) {
-              const remainingLink = await tx.orm.public.SlotClass.where({ slotId }).first()
-              if (!remainingLink) orphanedSlotIds.push(slotId)
-            }
-
-            if (orphanedSlotIds.length > 0) {
-              counts.removedSlotProfessors = await tx.orm.public.SlotProfessor.where((link) =>
-                link.slotId.in(orphanedSlotIds),
-              ).deleteAndCount()
-              counts.removedSlots = await tx.orm.public.ScheduleSlot.where((slot) =>
-                slot.id.in(orphanedSlotIds),
-              ).deleteAndCount()
-            }
-          }
-        }
-
-        const targets = new Map<string, { id: number; year: number }>()
-        targets.set(`${occurrence.id}:${occurrence.year}`, { id: occurrence.id, year: occurrence.year })
-        for (const target of await occurrencesUsingProfessors(tx, changedProfessorIds)) {
-          targets.set(`${target.id}:${target.year}`, target)
-        }
-
-        for (const target of targets.values()) {
-          const stored = await tx.orm.public.Occurrence.where({
-            id: target.id,
-            year: target.year,
-          })
-            .select('hash')
-            .first()
-          if (!stored) throw new Error(`Occurrence (${target.id}, ${target.year}) was not found`)
-
-          const hash = await occurrenceHashFromDatabase(tx, target)
-          if (stored.hash !== hash) {
-            await tx.orm.public.Occurrence.where({
+          for (const target of targets.values()) {
+            const stored = await tx.orm.public.Occurrence.where({
               id: target.id,
               year: target.year,
-            }).update({ hash })
-          }
-        }
+            })
+              .select('hash')
+              .first()
+            if (!stored) throw new Error(`Occurrence (${target.id}, ${target.year}) was not found`)
 
-        return counts
-      })
+            const hash = await occurrenceHashFromDatabase(tx, target)
+            if (stored.hash !== hash) {
+              await tx.orm.public.Occurrence.where({
+                id: target.id,
+                year: target.year,
+              }).update({ hash })
+            }
+          }
+
+          // A non-empty apply is a successful sync of the target occurrence:
+          // stamp both the TTL anchor and the attempt with the DB clock, so the
+          // CLI warm-up and lazy refresh share the same freshness semantics.
+          const stamp = db.raw.sql`
+          UPDATE "Occurrence"
+          SET "classesSyncedAt" = now(), "classesSyncAttemptedAt" = now()
+          WHERE "id" = ${occurrence.id} AND "year" = ${occurrence.year}
+        `
+            .affectedCount()
+            .build()
+          await tx.execute(stamp)
+
+          return counts
+        })
+
+      // Two applies sharing a professor can deadlock between the professor row
+      // and the hash repair of each other's occurrence. Retry the full
+      // transaction; the lease fence is re-checked on every attempt.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await apply()
+        } catch (error) {
+          if (attempt < MAX_APPLY_ATTEMPTS && isRetryableTransactionError(error)) continue
+          throw error
+        }
+      }
     },
   }
 }

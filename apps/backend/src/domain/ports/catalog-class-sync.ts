@@ -77,5 +77,51 @@ export type CatalogClassWriteCounts = {
  */
 export type CatalogClassStore = {
   listOccurrences(input: { year: number; courseIds?: readonly number[] }): Promise<CatalogOccurrence[]>
-  applySchedule(occurrence: CatalogOccurrence, schedule: OccurrenceSchedule): Promise<CatalogClassWriteCounts>
+  /**
+   * Materialises one occurrence's schedule. When `options.lockedUntil` is
+   * supplied, the write is fenced by that sync lease: the transaction verifies
+   * ownership before touching any schedule row and fails if the lease was lost.
+   */
+  applySchedule(
+    occurrence: CatalogOccurrence,
+    schedule: OccurrenceSchedule,
+    options?: { lockedUntil?: Date },
+  ): Promise<CatalogClassWriteCounts>
+}
+
+/**
+ * Freshness state of one occurrence's class/schedule cache (#1069).
+ *
+ * `classesSyncedAt` is the last successful non-empty sync (the TTL anchor),
+ * `classesSyncAttemptedAt` is the last attempt (success, empty or failure) and
+ * `classesSyncLockedUntil` is the lease held by an in-flight refresh.
+ */
+export type CatalogClassSyncState = {
+  occurrence: CatalogOccurrence
+  classesSyncedAt: Date | null
+  classesSyncAttemptedAt: Date | null
+  classesSyncLockedUntil: Date | null
+  /** The database clock when the state was read; freshness/backoff compare against it. */
+  now: Date
+}
+
+/**
+ * Store used by the lazy class refresh: the CLI's write surface plus the
+ * per-occurrence freshness timestamps and the single-flight lease.
+ */
+export type CatalogClassSyncStore = CatalogClassStore & {
+  getSyncState(id: number, year: number): Promise<CatalogClassSyncState | null>
+  /**
+   * Claims the lease for `leaseMs` using the database clock when free/expired.
+   * Returns the lease token when this caller owns it, or null when it is busy.
+   */
+  claimSync(id: number, year: number, leaseMs: number): Promise<Date | null>
+  /**
+   * Records a failed/empty attempt with the database clock and clears the lease
+   * if this caller still holds it. Returns the stored attempt timestamp, or null
+   * when the lease did not match.
+   */
+  finishSync(id: number, year: number, lockedUntil: Date): Promise<Date | null>
+  /** Clears the lease only if this caller still holds it, leaving timestamps untouched. */
+  releaseSync(id: number, year: number, lockedUntil: Date): Promise<void>
 }

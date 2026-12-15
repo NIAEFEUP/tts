@@ -114,7 +114,9 @@ bunx varlock load          # run from inside apps/backend or apps/frontend
 | `PORT`                                  | `3000`                                | Backend port.                                                               |
 | `FRONTEND_URL` / `ALLOWED_ORIGINS`      | `http://localhost:3100`               | Post-login target and credentialed-CORS allowlist.                          |
 | `DEV_LOGIN_ENABLED`                     | `true`                                | Enables username/password dev login; forced off when `NODE_ENV=production`. |
-| `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` | empty                                 | Sigarra account for the dev login and the schedule refresh (any env).       |
+| `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` | empty                                 | Sigarra account for dev login, schedule refresh and lazy class refresh.     |
+| `CLASSES_SYNC_TTL_MINUTES`              | `360`                                 | Max age of a class/schedule sync before a read refreshes it from Sigarra.   |
+| `CLASSES_SYNC_RETRY_MINUTES`            | `5`                                   | Backoff after a failed or empty class/schedule sync attempt.                |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | empty                                 | Needed only for real Sigarra OIDC login.                                    |
 
 `ADMIN_UP` is stored as bare digits internally, so `up202207150` and `202207150` are the same
@@ -153,7 +155,7 @@ Two flows, selected by environment:
   timetable. Whenever both credentials are set, the same real sync runs in dev. Leave either
   empty to disable the refresh; the endpoint then fails without touching enrollments. The refresh
   only accepts classes that exist locally, so run `bun run catalog:sync-classes --year <year>`
-  first (see [Database](#database)).
+  or let the lazy read refresh warm the occurrence first (see [Database](#database)).
 
 Routes are served under `/v1`; the public URL also carries an `/api` prefix added by the
 deployment (Niployments), so the frontend's `VITE_APP_BACKEND_URL` must include it (e.g.
@@ -263,7 +265,19 @@ truncates and never touches users, classes, enrollments, exchanges or planner st
 `db:seed:demo` remain what they always were — the loopback-only dev seeds of the committed fixture.
 
 Classes and schedule slots are **not** part of the committed fixture. `db:seed:demo` invents them
-for its L.EIC/M.EIC mock occurrences; a real student (including MESW) needs the Sigarra sync:
+for its L.EIC/M.EIC mock occurrences; a real student (including MESW) needs the Sigarra sync.
+`GET /v1/occurrences/:id/classes` refreshes an occurrence's classes lazily from Sigarra using the
+`Occurrence.classesSyncedAt` / `classesSyncAttemptedAt` / `classesSyncLockedUntil` timestamps: a
+successful sync stays fresh for `CLASSES_SYNC_TTL_MINUTES` (default 6h), warm-but-stale reads
+return immediately and refresh in the background, and cold reads wait up to a 10s deadline for one
+refresh (including joining an active refresh on another instance) before returning cached/empty
+rows while it continues. Failures or empty timetables back
+off for `CLASSES_SYNC_RETRY_MINUTES` (default 5) without wiping data or returning a 5xx. Concurrent
+requests and instances share one fetch via single-flight and a DB lease. Without
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database.
+
+`catalog:sync-classes` stays as an optional warm-up/backfill (it claims the same sync lease and
+stamps `classesSyncedAt` too):
 
 ```bash
 cd apps/backend
