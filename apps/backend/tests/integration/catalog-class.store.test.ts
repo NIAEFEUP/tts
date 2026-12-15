@@ -257,6 +257,30 @@ describeDb('catalog class store', () => {
     expect(await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()).toHaveLength(1)
   })
 
+  it('keeps another occurrence class link on a shared slot when one occurrence syncs', async () => {
+    await store.applySchedule(occurrence, schedule)
+    await store.applySchedule(otherOccurrence, {
+      lessons: [{ ...schedule.lessons[0]!, classNames: [OTHER_CLASS_NAME] }],
+    })
+
+    const firstClass = await db.orm.public.Class.where({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      name: CLASS_NAME,
+    }).first()
+    const secondClass = await db.orm.public.Class.where({
+      occurrenceId: otherOccurrence.id,
+      occurrenceYear: otherOccurrence.year,
+      name: OTHER_CLASS_NAME,
+    }).first()
+    if (!firstClass || !secondClass) throw new Error('Expected both occurrence classes to exist')
+
+    const links = await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()
+    expect(links.map((link) => link.classId).sort((a, b) => a - b)).toEqual(
+      [firstClass.id, secondClass.id].sort((a, b) => a - b),
+    )
+  })
+
   it('is a no-op on a second run', async () => {
     await store.applySchedule(occurrence, schedule)
 

@@ -132,6 +132,37 @@ describe('sigarra calendar class sync', () => {
     expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([2])
   })
 
+  it('keeps an event listing multiple occurrences for each of them', () => {
+    const event = rawEvent({ id: 4, ucs: [{ sigarra_id: 584060 }, { sigarra_id: 584061 }] })
+
+    expect(parseCalendarOccurrenceSchedule({ data: [event] }, 584060).lessons).toHaveLength(1)
+    expect(parseCalendarOccurrenceSchedule({ data: [event] }, 584061).lessons).toHaveLength(1)
+  })
+
+  it('keeps the latest row by start date regardless of response order', () => {
+    const schedule = parseCalendarOccurrenceSchedule(
+      {
+        data: [
+          rawEvent({
+            id: 5,
+            start: '2026-12-17T15:00:00',
+            end: '2026-12-17T16:00:00',
+            rooms: [{ name: 'LATEST' }],
+          }),
+          rawEvent({
+            id: 5,
+            start: '2026-09-17T15:00:00',
+            end: '2026-09-17T16:00:00',
+            rooms: [{ name: 'EARLIER' }],
+          }),
+        ],
+      },
+      584060,
+    )
+
+    expect(schedule.lessons[0]!.location).toBe('LATEST')
+  })
+
   it('filters events belonging to another occurrence', () => {
     const schedule = parseCalendarOccurrenceSchedule(
       {
@@ -187,6 +218,10 @@ describe('sigarra calendar class sync', () => {
     expect(parse({ data: [rawEvent({ hour_end: '14:00:00' })] })).toThrow('invalid end time')
     expect(parse({ data: [rawEvent({ start: 'not-a-date' })] })).toThrow('invalid start date')
     expect(parse({ data: [rawEvent({ classes: [] })] })).toThrow('not attached to any class')
+    expect(parse({ data: [rawEvent({ classes: [{ name: 'A' }, {}] })] })).toThrow('without a name')
+    expect(parse({ data: [rawEvent({ state: null })] })).toThrow('no valid publication state')
+    expect(parse({ data: [rawEvent({ state: {} })] })).toThrow('no valid publication state')
+    expect(parse({ data: [rawEvent({ state: { code: 123 } })] })).toThrow('no valid publication state')
   })
 
   it('fetches the occurrence calendar with the faculty URL, periods and session cookie', async () => {

@@ -201,6 +201,11 @@ the same source), collapses repeated weekly rows by event id, and then upserts:
   minutes since midnight, duration and room.
 - `SlotClass` and `SlotProfessor` join rows, plus the referenced `Professor` rows.
 
+Existing FEUP slots written by the old mobile source keep their mobile `aula_id` ids until a
+non-empty calendar refresh replaces them and rebuilds their links under the calendar event id. The
+schedule hash ignores slot ids, so `Occurrence.hash` only changes when the represented timetable
+actually changes.
+
 It never deletes classes, enrollments, exchanges, planner state or sessions, so it is safe against a
 shared database, unlike `db:seed` and `db:seed:demo`. For the classes Sigarra still reports, it does
 prune stale schedule data: links to lessons absent from the latest calendar are removed, and slots

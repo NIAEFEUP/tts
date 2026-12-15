@@ -69,13 +69,21 @@ function dayOfWeekFromDate(value: unknown): number | null {
   return date.getUTCDay()
 }
 
-function parseClasses(raw: Record<string, unknown>): string[] {
+function parseClasses(raw: Record<string, unknown>, eventId: number): string[] {
+  if (!Array.isArray(raw.classes)) {
+    throw new Error(`Sigarra calendar event ${eventId} has no classes array`)
+  }
+
   const names: string[] = []
-  const classes = Array.isArray(raw.classes) ? raw.classes : []
-  for (const entry of classes) {
-    if (!isRecord(entry)) continue
+  for (const entry of raw.classes) {
+    if (!isRecord(entry)) {
+      throw new Error(`Sigarra calendar event ${eventId} has an invalid class entry`)
+    }
     const name = nonEmptyString(entry.name) ?? nonEmptyString(entry.acronym)
-    if (name && !names.includes(name)) names.push(name)
+    if (!name) {
+      throw new Error(`Sigarra calendar event ${eventId} has a class entry without a name`)
+    }
+    if (!names.includes(name)) names.push(name)
   }
   return names
 }
@@ -157,15 +165,19 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     throw new Error('Sigarra calendar schedule response has no data array')
   }
 
-  const byId = new Map<number, SyncedLesson>()
+  const byId = new Map<number, { start: string; lesson: SyncedLesson }>()
 
   for (const raw of body.data) {
     if (!isRecord(raw)) throw new Error('Sigarra calendar schedule item is not an object')
     if (!eventMatchesOccurrence(raw, occurrenceId)) continue
-    if (isRecord(raw.state) && typeof raw.state.code === 'string' && raw.state.code !== 'P') continue
 
     const id = positiveInteger(raw.id)
     if (id === null) throw new Error(`Sigarra calendar event of occurrence ${occurrenceId} has no usable id`)
+
+    if (!isRecord(raw.state) || typeof raw.state.code !== 'string') {
+      throw new Error(`Sigarra calendar event ${id} has no valid publication state`)
+    }
+    if (raw.state.code !== 'P') continue
 
     const typology = isRecord(raw.typology) ? raw.typology : null
     const lessonType = typology ? nonEmptyString(typology.acronym) : null
@@ -179,10 +191,11 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
       throw new Error(`Sigarra calendar event ${id} has an invalid end time`)
     }
 
-    const dayOfWeek = dayOfWeekFromDate(raw.start)
-    if (dayOfWeek === null) throw new Error(`Sigarra calendar event ${id} has an invalid start date`)
+    const start = nonEmptyString(raw.start)
+    const dayOfWeek = dayOfWeekFromDate(start)
+    if (!start || dayOfWeek === null) throw new Error(`Sigarra calendar event ${id} has an invalid start date`)
 
-    const classNames = parseClasses(raw)
+    const classNames = parseClasses(raw, id)
     if (classNames.length === 0) throw new Error(`Sigarra calendar event ${id} is not attached to any class`)
 
     const rooms = Array.isArray(raw.rooms) ? raw.rooms : []
@@ -190,21 +203,28 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     const location = firstRoom ? (nonEmptyString(firstRoom.name) ?? nonEmptyString(firstRoom.acronym)) : null
 
     // The API emits one row per date with the same id and metadata; if an
-    // event's details ever change mid-semester, the latest row wins.
-    byId.set(id, {
-      id,
-      lessonType,
-      dayOfWeek,
-      startMinute,
-      durationMin: endMinute - startMinute,
-      location,
-      classNames,
-      professors: parseProfessors(raw),
-    })
+    // event's details ever change mid-semester, the chronologically latest
+    // row wins regardless of response order.
+    const existing = byId.get(id)
+    if (!existing || start > existing.start) {
+      byId.set(id, {
+        start,
+        lesson: {
+          id,
+          lessonType,
+          dayOfWeek,
+          startMinute,
+          durationMin: endMinute - startMinute,
+          location,
+          classNames,
+          professors: parseProfessors(raw),
+        },
+      })
+    }
   }
 
   const byContent = new Map<string, SyncedLesson>()
-  for (const lesson of byId.values()) {
+  for (const { lesson } of byId.values()) {
     const key = lessonKey(lesson)
     const existing = byContent.get(key)
     if (!existing || lesson.id < existing.id) byContent.set(key, lesson)

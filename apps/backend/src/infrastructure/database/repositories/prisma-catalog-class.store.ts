@@ -424,13 +424,18 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
 
           // A fresh slot must not keep associations to classes or professors the
           // lesson no longer serves: the slot stays fresh, so the stale-slot
-          // prune below would leave those associations in place.
+          // prune below would leave those associations in place. Restrict the
+          // class cleanup to this occurrence's classes so a slot shared with
+          // another occurrence keeps that occurrence's links.
+          const occurrenceClassIds = new Set(classIdByName.values())
           for (const lesson of schedule.lessons) {
             const classIds = new Set(
               lesson.classNames.map((name) => classIdByName.get(name)).filter((id): id is number => id !== undefined),
             )
             const classLinks = await tx.orm.public.SlotClass.where({ slotId: lesson.id }).select('classId').all()
-            const staleClassIds = classLinks.map((link) => link.classId).filter((id) => !classIds.has(id))
+            const staleClassIds = classLinks
+              .map((link) => link.classId)
+              .filter((id) => occurrenceClassIds.has(id) && !classIds.has(id))
             if (staleClassIds.length > 0) {
               counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
                 and(link.slotId.eq(lesson.id), link.classId.in(staleClassIds)),
