@@ -231,7 +231,9 @@ again once Sigarra publishes them.
   worker dies, the lease expires on its own and a later read reclaims it. `applySchedule` also
   accepts the lease and verifies ownership under the occurrence row lock inside its transaction,
   so a worker that lost its lease cannot overwrite a newer schedule; `catalog:sync-classes`
-  claims the same lease before fetching and releases it after applying.
+  claims the same lease before fetching and releases it after applying. Transactions that
+  deadlock while repairing shared-professor hashes retry a bounded number of times, with the
+  lease fence re-checked on every attempt.
 
 The refresh reuses `createSigarraClassSync` and `applySchedule` (upsert, prune, stamp, hash). A
 Sigarra failure logs, keeps cached data, stamps the attempt and backs off; it never becomes a 5xx.
