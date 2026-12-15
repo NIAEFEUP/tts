@@ -274,7 +274,8 @@ or empty timetables back off for `CLASSES_SYNC_RETRY_MINUTES` (default 5) withou
 returning a 5xx. Concurrent requests and instances share one fetch via single-flight and a DB
 lease. Without `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database.
 
-`catalog:sync-classes` stays as an optional warm-up/backfill (it stamps `classesSyncedAt` too):
+`catalog:sync-classes` stays as an optional warm-up/backfill (it claims the same sync lease and
+stamps `classesSyncedAt` too):
 
 ```bash
 cd apps/backend

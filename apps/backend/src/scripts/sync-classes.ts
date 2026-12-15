@@ -4,8 +4,9 @@
 // The API lazily refreshes an occurrence on `GET /v1/occurrences/:id/classes`
 // (TTL + retry backoff, see #1069), so this command is optional: run it once
 // at semester start so the first student requests are warm, or use it to
-// backfill a fresh database without waiting for reads. It stamps
-// `classesSyncedAt` / `classesSyncAttemptedAt` too.
+// backfill a fresh database without waiting for reads. It claims the same
+// per-occurrence lease and stamps `classesSyncedAt` / `classesSyncAttemptedAt`
+// too.
 //
 // The refresh endpoint (`PUT /v1/users/me/schedule/refresh`) only accepts
 // classes that already exist locally, so a fresh database cannot refresh a

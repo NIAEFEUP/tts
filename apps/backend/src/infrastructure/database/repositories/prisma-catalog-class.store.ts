@@ -238,7 +238,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
       }))
     },
 
-    async applySchedule(occurrence, schedule: OccurrenceSchedule) {
+    async applySchedule(occurrence, schedule: OccurrenceSchedule, options) {
       if (schedule.lessons.length === 0) return { ...ZERO_COUNTS }
 
       const seenLessonIds = new Set<number>()
@@ -262,6 +262,24 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
           .first()
         if (!storedOccurrence) {
           throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) was not found`)
+        }
+
+        if (options?.lockedUntil) {
+          // A no-op UPDATE takes the occurrence row lock so a concurrent
+          // claimSync waits until this transaction commits; affectedRows = 0
+          // means the lease expired and was reclaimed by another worker.
+          const lease = db.raw.sql`
+            UPDATE "Occurrence"
+            SET "classesSyncLockedUntil" = "classesSyncLockedUntil"
+            WHERE "id" = ${occurrence.id} AND "year" = ${occurrence.year}
+              AND "classesSyncLockedUntil" = ${options.lockedUntil.toISOString()}::timestamptz
+          `
+            .affectedCount()
+            .build()
+          const result = await tx.execute(lease)
+          if (result.affectedRows === 0) {
+            throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) class sync lease was lost`)
+          }
         }
 
         const storedClasses = await tx.orm.public.Class.where((classRow) =>

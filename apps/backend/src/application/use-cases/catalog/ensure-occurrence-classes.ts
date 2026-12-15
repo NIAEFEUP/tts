@@ -157,14 +157,13 @@ export function createEnsureOccurrenceClasses({
             return { status: 'empty', attemptedAt }
           }
 
-          // Capture the attempt before applySchedule stamps both timestamps
-          // with the DB clock, so a successful sync never looks like a later
-          // attempt than its success.
-          const attemptedAt = clock()
-          await store.applySchedule(afterClaim.occurrence, schedule)
-          await safeFinish(id, year, lockedUntil, attemptedAt)
+          await store.applySchedule(afterClaim.occurrence, schedule, { lockedUntil })
+          // applySchedule already stamped both timestamps with the DB clock;
+          // only clear the lease and return the stored success anchor.
+          await safeRelease(id, year, lockedUntil)
           heldLease = null
-          return { status: 'refreshed', classesSyncedAt: attemptedAt }
+          const stored = await store.getSyncState(id, year)
+          return { status: 'refreshed', classesSyncedAt: stored?.classesSyncedAt ?? clock() }
         } catch (error) {
           const attemptedAt = clock()
           await safeFinish(id, year, lockedUntil, attemptedAt)

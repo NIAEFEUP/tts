@@ -77,7 +77,16 @@ export type CatalogClassWriteCounts = {
  */
 export type CatalogClassStore = {
   listOccurrences(input: { year: number; courseIds?: readonly number[] }): Promise<CatalogOccurrence[]>
-  applySchedule(occurrence: CatalogOccurrence, schedule: OccurrenceSchedule): Promise<CatalogClassWriteCounts>
+  /**
+   * Materialises one occurrence's schedule. When `options.lockedUntil` is
+   * supplied, the write is fenced by that sync lease: the transaction verifies
+   * ownership before touching any schedule row and fails if the lease was lost.
+   */
+  applySchedule(
+    occurrence: CatalogOccurrence,
+    schedule: OccurrenceSchedule,
+    options?: { lockedUntil?: Date },
+  ): Promise<CatalogClassWriteCounts>
 }
 
 /**
@@ -102,8 +111,8 @@ export type CatalogClassSyncStore = CatalogClassStore & {
   getSyncState(id: number, year: number): Promise<CatalogClassSyncState | null>
   /** Claims the lease when it is free or expired; true when this caller owns it. */
   claimSync(id: number, year: number, lockedUntil: Date): Promise<boolean>
-  /** Records the attempt and clears the lease only if this caller still holds it. */
+  /** Records a failed/empty attempt and clears the lease if this caller still holds it. */
   finishSync(id: number, year: number, lockedUntil: Date, attemptedAt: Date): Promise<void>
-  /** Clears the lease only if this caller still holds it. */
+  /** Clears the lease only if this caller still holds it, leaving timestamps untouched. */
   releaseSync(id: number, year: number, lockedUntil: Date): Promise<void>
 }

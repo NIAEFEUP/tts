@@ -157,6 +157,27 @@ describeDb('catalog class sync state', () => {
     expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncLockedUntil).toBeNull()
   })
 
+  it('rejects applySchedule when the supplied lease does not match and writes nothing', async () => {
+    const lease = new Date('2099-01-01T00:00:00.000Z')
+    const wrongLease = new Date('2099-02-01T00:00:00.000Z')
+    await store.claimSync(TEST_ID, TEST_YEAR, lease)
+
+    let error: unknown
+    try {
+      await store.applySchedule(occurrence, schedule, { lockedUntil: wrongLease })
+    } catch (caught) {
+      error = caught
+    }
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('lease was lost')
+    expect(await db.orm.public.Class.where({ occurrenceId: TEST_ID, occurrenceYear: TEST_YEAR }).all()).toHaveLength(0)
+    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.classesSyncedAt).toBeNull()
+
+    await store.applySchedule(occurrence, schedule, { lockedUntil: lease })
+    expect(await db.orm.public.Class.where({ occurrenceId: TEST_ID, occurrenceYear: TEST_YEAR }).all()).toHaveLength(1)
+  })
+
   it('stamps classesSyncedAt and classesSyncAttemptedAt when applySchedule writes a non-empty schedule', async () => {
     const before = Date.now() - 5_000
     await store.applySchedule(occurrence, schedule)

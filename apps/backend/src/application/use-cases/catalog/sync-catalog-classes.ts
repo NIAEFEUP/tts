@@ -1,6 +1,6 @@
 import type {
   CatalogClassSource,
-  CatalogClassStore,
+  CatalogClassSyncStore,
   CatalogClassWriteCounts,
   CatalogOccurrence,
 } from '@/domain/ports/catalog-class-sync'
@@ -37,6 +37,8 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
   removedSlotProfessors: 0,
 }
 
+const LEASE_MS = 2 * 60 * 1000
+
 /**
  * Fills the local catalog with classes and schedule slots for the occurrences
  * of one academic year. Classes and student state are never deleted: the store
@@ -44,10 +46,20 @@ const ZERO_COUNTS: CatalogClassWriteCounts = {
  * classes Sigarra still reports, so a failure midway never removes enrollments,
  * exchanges or sessions and a re-run is safe.
  *
+ * Each occurrence claims the same sync lease as the lazy read refresh before
+ * fetching and applies with that lease, so a CLI run cannot overwrite a newer
+ * lazy refresh; an active lease is reported as a failure for that occurrence.
+ *
  * A failing occurrence (Sigarra error, malformed payload) is reported and the
  * rest of the year still syncs — the command exits non-zero when any failed.
  */
-export function createSyncCatalogClasses({ source, store }: { source: CatalogClassSource; store: CatalogClassStore }) {
+export function createSyncCatalogClasses({
+  source,
+  store,
+}: {
+  source: CatalogClassSource
+  store: CatalogClassSyncStore
+}) {
   return async function syncCatalogClasses(input: SyncCatalogClassesInput): Promise<SyncCatalogClassesResult> {
     const targets = await store.listOccurrences({ year: input.year, courseIds: input.courseIds })
     const written: CatalogClassWriteCounts = { ...ZERO_COUNTS }
@@ -55,14 +67,35 @@ export function createSyncCatalogClasses({ source, store }: { source: CatalogCla
     const failures: SyncCatalogClassesFailure[] = []
 
     for (const occurrence of targets) {
+      const lockedUntil = new Date(Date.now() + LEASE_MS)
+      let claimed = false
+
       try {
-        const schedule = await source.fetchSchedule(occurrence)
-        if (schedule.lessons.length === 0) {
-          emptyOccurrenceIds.push(occurrence.id)
+        claimed = await store.claimSync(occurrence.id, occurrence.year, lockedUntil)
+        if (!claimed) {
+          failures.push({
+            occurrence,
+            message: 'Class sync lease is already held by another worker',
+          })
           continue
         }
 
-        const counts = await store.applySchedule(occurrence, schedule)
+        const schedule = await source.fetchSchedule(occurrence)
+        if (schedule.lessons.length === 0) {
+          emptyOccurrenceIds.push(occurrence.id)
+          await store.finishSync(occurrence.id, occurrence.year, lockedUntil, new Date())
+          claimed = false
+          continue
+        }
+
+        const counts = await store.applySchedule(occurrence, schedule, { lockedUntil })
+        claimed = false
+        try {
+          await store.releaseSync(occurrence.id, occurrence.year, lockedUntil)
+        } catch {
+          // The lease expires on its own; the schedule and timestamps are committed.
+        }
+
         written.classes += counts.classes
         written.slots += counts.slots
         written.updatedSlots += counts.updatedSlots
@@ -74,6 +107,13 @@ export function createSyncCatalogClasses({ source, store }: { source: CatalogCla
         written.removedSlotClasses += counts.removedSlotClasses
         written.removedSlotProfessors += counts.removedSlotProfessors
       } catch (error) {
+        if (claimed) {
+          try {
+            await store.finishSync(occurrence.id, occurrence.year, lockedUntil, new Date())
+          } catch {
+            // Best effort: the lease expires on its own.
+          }
+        }
         failures.push({
           occurrence,
           message: error instanceof Error ? error.message : String(error),
