@@ -13,6 +13,7 @@ const occurrence = (id: number, semester: 1 | 2 = 1): CatalogOccurrence => ({
   year: 2026,
   courseId: 10861,
   semester,
+  faculty: 'feup',
 })
 
 const schedule: OccurrenceSchedule = {

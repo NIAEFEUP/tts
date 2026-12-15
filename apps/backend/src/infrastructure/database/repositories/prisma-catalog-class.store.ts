@@ -136,6 +136,18 @@ function toDate(value: InstantLike | null): Date | null {
   return value === null ? null : new Date(value.epochMilliseconds)
 }
 
+function sigarraFacultyFromUrl(url: string): string {
+  let pathname: string
+  try {
+    pathname = new URL(url).pathname
+  } catch {
+    throw new Error(`Occurrence URL is not a valid URL: ${url}`)
+  }
+  const [faculty] = pathname.split('/').filter(Boolean)
+  if (!faculty) throw new Error(`Occurrence URL has no Sigarra faculty: ${url}`)
+  return faculty.toLowerCase()
+}
+
 const MAX_APPLY_ATTEMPTS = 3
 
 function isRetryableTransactionError(error: unknown): boolean {
@@ -162,6 +174,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
           "year",
           "courseId",
           "semester",
+          "url",
           "classesSyncedAt",
           "classesSyncAttemptedAt",
           "classesSyncLockedUntil",
@@ -174,6 +187,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
           year: 'pg/int4@1',
           courseId: 'pg/int4@1',
           semester: 'pg/int4@1',
+          url: 'pg/text@1',
           classesSyncedAt: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
           classesSyncAttemptedAt: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
           classesSyncLockedUntil: { codecId: 'pg/timestamptz-temporal@1', nullable: true },
@@ -189,6 +203,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
           year: row.year,
           courseId: row.courseId,
           semester: toCourseUnitSemester(row.semester),
+          faculty: sigarraFacultyFromUrl(row.url),
         },
         classesSyncedAt: toDate(row.classesSyncedAt),
         classesSyncAttemptedAt: toDate(row.classesSyncAttemptedAt),
@@ -256,7 +271,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
       }
 
       const rows = await query
-        .select('id', 'year', 'courseId', 'semester')
+        .select('id', 'year', 'courseId', 'semester', 'url')
         .orderBy((occurrence) => occurrence.id.asc())
         .all()
 
@@ -265,6 +280,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
         year: row.year,
         courseId: row.courseId,
         semester: toCourseUnitSemester(row.semester),
+        faculty: sigarraFacultyFromUrl(row.url),
       }))
     },
 

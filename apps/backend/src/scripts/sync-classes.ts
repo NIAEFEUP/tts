@@ -1,5 +1,6 @@
 // Warm up / backfill the local catalog with the classes and weekly schedule
-// slots of every occurrence of one academic year, straight from Sigarra.
+// slots of every occurrence of one academic year, from Sigarra's faculty
+// calendar API (all faculties, not just FEUP).
 //
 // The API lazily refreshes an occurrence on `GET /v1/occurrences/:id/classes`
 // (TTL + retry backoff, see #1069), so this command is optional: run it once
@@ -31,7 +32,7 @@ import { ENV } from 'varlock/env'
 import { createSyncCatalogClasses } from '@/application/use-cases/catalog/sync-catalog-classes'
 import { db } from '@/infrastructure/database/prisma'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
-import { createSigarraClassSync } from '@/infrastructure/external/sigarra-class-sync'
+import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
 
 const USAGE = 'Usage: bun run catalog:sync-classes --year <academic year> [--courses <id,id,...>]'
 
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
   }
 
   const store = createCatalogClassStore({ db })
-  const source = createSigarraClassSync({ username, password })
+  const source = createSigarraCalendarClassSync({ username, password })
   const sync = createSyncCatalogClasses({ source, store })
 
   const result = await sync({ year: args.year, courseIds: args.courseIds })

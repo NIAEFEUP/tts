@@ -1,0 +1,259 @@
+import type {
+  CatalogClassSource,
+  OccurrenceSchedule,
+  SyncedLesson,
+  SyncedProfessor,
+} from '@/domain/ports/catalog-class-sync'
+import { createSigarraSession } from './sigarra-session'
+
+/**
+ * Sigarra's official calendar API, hit by its own course-unit timetable page.
+ * Unlike the FEUP-only mobile schedule endpoint, it is faculty-scoped and
+ * accessible for every faculty with the shared service account.
+ */
+const SIGARRA_CALENDAR_EVENTS_ENDPOINT = 'https://sigarra.up.pt/calendarios-api/api/v1/events'
+
+/**
+ * The calendar API takes the same period list Sigarra's own course-unit
+ * timetable page puts in its `data-evt-source-url` for each semester.
+ */
+const CALENDAR_PERIODS_BY_SEMESTER = {
+  1: [1, 2, 4, 5, 8],
+  2: [1, 3, 6, 7, 8],
+} as const
+
+const lessonOrder = (a: SyncedLesson, b: SyncedLesson) =>
+  a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute || a.id - b.id
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function positiveInteger(value: unknown): number | null {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+function parseClock(value: unknown): number | null {
+  const text = nonEmptyString(value)
+  if (!text) return null
+
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(text)
+  if (!match) return null
+
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null
+  return hours * 60 + minutes
+}
+
+function dayOfWeekFromDate(value: unknown): number | null {
+  const text = nonEmptyString(value)
+  const match = text ? /^(\d{4})-(\d{2})-(\d{2})/.exec(text) : null
+  if (!match) return null
+
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== `${match[1]}-${match[2]}-${match[3]}`) {
+    return null
+  }
+
+  return date.getUTCDay()
+}
+
+function parseClasses(raw: Record<string, unknown>): string[] {
+  const names: string[] = []
+  const classes = Array.isArray(raw.classes) ? raw.classes : []
+  for (const entry of classes) {
+    if (!isRecord(entry)) continue
+    const name = nonEmptyString(entry.name) ?? nonEmptyString(entry.acronym)
+    if (name && !names.includes(name)) names.push(name)
+  }
+  return names
+}
+
+function professorId(raw: Record<string, unknown>): number | null {
+  const url = nonEmptyString(raw.sigarra_url)
+  if (url) {
+    try {
+      const fromUrl = positiveInteger(new URL(url).searchParams.get('p_codigo'))
+      if (fromUrl !== null) return fromUrl
+    } catch {
+      // Fall through to the numeric prefix in the display name.
+    }
+  }
+
+  const name = nonEmptyString(raw.name)
+  const match = name ? /^(\d+)\s*-\s*/.exec(name) : null
+  return match ? positiveInteger(match[1]) : null
+}
+
+function professorName(raw: Record<string, unknown>): string | null {
+  const name = nonEmptyString(raw.name)
+  if (!name) return null
+  return nonEmptyString(name.replace(/^\d+\s*-\s*/, ''))
+}
+
+function parseProfessors(raw: Record<string, unknown>): SyncedProfessor[] {
+  const professors: SyncedProfessor[] = []
+  const persons = Array.isArray(raw.persons) ? raw.persons : []
+  for (const person of persons) {
+    if (!isRecord(person)) continue
+
+    const id = professorId(person)
+    if (id === null) continue
+
+    const professor = {
+      id,
+      acronym: nonEmptyString(person.acronym),
+      name: professorName(person),
+    }
+    const existing = professors.find((candidate) => candidate.id === id)
+    if (existing) {
+      existing.acronym ??= professor.acronym
+      existing.name ??= professor.name
+    } else {
+      professors.push(professor)
+    }
+  }
+  return professors
+}
+
+function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: number): boolean {
+  if (!Array.isArray(raw.ucs) || raw.ucs.length === 0) return true
+  const ids = raw.ucs
+    .filter(isRecord)
+    .map((unit) => positiveInteger(unit.sigarra_id))
+    .filter((id): id is number => id !== null)
+  return ids.length === 0 || ids.includes(occurrenceId)
+}
+
+const lessonKey = (lesson: SyncedLesson) =>
+  [
+    lesson.lessonType,
+    lesson.dayOfWeek,
+    lesson.startMinute,
+    lesson.durationMin,
+    [...lesson.classNames].sort().join('+'),
+  ].join('|')
+
+/**
+ * Maps Sigarra's calendar events for one occurrence onto the weekly schedule
+ * model. The API returns one row per calendar occurrence (one per actual
+ * week), each carrying the same event `id`; those rows collapse onto one
+ * weekly lesson. Event ids are stable across syncs and are reused as the local
+ * slot id.
+ */
+export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: number): OccurrenceSchedule {
+  if (!isRecord(body) || !Array.isArray(body.data)) {
+    throw new Error('Sigarra calendar schedule response has no data array')
+  }
+
+  const byId = new Map<number, SyncedLesson>()
+
+  for (const raw of body.data) {
+    if (!isRecord(raw)) throw new Error('Sigarra calendar schedule item is not an object')
+    if (!eventMatchesOccurrence(raw, occurrenceId)) continue
+    if (isRecord(raw.state) && typeof raw.state.code === 'string' && raw.state.code !== 'P') continue
+
+    const id = positiveInteger(raw.id)
+    if (id === null) throw new Error(`Sigarra calendar event of occurrence ${occurrenceId} has no usable id`)
+
+    const typology = isRecord(raw.typology) ? raw.typology : null
+    const lessonType = typology ? nonEmptyString(typology.acronym) : null
+    if (!lessonType) throw new Error(`Sigarra calendar event ${id} has no typology`)
+
+    const startMinute = parseClock(raw.hour_start) ?? parseClock(nonEmptyString(raw.start)?.slice(11))
+    if (startMinute === null) throw new Error(`Sigarra calendar event ${id} has an invalid start time`)
+
+    const endMinute = parseClock(raw.hour_end) ?? parseClock(nonEmptyString(raw.end)?.slice(11))
+    if (endMinute === null || endMinute <= startMinute) {
+      throw new Error(`Sigarra calendar event ${id} has an invalid end time`)
+    }
+
+    const dayOfWeek = dayOfWeekFromDate(raw.start)
+    if (dayOfWeek === null) throw new Error(`Sigarra calendar event ${id} has an invalid start date`)
+
+    const classNames = parseClasses(raw)
+    if (classNames.length === 0) throw new Error(`Sigarra calendar event ${id} is not attached to any class`)
+
+    const rooms = Array.isArray(raw.rooms) ? raw.rooms : []
+    const firstRoom = rooms.find(isRecord)
+    const location = firstRoom ? (nonEmptyString(firstRoom.name) ?? nonEmptyString(firstRoom.acronym)) : null
+
+    // The API emits one row per date with the same id and metadata; if an
+    // event's details ever change mid-semester, the latest row wins.
+    byId.set(id, {
+      id,
+      lessonType,
+      dayOfWeek,
+      startMinute,
+      durationMin: endMinute - startMinute,
+      location,
+      classNames,
+      professors: parseProfessors(raw),
+    })
+  }
+
+  const byContent = new Map<string, SyncedLesson>()
+  for (const lesson of byId.values()) {
+    const key = lessonKey(lesson)
+    const existing = byContent.get(key)
+    if (!existing || lesson.id < existing.id) byContent.set(key, lesson)
+  }
+
+  return { lessons: [...byContent.values()].sort(lessonOrder) }
+}
+
+export function calendarEventsUrl(occurrence: { id: number; year: number; semester: 1 | 2; faculty: string }): URL {
+  const url = new URL(
+    `${SIGARRA_CALENDAR_EVENTS_ENDPOINT}/${encodeURIComponent(occurrence.faculty)}/uc/${occurrence.id}/`,
+  )
+  url.searchParams.set('academic_year', String(occurrence.year))
+  for (const period of CALENDAR_PERIODS_BY_SEMESTER[occurrence.semester]) {
+    url.searchParams.append('period', String(period))
+  }
+  return url
+}
+
+export function createSigarraCalendarClassSync({
+  username,
+  password,
+  fetch: fetchImpl = fetch,
+}: {
+  /** Sigarra service account. Both login and the calendar reads use it. */
+  username: string
+  password: string
+  /** Injected in tests; defaults to the runtime `fetch`. */
+  fetch?: typeof fetch
+}): CatalogClassSource {
+  const session = createSigarraSession({ username, password, fetchImpl })
+
+  return {
+    async fetchSchedule(occurrence) {
+      const response = await session.get(calendarEventsUrl(occurrence))
+      if (!response.ok) {
+        throw new Error(
+          `Sigarra calendar schedule for occurrence ${occurrence.id} (${occurrence.faculty}) returned ${response.status}`,
+        )
+      }
+
+      let body: unknown
+      try {
+        body = await response.json()
+      } catch {
+        throw new Error(`Sigarra calendar schedule for occurrence ${occurrence.id} returned invalid JSON`)
+      }
+
+      return parseCalendarOccurrenceSchedule(body, occurrence.id)
+    },
+  }
+}

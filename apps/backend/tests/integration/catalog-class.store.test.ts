@@ -18,8 +18,8 @@ const OTHER_PROFESSOR_ID = 900000002
 const CLASS_NAME = 'ZZSYNC01'
 const OTHER_CLASS_NAME = 'ZZSYNC02'
 
-const occurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1 }
-const otherOccurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1 }
+const occurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1, faculty: 'feup' }
+const otherOccurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1, faculty: 'feup' }
 const occurrenceKey = (target: { id: number; year: number }) => `${target.id}:${target.year}`
 
 const schedule: OccurrenceSchedule = {

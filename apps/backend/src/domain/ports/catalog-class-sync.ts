@@ -9,6 +9,8 @@ export type CatalogOccurrence = {
   year: number
   courseId: number
   semester: CourseUnitSemester
+  /** Sigarra faculty path segment of the occurrence URL, e.g. `feup` or `flup`. */
+  faculty: string
 }
 
 /** A professor as Sigarra's schedule payload describes it. */

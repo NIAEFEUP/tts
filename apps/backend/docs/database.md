@@ -174,8 +174,9 @@ occurrences, but a real student (MESW, or any real refresh) needs the actual tim
 `PUT /v1/users/me/schedule/refresh` answers `409 schedule-classes-not-found`, correctly refusing to
 replace enrollments with classes the local catalog cannot resolve.
 
-`catalog:sync-classes` remains the optional warm-up/backfill for that gap from Sigarra's
-`mob_hor_geral.ucurr` endpoint; the API also keeps classes fresh lazily on
+`catalog:sync-classes` remains the optional warm-up/backfill for that gap from Sigarra's faculty
+calendar API (`calendarios-api/api/v1/events/{faculty}/uc/{occurrence}/`, the same source Sigarra's
+own timetable page renders); the API also keeps classes fresh lazily on
 `GET /v1/occurrences/:id/classes` (below):
 
 ```bash
@@ -190,26 +191,26 @@ bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
 - It uses the same `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` service account as the schedule refresh;
   both must be set in `apps/backend/.env`.
 
-For each occurrence it reads two representative weeks per semester — one early, one late — and
-unions them, so a part-term or alternating-week class is far less likely to be missed. It then
-upserts:
+For each occurrence it reads the published semester calendar events for the occurrence's faculty
+(the faculty path segment comes from `Occurrence.url`, so FEUP, FLUP and other faculties all use
+the same source), collapses repeated weekly rows by event id, and then upserts:
 
 - `Class`, keyed by `(occurrenceId, occurrenceYear, name)` — vacancies stay untouched (`null` means
   unknown, not zero).
-- `ScheduleSlot`, keyed by Sigarra's `aula_id`, with the lesson type, 0 = Sunday day, minutes since
-  midnight, duration and room.
+- `ScheduleSlot`, keyed by Sigarra's calendar event id, with the lesson type, 0 = Sunday day,
+  minutes since midnight, duration and room.
 - `SlotClass` and `SlotProfessor` join rows, plus the referenced `Professor` rows.
 
 It never deletes classes, enrollments, exchanges, planner state or sessions, so it is safe against a
 shared database, unlike `db:seed` and `db:seed:demo`. For the classes Sigarra still reports, it does
-prune stale schedule data: links to lessons absent from both sampled weeks are removed, and slots
+prune stale schedule data: links to lessons absent from the latest calendar are removed, and slots
 left without any class link (plus their professor links) are deleted. That keeps a reschedule from
 accumulating ghost lessons. An occurrence that returns no lessons is left untouched, so an
 unpublished timetable never wipes a class's slots.
 
 Otherwise it only writes the diff — re-running it reports zero creates, zero updates and zero
-removals. A class whose lessons fall outside both sampled weeks is not created; run the command
-again once Sigarra publishes them.
+removals. If Sigarra has not published a timetable for an occurrence yet, run the command again
+once it does.
 
 #### Lazy freshness timestamps and lease (#1069)
 
@@ -238,8 +239,8 @@ again once Sigarra publishes them.
   and releases it after applying. Transactions that deadlock while repairing shared-professor
   hashes retry a bounded number of times, with the lease fence re-checked on every attempt.
 
-The refresh reuses `createSigarraClassSync` and `applySchedule` (upsert, prune, stamp, hash). A
-Sigarra failure logs, keeps cached data, stamps the attempt and backs off; it never becomes a 5xx.
+The refresh reuses `createSigarraCalendarClassSync` and `applySchedule` (upsert, prune, stamp, hash).
+A Sigarra failure logs, keeps cached data, stamps the attempt and backs off; it never becomes a 5xx.
 Without `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database only.
 
 After a successful run, a real student's refresh resolves against local `Class` rows and
