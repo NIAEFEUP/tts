@@ -234,6 +234,28 @@ describe('occurrence routes', () => {
     expect(body).toMatchObject({ classes: [{ id: 777, name: '1LEIC09' }] })
   })
 
+  it('waits for a busy cross-instance cold refresh until it completes', async () => {
+    const classes: ClassWithSlots[] = []
+    let calls = 0
+    const classesRefresh: EnsureOccurrenceClasses = async ({ id, year }) => {
+      calls++
+      if (calls === 1) return { status: 'busy' }
+      classes.push(makeClass({ id: 779, occurrenceId: id, occurrenceYear: year, name: '1LEIC07' }))
+      return { status: 'refreshed', classesSyncedAt: new Date('2026-12-15T00:00:00Z') }
+    }
+    const { get: getWithRefresh } = createCatalogApp({
+      classes,
+      classesRefresh,
+      classesRefreshWaitMs: 1_000,
+    })
+
+    const { status, body } = await getWithRefresh('/v1/occurrences/587178/classes?year=2024')
+
+    expect(status).toBe(200)
+    expect(calls).toBe(2)
+    expect(body).toMatchObject({ classes: [{ id: 779, name: '1LEIC07' }] })
+  })
+
   it('bounds a cold read wait and returns cached rows while the refresh continues', async () => {
     let release: (() => void) | undefined
     const classesRefresh: EnsureOccurrenceClasses = async () => {

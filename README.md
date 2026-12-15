@@ -270,7 +270,8 @@ for its L.EIC/M.EIC mock occurrences; a real student (including MESW) needs the 
 `Occurrence.classesSyncedAt` / `classesSyncAttemptedAt` / `classesSyncLockedUntil` timestamps: a
 successful sync stays fresh for `CLASSES_SYNC_TTL_MINUTES` (default 6h), warm-but-stale reads
 return immediately and refresh in the background, and cold reads wait up to a 10s deadline for one
-refresh before returning cached/empty rows while it continues. Failures or empty timetables back
+refresh (including joining an active refresh on another instance) before returning cached/empty
+rows while it continues. Failures or empty timetables back
 off for `CLASSES_SYNC_RETRY_MINUTES` (default 5) without wiping data or returning a 5xx. Concurrent
 requests and instances share one fetch via single-flight and a DB lease. Without
 `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database.

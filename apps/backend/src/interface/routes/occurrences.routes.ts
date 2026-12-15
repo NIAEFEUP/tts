@@ -151,14 +151,21 @@ type OccurrenceDependencies = {
 }
 
 const COLD_REFRESH_WAIT_MS = 10_000
+const COLD_REFRESH_POLL_MS = 250
+const TIMED_OUT = Symbol('refresh-wait-timeout')
 
-async function waitForRefresh(refresh: Promise<unknown>, timeoutMs: number): Promise<void> {
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+async function waitForRefresh<T>(refresh: Promise<T>, deadline: number): Promise<T | typeof TIMED_OUT> {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return TIMED_OUT
+
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    await Promise.race([
+    return await Promise.race([
       refresh,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, timeoutMs)
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), remaining)
       }),
     ])
   } finally {
@@ -256,19 +263,30 @@ export const occurrenceRoutes = ({
 
         let classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
         if (classesRefresh) {
-          const refresh = classesRefresh({ id: params.id, year: query.year }).catch((error) => {
-            console.warn(`Class refresh failed for occurrence ${params.id}/${query.year}:`, error)
-          })
+          const startRefresh = () =>
+            classesRefresh({ id: params.id, year: query.year }).catch((error) => {
+              console.warn(`Class refresh failed for occurrence ${params.id}/${query.year}:`, error)
+              return null
+            })
 
           if (classes.length === 0) {
-            await waitForRefresh(refresh, classesRefreshWaitMs)
+            const deadline = Date.now() + classesRefreshWaitMs
+            for (;;) {
+              const result = await waitForRefresh(startRefresh(), deadline)
+              if (result === TIMED_OUT || result?.status !== 'busy') break
+
+              const remaining = deadline - Date.now()
+              if (remaining <= 0) break
+              await delay(Math.min(COLD_REFRESH_POLL_MS, remaining))
+            }
+
             const refreshedOccurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
             if (!refreshedOccurrence)
               throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
             occurrence = refreshedOccurrence
             classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
           } else {
-            void refresh
+            void startRefresh()
           }
         }
 
