@@ -144,15 +144,6 @@ function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: numb
   return ids.length === 0 || ids.includes(occurrenceId)
 }
 
-const lessonKey = (lesson: SyncedLesson) =>
-  [
-    lesson.lessonType,
-    lesson.dayOfWeek,
-    lesson.startMinute,
-    lesson.durationMin,
-    [...lesson.classNames].sort().join('+'),
-  ].join('|')
-
 /**
  * Maps Sigarra's calendar events for one occurrence onto the weekly schedule
  * model. The API returns one row per calendar occurrence (one per actual
@@ -223,14 +214,7 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     }
   }
 
-  const byContent = new Map<string, SyncedLesson>()
-  for (const { lesson } of byId.values()) {
-    const key = lessonKey(lesson)
-    const existing = byContent.get(key)
-    if (!existing || lesson.id < existing.id) byContent.set(key, lesson)
-  }
-
-  return { lessons: [...byContent.values()].sort(lessonOrder) }
+  return { lessons: [...byId.values()].map(({ lesson }) => lesson).sort(lessonOrder) }
 }
 
 export function calendarEventsUrl(occurrence: { id: number; year: number; semester: 1 | 2; faculty: string }): URL {

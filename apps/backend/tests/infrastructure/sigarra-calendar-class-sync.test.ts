@@ -132,6 +132,20 @@ describe('sigarra calendar class sync', () => {
     expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([2])
   })
 
+  it('keeps distinct event ids even when their type, time and classes match', () => {
+    const schedule = parseCalendarOccurrenceSchedule(
+      {
+        data: [rawEvent({ id: 10, rooms: [{ name: 'ROOM-A' }] }), rawEvent({ id: 11, rooms: [{ name: 'ROOM-B' }] })],
+      },
+      584060,
+    )
+
+    expect(schedule.lessons.map((lesson) => ({ id: lesson.id, location: lesson.location }))).toEqual([
+      { id: 10, location: 'ROOM-A' },
+      { id: 11, location: 'ROOM-B' },
+    ])
+  })
+
   it('keeps an event listing multiple occurrences for each of them', () => {
     const event = rawEvent({ id: 4, ucs: [{ sigarra_id: 584060 }, { sigarra_id: 584061 }] })
 
