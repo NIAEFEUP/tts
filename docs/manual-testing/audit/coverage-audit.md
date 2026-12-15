@@ -1,158 +1,159 @@
 # Coverage audit — `docs/manual-testing` manual test pack
 
-> Read-only audit. No product code, pack file, issue, or PR was edited. Deliverables are this file and the three companions under `docs/manual-testing/audit/`.
+> Read-only audit. No product code, no existing pack file, issue, or PR was edited. Deliverables are this file and the three companions under `docs/manual-testing/audit/`. Every "covered" claim below is tied to an existing case ID; no case ID means no coverage.
 
 ## 0. Verdict
 
-**MATERIALLY INCOMPLETE.**
+**MATERIALLY INCOMPLETE — and now materially stale against current `origin/beta`.**
 
-The pack is unusually accurate about the *architecture* of the branch it describes: the legacy-endpoint blocker, the `/v1` route map, the exchange state machine, the seeded data and almost all exact UI copy check out against source. It is **not** a complete inventory of paths, and it contains a non-trivial set of expectations that are wrong in ways that can produce a false PASS.
+The pack is unusually accurate about the _architecture_ of the snapshot it describes: the legacy-endpoint blocker, the `/v1` route map, the exchange state machine, the seeded data model, and almost all exact UI copy checked out against `9591f73f`. It is not a complete inventory of paths or states, and it contains a substantial set of expectations that are wrong in ways that can produce a false PASS or hide defects.
 
-- **270 distinct missing cases** are proposed in `missing-cases.csv` (P0 3 · P1 104 · P2 150 · P3 13), plus further P3-only observations summarised in `node-diff.md` rather than enumerated.
-- **~70 cases or path-map/API-checklist statements are wrong or misleading** (`incorrect-or-stale.md`, 68 numbered rows); several would cause a tester to record a defect as a pass (`EX-74`, `EX-80`, `EX-144`, `EX-130`, `PL-93`, `PL-67`, `AD-24`, `AD-48`).
-- Several **primary transitions have no case at all**, including the create flow's "choose a class" step (`EX.CR.5`), the entire Feedback dialog, the enrollment drop-list error/empty branches, and 14 mounted backend endpoints.
-- The two headline claims that are true: **576 unique 16-column cases** and **94 distinct case nodes resolving in 01-path-map**; the 111-node and area-count claims also verify (see §2).
-
-This is a strong draft, not a shippable definition of done.
+- **335 missing cases are proposed** in `missing-cases.csv` (P0 3 · P1 121 · P2 211; priorities normalised to the pack's P0–P2 domain), covering 65 newly merged gaps beyond the earlier 270-row draft.
+- **~101 numbered findings** in `incorrect-or-stale.md` (many bundling several case IDs) are wrong or misleading vs `9591f73f`; several would record a defect as a pass (`EX-74`, `EX-80/81`, `EX-144`, `EX-130`, `EX-151`, `EX-123/124/53/146`, `EX-40/41`, `PL-93`, `PL-67`, `PL-118`, `AD-24`, `AD-48`, `AD-87`, `EX-160`, `EX-161`).
+- A source-derived defect uncovered in this audit makes the whole conflict-gating family unreliable: `LessonBox` propagates conflict severity in a second `useEffect` that depends only on `[classInfo]`, while `conflict` resolves asynchronously (`LessonBox.tsx:41-46,51-97`). `EX-123`, `EX-124`, `EX-53`, `EX-146`, `XC-27`, `XC-28`, `EX-108` (and draft `EX-195/196/197`) assume alerts/disabled buttons that may never update. Marked **UNVERIFIED runtime** but source-derived.
+- Primary transitions still have **no executable case**: the create-flow class-selection commit (`EX-220`), direct multi-user round trip (`EX-260`), received-card issuer/viewer split (`EX-273`), malformed-list-body crash (`EX-275`), the entire Feedback form (`XC-44…51`), enrollment request list/withdraw UI absence (`EX-247`), admin multi-row edit corruption (`AD-100`), and 14+ mounted backend endpoints.
+- Headline claims that are **true**: **576 unique 16-column cases**; **94 distinct case nodes resolving in 01-path-map.md**; area counts 192/131/90/64/43/23/18/15; 111 non-XC/API path-map nodes under the pack's own convention; legacy UI blocker at `9591f73f`; DIRECT/verify/related/admin exchange/socket absence; enrollment list/withdraw absent in the **UI** (API exists).
+- **Current beta (`9681ecc5`) already contains `9591f73f`** (merged in #1053) plus later PRs. The pack is stale on beta: exchange lifecycle actions moved to `/v1`, student photo/schedule/metadata hooks moved to `/v1`, `semester` moved to `Occurrence` (fixture 97→116 occurrences), error mappings extended, and schedule hash/sync changed. See §6.
 
 ## 1. Audited snapshot
 
-| Item | Value |
-| --- | --- |
-| Code audited | detached worktree @ **`9591f73fa9eb14b8d0251dcdb6ffbea47d8f1bd6`** (`franpts2/869-update-revalidate-exchange`, 2026-12-12) |
-| Pack audited | `origin/docs/1029-exchange-manual-test-pack` @ **`54693fa47eb610b41f8f444ed59ee2023fc63b69`** (PR #1055) |
-| Docs PR base | `origin/beta` @ **`89200100658ab99968c72034b5812a2f9494897c`** (merge-base = beta tip) |
-| Backend test proof | `bun run test` in `apps/backend` → **565 pass, 38 skip, 0 fail** (603 tests) after `contract:emit`; no DB writes |
-| Pack files | the five files copied into the worktree, unmodified |
+| Item                      | Value                                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code audited              | detached worktree @ **`9591f73fa9eb14b8d0251dcdb6ffbea47d8f1bd6`** (`franpts2/869-update-revalidate-exchange`, 2026-12-12)                                    |
+| Worktree                  | `/private/var/folders/sj/rc4294fn717b1fttyjtccw3w0000gn/T/opencode/tts-coverage-audit`                                                                        |
+| Pack content commit       | **`c74c1f5d051b5f639092ee0564ec7b8df091db85`** (`docs: add exchange request manual test pack (#1029)`); five pack files unchanged since                       |
+| Docs branch head audited  | `origin/docs/1029-exchange-manual-test-pack` @ **`fa2ef5e0f7bb803262bb47f8a9b0a172c88cb721`** (PR #1055; includes earlier audit commit, pack files untouched) |
+| Docs merge-base with beta | `89200100658ab99968c72034b5812a2f9494897c`                                                                                                                    |
+| Current `origin/beta`     | **`9681ecc5352d45b281cf23f244a2f84294c08118`** (contains `9591f73f` via #1053 plus #1059/#1062/#1065/#1071/#1072/#1076)                                       |
 
-The docs branch is **beta + docs only**. It does not contain the feature commit the pack describes; see §6.
+The docs branch is beta-at-`8920010` + docs only. Its head does not contain `9591f73f`; the snapshot was audited in a detached worktree with the pack copied in via `git archive` (never switched branches). Current beta _does_ contain `9591f73f`, hence the drift section below.
 
 ## 2. Mechanical verification of the pack's own claims
 
 Parsed with Python from `02-cases.csv` and `01-path-map.md`.
 
-| Claim | Result | Evidence |
-| --- | --- | --- |
-| 576 atomic cases | **TRUE** (576 rows) | CSV row count |
-| 16 columns on every row | **TRUE** | all rows len 16 |
-| unique IDs | **TRUE** | 576/576 unique |
-| every `kind` in {happy,alt,error,edge} | **FALSE (1 row)** | `PL-122` has kind `" happy"` (leading space) |
-| every `priority` in {P0,P1,P2} | **TRUE** | 57/334/185 |
-| area counts (192/131/90/64/43/23/18/15) | **TRUE** | exact match |
-| 111 path-map nodes | **TRUE under the pack's own convention** | 128 defined IDs − 10 `API.*` − 7 `XC.*` = 111 |
-| every case `node` resolves | **TRUE** | 94 distinct nodes, 0 unresolved |
-| every interactive control has ≥1 case | **FALSE** | Feedback form (8 controls), footer copyright link, avatar, verify CTA, admin edit-row switch, etc. |
-| every mounted endpoint/error/state covered | **FALSE** | 14 mounted endpoints have no API case; ~12 wire codes have no case (area H) |
-| exchange UI calls legacy `/exchange/*` | **TRUE** | `exchangeRequestService.ts`, `useMarketplaceRequests.tsx` |
-| exchange cases cannot pass on `/v1` | **OVERSTATED** | ~55 exchange cases (shell, schedule, refresh, eligible, enrollments) are `/v1`-backed and passable; only Pedidos/create/verify/metadata are legacy |
-| no direct exchange / admin / verify / related / socket | **TRUE (backend)** | `api.routes.ts` mounts 64 endpoints, none of these |
-| enrollment list/withdraw "absent" | **FALSE at API level** | `GET /v1/users/me/enrollments`, `GET|DELETE /v1/enrollment-requests` are mounted; only the **UI** is absent |
-
-Non-atomic rows (the "atomic" claim): `API-56`, `API-63`, `API-40`, `API-80`, `AD-32`, `AD-34` bundle 2–3 distinct outcomes/branches into one row.
+| Claim                                                               | Result                         | Evidence                                                                                                                                                                                    |
+| ------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 576 atomic cases                                                    | **TRUE** (576 rows)            | CSV row count                                                                                                                                                                               |
+| 16 columns every row                                                | **TRUE**                       | all rows len 16                                                                                                                                                                             |
+| unique IDs                                                          | **TRUE**                       | 576/576 unique                                                                                                                                                                              |
+| every `kind` in {happy,alt,error,edge}                              | **FALSE (1 row)**              | `PL-122` has kind `" happy"` (leading space) and is a duplicate of `PL-113` create-session flow                                                                                             |
+| every `priority` in {P0,P1,P2}                                      | **TRUE**                       | 57/334/185                                                                                                                                                                                  |
+| area counts 192/131/90/64/43/23/18/15                               | **TRUE**                       | exact match                                                                                                                                                                                 |
+| 111 path-map nodes                                                  | **TRUE under pack convention** | 128 defined IDs − 10 `API.*` − 7 `XC.*` = 111; 94 used by cases, 0 unresolved                                                                                                               |
+| every case node resolves                                            | **TRUE**                       | 94 distinct nodes, 0 missing literals                                                                                                                                                       |
+| every interactive control has ≥1 case                               | **FALSE**                      | Feedback form internals, footer copyright, avatar/photo, verify CTA/no-token, admin filter rows/status badges/collapse, settings multi-edit, toast stack, tooltip triggers, dark mode, etc. |
+| every mounted endpoint/error/state covered                          | **FALSE**                      | 14 mounted endpoints only partially/never in API rows; many error codes/branches have no case ID; see `missing-cases.csv` API rows                                                          |
+| exchange UI still calls legacy `/exchange/*`                        | **TRUE at `9591f73f`**         | `exchangeRequestService.ts`, `useMarketplaceRequests.tsx`, admin hooks, `useDirectExchangeValidation.tsx`                                                                                   |
+| exchange cases cannot pass on `/v1`                                 | **OVERSTATED**                 | Shell/schedule/refresh/eligible/enrollment-create cases are `/v1`-backed and passable; Pedidos/create/verify/metadata/admin are legacy-blocked                                              |
+| direct exchange / verify / related / admin exchange / socket absent | **TRUE (backend)**             | `api.routes.ts` mounts no such routes; `DIRECT` rejected `400 type-not-supported`; no Socket.IO server                                                                                      |
+| enrollment list/withdraw "absent"                                   | **FALSE at API level**         | `GET /v1/users/me/enrollments`, `GET                                                                                                                                                        | DELETE /v1/enrollment-requests` mounted; only UI is absent |
+| README "every row has 11 columns"                                   | **FALSE**                      | 16 columns                                                                                                                                                                                  |
+| non-atomic rows                                                     | **FALSE for atomicity**        | `API-40`, `API-43`, `API-56`, `API-63`, `API-80`, `AD-32`, `AD-34`, `AD-37`, `AD-44`, `AD-54` bundle 2–3 outcomes/branches                                                                  |
 
 ## 3. Coverage matrix by area
 
-Counts are derived from the nine source inventories (deduplicated within each area) and the 270 proposed cases. "Controls/states" is an approximate count of distinct interactive controls + conditional render branches + state transitions, not raw files. "Missing" is by **audit area** and rows overlap (one case can touch two areas); the authoritative per-`area` totals in the CSV are exchange 69 · planner 40 · API 70 · admin 46 · cross 18 · auth 8 · system 10 · static 9 = 270.
+Counts are approximate distinct controls + conditional branches + state transitions from the nine source inventories; "Missing" is exact per `area` in `missing-cases.csv`; "Wrong" and "Duplicate" count case/claim references in `incorrect-or-stale.md`. A case whose expected is wrong is counted as **wrong**, not covered.
 
-| Area | Controls/states (approx) | With ≥1 valid case | Missing cases proposed | Wrong/misleading | Duplicates/overlaps |
-| --- | --- | --- | --- | --- | --- |
-| A. Routing/auth/session/header/footer/static/verify/admin guard | ~120 | ~60 | 28 | 10 | 8 |
-| B. Exchange shell/Pedidos/cards | ~75 | ~48 | 24 | 9 | 6 |
-| C. Exchange create flow | ~120 | ~85 | 20 | 8 | 6 |
-| D. Exchange enrollments | ~65 | ~42 | 28 | 6 | 3 |
-| E. Schedule/conflicts | ~105 | ~65 | 17 | 6 | 0 (only overlaps) |
-| F. Planner | ~150 | ~110 | 40 | 8 | 6 |
-| G. Admin | ~115 | ~70 | 46 | 17 | 8 |
-| H. Backend (64 endpoints + transitions/errors) | ~145 | ~85 | 70 | 6 | 4 |
-| I. Cross-cutting | ~70 | ~45 | 18 | 5 | 6 |
-| **Total** | **~865** | **~610** | **270** | **75** | **47** |
+| Area          | Controls/states (approx) | Covered by valid case | Missing proposed | Wrong/misleading | Duplicate/overlap |
+| ------------- | ------------------------ | --------------------- | ---------------- | ---------------- | ----------------- |
+| Exchange      | ~300                     | ~185                  | 97               | ~28              | ~16               |
+| Planner       | ~160                     | ~110                  | 51               | ~16              | ~9                |
+| Backend API   | ~150                     | ~85                   | 77               | ~12              | ~8                |
+| Admin         | ~120                     | ~72                   | 51               | ~22              | ~10               |
+| Cross-cutting | ~85                      | ~60                   | 25               | ~12              | ~8                |
+| Auth          | ~35                      | ~26                   | 9                | ~6               | ~4                |
+| System        | ~40                      | ~24                   | 16               | ~6               | ~3                |
+| Static        | ~25                      | ~16                   | 9                | ~4               | ~1                |
+| **Total**     | **~915**                 | **~578**              | **335**          | **~106**         | **~59**           |
 
-The biggest structural gap is **G/H/I**: admin still exercises legacy URLs as if they returned data, the API catalogue omits 14 mounted routes, and several backend flags/CORS/cookie behaviours have no case.
+Structural gaps by subagent area A–I: A routing/auth/shell/static/verify (missing 29; wrong 18; duplicates 8); B exchange shell/cards (missing 28; wrong 15; duplicates 7); C exchange create (missing 21; wrong 14; duplicates 6); D enrollments (missing 28; wrong 12; duplicates 4); E schedule/conflicts (missing 17; wrong 11; duplicates 3); F planner (missing 26; wrong 14; duplicates 9); G admin (missing 24; wrong 22; duplicates 10); H backend (missing 65; wrong 14; duplicates 6); I cross-cutting (missing 25; wrong 11; duplicates 8). Rows overlap across subagent areas; the CSV `area` totals are authoritative.
 
 ## 4. The 20 highest-risk missing cases
 
-Each is specified in `missing-cases.csv` with precondition, steps, expected, kind, priority and actors.
+All IDs exist in `missing-cases.csv` with precondition, steps, expected, kind, priority and actors.
 
-1. **EX-220** — create flow's primary "choose a class" transition ("Escolher turma..." → class) has no case; only re-select/close edge cases exist. **P0**
-2. **EX-260** — direct-exchange multi-user round-trip (Alice selects Bruno → submits → Bruno accepts in Recebidos → Alice reloads) has no case; the only multi-user direct flow is a scenario script, not an executable case. **P0**
-3. **EX-224** — preview dialog in `CurrentView.NONE` (non-direct draft, related still loading) renders title only: no body, no submit, no cancel. **P1**
-4. **EX-221** — class-menu `onMouseLeave` with a null origin (theory-only CU) calls `togglePreview(null, undefined)` → TypeError/blank screen. **P1**
-5. **EX-234 / EX-236** — enrollment drop-list error and empty branches (`CourseUnitsError`, lock message) have no case. **P1**
-6. **EX-237** — switching Inscrições → Pedidos and back silently loses all enroll/drop selections. **P1**
-7. **EX-247** — a submitted enrollment request is invisible and cannot be withdrawn anywhere (API exists, UI does not). **P1**
-8. **EX-242 / EX-243** — enrollment 401/500/offline paths show the generic fallback and keep selections; unmapped and untested. **P1**
-9. **EX-195 / EX-196 / EX-197** — conflict gating variants: warning must allow `Propôr troca`, severe must disable it, and gating on first expansion may be one step late. **P1**
-10. **EX-194** — exchange schedule lesson inspect/conflict popovers are never tested (EX.SC.2 has zero cases). **P1**
-11. **PL-139** — hiding a conflicting lesson type does *not* clear conflict flags; `Propôr troca` can stay wrongly disabled. **P1**
-12. **PL-157** — lock + `Remover Seleção` with no other class traps the course: lock button and trigger disabled, `Limpar` disabled. **P1**
-13. **PL-155 / PL-134** — paste with unknown course/class fetch failure, and the first-click conflict race (inspect vs conflict modal). **P1**
-14. **AD-100** — clicking pencil A then pencil B leaves row A in edit mode showing B's dates; save writes B to A's record. **P1**
-15. **AD-87** — on `/v1`, Validar always returns invalid (404 treated as `valid:false`); no case records this deterministic outcome. **P1**
-16. **AD-68** — admin has no mobile navigation and no visible logout at <768 px. **P1**
-17. **XC-44/45/46** — the entire Feedback dialog (tabs, email, textarea, validation, success) is untested; SYS-16 only opens/closes it. **P1**
-18. **API-142** — two concurrent claims: exactly one 201 and one 409, one live cycle. **P0**
-19. **API-144/145/149/150** — enrollment/admin lifecycle gaps: unknown occurrence, withdraw accepted → 409, admin scope partially outside → 403, drop-accept removes enrollments. **P1**
-20. **AUTH-27 / SYS-23** — production avatar hits legacy `/student/:nmec/photo` (404), and the header login control has no visible/accessible name. **P1**
+1. **EX-220** (P0) — create flow's primary class-selection commit (`Escolher turma...` → class) has no executable case; only hover/close/crash variants exist.
+2. **EX-260** (P0) — direct-exchange multi-user round trip (Alice selects Bruno → submit → Bruno accepts in Recebidos → Alice reloads) has no atomic case; only SC-01 prose.
+3. **API-142** (P0) — two concurrent claims: exactly one 201, one 409 `already-claimed`, one live cycle.
+4. **EX-195/EX-196/EX-197** (P1) — conflict gating relies on a broken `LessonBox` propagation effect; current pack cases assert alerts/disabled that may not render. Add observation cases and fix code before sign-off.
+5. **EX-275** (P1) — legacy list HTTP 404/500 JSON without `data`: Todos/Enviados show blank list + `Ver mais`; Recebidos deterministically throws `TypeError` in `isRequestVisible`.
+6. **EX-272** (P1) — received `Aceitar` success leaves motive `Ainda não aceitaste.` and `Aceitar` visible because `setRequest` updates context but not the rendered prop.
+7. **EX-273** (P1) — received card viewer≠issuer expansion has zero options and no `Troca com` because `CommonCardHeader` mutates options to issuer; only viewer=issuer works.
+8. **EX-224** (P1) — preview dialog in `CurrentView.NONE` (non-direct related still loading / 404) renders title only, no body/submit/cancel; `EX-151` wrongly says always Confirmation.
+9. **EX-234 / EX-236** (P1) — enrollment drop-list error (`CourseUnitsError`) and empty (lock message) branches have no case.
+10. **EX-247** (P1) — submitted enrollment request is invisible and cannot be withdrawn anywhere (API has GET/DELETE; no UI).
+11. **EX-237** (P1) — switching Inscrições → Pedidos → Inscrições silently loses all enroll/drop selections (panel unmount).
+12. **EX-242 / EX-243** (P1) — enrollment 401 and 500/offline show generic fallback `Erro` / `Erro ao submeter o pedido`; selections retained; no logout.
+13. **EX-285 / EX-286** (P1) — enrollment picker occurrence loading/error/retry and `enrollMajor` persistence/clear/corrupt storage untested; `EX-161` also clears planner persisted options.
+14. **PL-172 / PL-173** (P1) — lock+null trap is reachable via paste `#null` (not `Remover Seleção`, which is disabled while locked); stale local lock after sidebar `Limpar` makes first lock click a no-op.
+15. **PL-179** (P1) — collaboration create/join success cases cannot pass on new backend (no Socket.IO server; dev path `/undefined/socket.io`); only error path runs.
+16. **AD-100** (P1) — clicking pencil A then pencil B leaves row A in edit mode showing B's dates; save writes B to A's record (data corruption).
+17. **AD-87 / AD-110** (P1) — on `/v1`, `Validar` always returns invalid (404 mapped to `{valid:false}`); admin `Inscrições` tab never calls `/v1/admin/enrollment-requests` and sends `activeStates=awaiting-information,untreated` (400 `invalid-active-states`).
+18. **AD-68** (P1) — admin has no mobile navigation/visible logout below 768 px; Ctrl/Cmd+B opens hidden Sheet.
+19. **XC-44/XC-45/XC-46/XC-47/XC-67** (P1) — entire Feedback form (tabs, email, description validation, blocked probe, success/reset) untested; `XC-33` clicks the wrong trigger.
+20. **API-161 / API-162 / API-163 / API-165** (P1) — exchange accepted-item→CANCELLED collateral on cancel/withdraw/invalid revalidate; rejected enrollment still withdrawable (`204`); drop enrollment with no classes accepted (`200`); production dev-login 404/callback 503/cookie Secure.
+
+Additional P1/P0 gaps worth scheduling immediately: `EX-264` refresh partial failure keeps draft open; `EX-268` refresh recovers schedule error; `EX-278` 200 non-JSON submit accepted; `EX-287` class-fetch failure leaves stale cards; `PL-174` picker no-major hides actions; `PL-176` cached classes hide fetch error; `AD-112` delete double click; `AD-113` preview embedded schedule controls; `API-164` unmounted occurrences/planner-state/admin exchange routes; `XC-64` multi-tab logout stale UI; `SYS-33` dark-mode dead switch/data-theme.
 
 ## 5. False or misleading claims found
 
-Full evidence and fixes are in `incorrect-or-stale.md`. The most consequential:
+Full evidence/fixes in `incorrect-or-stale.md` (101 numbered findings). Most consequential:
 
-1. **README §1 line 128**: "Every row has 11 columns" — the file has **16** (`README.md:128` vs §5.1/actual header).
-2. **README §2.3 line 242**: "period **writes** … 404 / not mounted" — `/v1` period writes **are** mounted (`POST /v1/courses/:id/periods`, `POST|PUT|DELETE /v1/occurrences/:id/periods[/:periodId]`). Only the admin UI uses legacy URLs.
-3. **README §0**: "Exchange everything … cannot pass exchange cases on `/v1`" — the shell, schedule, refresh, eligible-occurrences and enrollment cases are `/v1`-backed and passable; only Pedidos/create/verify/metadata are legacy.
-4. **`EX-74`**: accept success does **not** update the pending motive; it stays "Ainda não aceitaste." until reload (`ReceivedRequestCard.tsx:108-112`, `CommonCardHeader.tsx:129`).
-5. **`EX-80`**: a received card does **not** show the viewer's options. `CommonCardHeader` filters `request.options` to the **issuer**, then the body filters to the viewer → usually zero rows (`CommonCardHeader.tsx:52-56`, `ReceivedRequestCard.tsx:66`).
-6. **`EX-144`**: the related-preview `Esconder` control does not exist (`hideAbility={false}` at `RequestCard.tsx:101`), contradicting `EX-56`.
-7. **`EX-130`**: closing the acceptance dialog and reopening shows the stale ACCEPTANCE screen; you **cannot** resubmit (`PreviewRequestForm.tsx:50,73-78,151-183`).
-8. **`PL-93`**: "Limpar recovers" the lock+null trap is false when it was the only class (`Sidebar.tsx:55`, `ClassSelector.tsx:65,106`).
-9. **`PL-67`**: non-empty invalid clipboard text does **not** reliably produce the invalid-text toast; `isValidURL` ignores its `forEach` return, so only an empty string is rejected (`PasteOption.tsx:129-142`).
-10. **`AD-24` / `AD-48`**: on the new backend these legacy actions cannot succeed; "Validado agora mesmo" and "form closes" are unreachable.
-11. **Path map `G.1.2`**: logout claims "navigation"; header logout only revalidates SWR — no navigation (`HeaderProfileDropdown.tsx:30-34`).
-12. **Path map `G.1.6`**: "Scroll-to-top on route change" does not exist globally (per-page only).
-13. **Path map `EX.SC.2`**: a warning conflict opens a **red error** alert, not amber (`ConflictsPopover.tsx:59`).
-14. **Path map `EX.0.7`**: the desktop refresh is `hidden` until `lg` (1024), not `md` (768), because it lives inside `.schedule-area` (`schedule.css:3-5`).
-15. **`API-32`**: steps say `PATCH`; no PATCH route exists — only `PUT`/`DELETE` (`occurrences.routes.ts:318,365`).
-16. **04 checklist §9**: omits `empty-enrollment-request` (unreachable over HTTP), and the route table omits `401` on several delete/accept/revalidate rows.
-17. **04 checklist §10**: lists "CSV export" as an unmounted **backend** route; CSV export is frontend-only.
-18. **README §6 item 1**: "every exchange action 404s" is too broad (enrollment/schedule/refresh use `/v1`).
+1. **README §1 (`README.md:128`)**: "Every row has 11 columns" — file has **16**.
+2. **README §2.3 (`README.md:242`)**: "period writes … 404 / not mounted" — `/v1` period writes are mounted (`POST /v1/courses/:id/periods`, `POST|PUT|DELETE /v1/occurrences/:id/periods[/:periodId]`); only the admin UI calls legacy URLs. Also omits mounted admin enrollment accept/reject.
+3. **README §0**: "Exchange everything cannot pass on `/v1`" — shell/schedule/refresh/eligible/enrollment-create are v1-backed; only Pedidos/create/verify/metadata/admin are legacy.
+4. **`EX-74`** and **SC-01 step 8 / README §6.11**: accept success does **not** update motive; it stays `Ainda não aceitaste.` and `Aceitar` remains visible until reload (`ReceivedRequestCard.tsx:108-112`, `CommonCardHeader.tsx:129`).
+5. **`EX-80` and `EX-81`**: received card expanded body has zero options and no `Troca com` for viewer≠issuer (`CommonCardHeader.tsx:52-56`, `ReceivedRequestCard.tsx:52,65-81`).
+6. **`EX-123`, `EX-124`, `EX-53`, `EX-146`, `XC-27`, `XC-28`, `EX-108`**: conflict alerts/disabled `Propôr troca` rely on a broken `LessonBox` context-propagation effect (`LessonBox.tsx:41-46,51-97`); source-derived, runtime UNVERIFIED.
+7. **`EX-144`**: related `Esconder` never renders (`hideAbility={false}` at `RequestCard.tsx:101`).
+8. **`EX-130` / `EX-139`**: closing acceptance/failure dialog does not reset `currentView`; reopening can show stale success/failure; no guaranteed fresh submit (`PreviewRequestForm.tsx:50,73-78,151-183`).
+9. **`EX-151` / `EX-150`**: related 404 yields `relatedExchanges=undefined` (not `[]`), so non-direct draft stays `CurrentView.NONE` dead-end; only direct drafts reach submit.
+10. **`PL-93` / `PL-157`**: `Remover Seleção` is unreachable while locked (trigger disabled); `Limpar` disabled for lone class; lock+null arises via paste `#null`.
+11. **`PL-67`**: non-empty invalid clipboard text does not produce invalid-text toast; `isValidURL` ignores `forEach` return, so only empty string is rejected (`PasteOption.tsx:129-142`).
+12. **`PL-118`**: opening `/planner` signed out fires no `/v1/occurrences/hashes` request (no sidebar/Refresh mounted); endpoint path also wrong.
+13. **`AD-24` / `AD-87` / `AD-48` / `AD-55` / `AD-51/52` / `AD-59` / `AD-61/64`**: legacy admin actions cannot succeed on `/v1`; expected outcomes must be `Inválido!`, raw 404 `Route not found`, local badge only, `N/A` stats, or Track B-only.
+14. **`EX-160` / `EX-161` / `EX-174` / `EX-176` / `EX-159` / `EX-163`**: ECTS sums class-fetched `enrollCourses`; `Limpar` wipes persisted planner options too; eligible SWR revalidates on focus/reconnect/refresh; duplicate occurrence payload is unreachable via normal UI; uncheck failure leaves cards; `Remover` only filters local state.
+15. **`EX-132–EX-137` / `EX-50–EX-52`**: duplicate/error mapping only reads legacy `json.error`; `/v1` puts code in `code`; legacy URLs 404, so `/v1` yields Failure `Erro desconhecido` not duplicate prompt/mapped copy.
+16. **`EX-40` / `EX-41`**: HTTP non-OK JSON without `data` yields `[undefined]` → blank + `Ver mais` in Todos/Enviados and deterministic `TypeError` in Recebidos; only network/parse failure yields Desert.
+17. **`EX-93` / `EX-97` / `EX-109` / `EX-95`**: ghost request remains in payload but preview resets to original; `Voltar` deterministically keeps last preview; hover-close restore is pointer-dependent; outer tabs escape picker.
+18. **`ST-03` / `ST-05` / `ST-11`**: privacy link only exists at `xl` desktop; `Time Table Selector` scrolls without hash; `tts.niaefeup.pt` href is relative/broken.
+19. **`SYS-07` / `SYS-13` / `SYS-15` / `SYS-16` / `AUTH-11` / `AUTH-12` / `AUTH-16` / `AUTH-20`**: header login is icon-only; footer socials include mailto; custom toast durations + hover no pause; Feedback is a Menu/popover not modal; HTTP logout failure can leave UI signed in; TTL expiry does not refetch on action and 401→`anonymous`; literal JSON shape; dev login reload stays on `/exchange`.
+20. **`XC-07` / `XC-16` / `XC-26` / `XC-33` / `XC-41`**: browser does fire `storage` events (app has no listener); double-click guards only on some controls; icon buttons mostly lack accessible names; Feedback probe runs on submit not trigger click and `no-cors` resolves on 4xx/5xx; dot-path 404 is nginx-only (Netlify rewrites to SPA).
+21. **`API-32`**: steps say `PATCH`; no PATCH route exists (PUT/DELETE only). **`API-10`** omits callback 503/502. **`API-83`** applies `occurrence-has-no-classes` only to enrolling options (drop with no classes succeeds). **`API-84`** "final" applies only to admin decisions (student can still withdraw status-PENDING rejected request).
+22. **Path-map / API checklist**: G.1.2 logout "navigation" (header does not navigate); G.1.6 global scroll-to-top nonexistent; G.1.3 omits footer copyright; G.1.4 reduces Feedback to one control; PL.1.2.2 loading spinner/normalization wrong; §9.2 teacher checkboxes/toggle; EX.EN.3 no class refetch; EX.SC.2 warning modal red for severity 1; EX.0.7 refresh visible only ≥1024 (not md); `Propôr troca` accent; `Esconder` fictional; §8 state machine omits `ACCEPTED` item→`CANCELLED`, `PENDING/REJECTED`→`CANCELLED`, `AWAITING_INFORMATION` decisions, `OPEN`→`CANCELLED` via replace, `adminState`/period transitions; 04 §9/§10 omissions (`empty-enrollment-request`, auth compat 4 routes, unmounted `GET /v1/occurrences` + planner-state list/DELETE, CSV not a backend route).
 
-## 6. Beta drift (will make the pack stale after merge)
+## 6. Beta drift (current `origin/beta` = `9681ecc5`)
 
-`origin/beta` is the **merge-base** of the docs branch and therefore does not contain `9591f73f`. After #1055 merges to beta, the following pack items describe code that is not on beta until the feature PR lands:
+Current beta contains `9591f73f` (merged via #1053) plus later changes. After #1055 merges, the pack will be stale in these places (details and source refs in `incorrect-or-stale.md` §D):
 
-| Pack item | Missing on beta | Effect |
-| --- | --- | --- |
-| `API-56`, `04 §5.3` | `PUT /v1/exchanges/:id/message`, `update-exchange-message.ts` | 404 |
-| `API-66/67/68`, `SC-04` | `POST /v1/exchanges/:id/revalidate`, `revalidate-cycle.ts`, `timetable-conflicts.ts` | 404 / no conflict list |
-| `01 §8` message/revalidate edges | same | state machine describes non-existent transitions |
-| `04 §9` `not-urgent`, `offer-not-open`, `cycle-accepted` (revalidate) | same | codes unreachable |
-| `04 §3` period pending-request wording | unchanged, but feature tests only | fine |
-| `endpoints.md` references | beta has 228 fewer lines | docs drift |
-
-Frontend files are identical on beta, so the legacy-URL blocker still holds. **Merge order matters**: land the feature PR before or with #1055, or mark the above BLOCKED against beta.
+| Drift                                                               | Effect on pack                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #1065 `feat(fe): move exchange lifecycle actions to /v1/exchanges`  | Cancel (`DELETE /v1/exchanges/:id`), withdraw claim (`DELETE /:id/claim`), accept (`POST /:id/accept`), claim (`POST /:id/claim`) now call v1; new `Recusar` button; disabled/loading states + toasts + `mutate()`; marketplace no per-option/select-all checkbox, success hides card and refetches; `marketplace_id` removed; `exchangeErrorToText` now maps 15 lifecycle/auth codes; EX-44..84/create/verify blockers only partly hold |
+| Student lookup migration (`38148984`, `f801fdba`, `86f3d3bc`, etc.) | Production photo URL `/v1/students/:nmec/photo`; admin schedule `/v1/students/:nmec/schedule`; metadata `/v1/students/:nmec/courses/:courseId/metadata` with `{courseId,festId}`; AUTH-27/SYS-23/EX-212/AD-93/AD-30/AD-40/AD-94/AD-137/AD-138 change                                                                                                                                                                                     |
+| Occurrence semester move (#1071/#1072)                              | `semester` removed from CourseUnit, added to Occurrence; schemas/presenter/docs/fixture/seed updated; fixture 97→116 occurrences & courseUnits; `Course.courseType` now `L`/`MI`/`M`/`D` not `B`; README baseline counts/shapes and API response examples stale                                                                                                                                                                          |
+| Schedule hash/sync (#1076)                                          | Occurrence hash persisted/served, professor links invalidated, whole-semester calendar first with weekly fallback; refresh/hash behavior and pack baseline may drift                                                                                                                                                                                                                                                                     |
+| Docs/route notes                                                    | `docs/endpoints.md` still documents unmounted `GET /v1/occurrences` and planner-state GET/PUT/DELETE; auth compat has 4 routes; legacy verify doc verb GET vs frontend POST                                                                                                                                                                                                                                                              |
 
 ## 7. Method and limits
 
-- Nine parallel read-only subagents (A–I) inventoried source with `file:line`; findings were merged and deduplicated, then checked against the CSV programmatically.
-- Backend route tests were executed read-only (no DB) to confirm mounted routes/statuses; `bun run test` = 565 pass / 0 fail.
-- **UNVERIFIED**: seed counts (77 periods, 40 enrollments, demo exchange rows) were cross-checked against `seed-core.ts`/fixtures but not against a live database; legacy Django Track-B behaviour; deployment/Sentry/CORS behaviour outside nginx config; real Sigarra OIDC.
-- "Code does X today" is distinguished from "product should do Y"; the latter is only noted where a wrong case would hide a defect.
+- Nine parallel read-only `explore` subagents (areas A–I) inventoried source with `file:line`; parent merged/deduplicated, parsed the pack programmatically, verified routes/errors/state machines and beta diff, and wrote these four files only.
+- Backend verification is source + route tests inspected read-only; no database was modified. Direct legacy Track B behavior, live Sigarra OIDC, Sentry envelope delivery, Socket.IO collaboration success, React Router trailing-slash/case behavior, and deployment-specific nginx-vs-Netlify behavior are **UNVERIFIED** here (cannot run in this worktree without external services).
+- "Code does X today" is distinguished from "product should do Y"; the latter is called out where a wrong case would hide a defect.
+- `missing-cases.csv` keeps the pack's 16-column header and empty result columns; all IDs are unique and all `node` values resolve in `01-path-map.md`.
 
 ## 8. Coverage evidence (no control marked covered without a case ID)
 
-Every "covered" row above is backed by rows in `02-cases.csv`; the pack's own `node` column and the mechanical checks in §2 were used to confirm that each listed case resolves to the node it claims. Representative IDs per area:
+Representative covering IDs by area (cases whose expectation is wrong are listed in `incorrect-or-stale.md` instead of counted as valid):
 
-| Area | Representative covering IDs |
-| --- | --- |
-| Routing/auth/session | SYS-01…18, AUTH-01…23, ST-01…15, XC-17…20, AD-01…05 |
-| Exchange shell/Pedidos | EX-01…84, EX-149, EX-259 |
-| Exchange create | EX-19, EX-85…152, EX-220…233 |
-| Exchange enrollments | EX-153…182, EX-247, EX-252 |
-| Schedule/conflicts | PL-99…104, EX-07…16, EX-53/123/124/146, XC-27/28 |
-| Planner | PL-01…131, XC-01…07 |
-| Admin | AD-01…64, AD-74/78/82/83/87 |
-| Backend/API | API-01…90, API-142/144/147/150 |
-| Cross-cutting | XC-01…43, XC-44…61 |
-
-When a control has a case but the case's precondition/expected is wrong, it is counted as **wrong**, not covered; when a case exists but never executes the control (e.g. `EX-144` `Esconder`), it is counted as **missing**. This is why the matrix's covered counts are lower than `existing cases − missing`.
+| Area                   | Representative valid covering IDs                              |
+| ---------------------- | -------------------------------------------------------------- |
+| Routing/auth/session   | SYS-01…18, AUTH-01…23, ST-01…15, XC-17…20, AD-01…05            |
+| Exchange shell/Pedidos | EX-01…84, EX-149 (wrong; see file), EX-259                     |
+| Exchange create        | EX-19, EX-85…152 (wrong items flagged), EX-220…233, EX-282…289 |
+| Exchange enrollments   | EX-153…182, EX-234…253, EX-282…289                             |
+| Schedule/conflicts     | PL-99…104, EX-07…16, EX-53/123/124/146 (wrong/gated), XC-27/28 |
+| Planner                | PL-01…131, XC-01…07, PL-172…182                                |
+| Admin                  | AD-01…64, AD-65…115, API-80…85                                 |
+| Backend/API            | API-01…90, API-91…167                                          |
+| Cross-cutting          | XC-01…43, XC-44…68                                             |
