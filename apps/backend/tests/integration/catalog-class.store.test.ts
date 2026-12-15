@@ -14,10 +14,13 @@ const USER_ID = '900000020'
 const SLOT_ID = 900000001
 const ALT_SLOT_ID = 900000002
 const PROFESSOR_ID = 900000001
+const OTHER_PROFESSOR_ID = 900000002
 const CLASS_NAME = 'ZZSYNC01'
 const OTHER_CLASS_NAME = 'ZZSYNC02'
 
 const occurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1 }
+const otherOccurrence: CatalogOccurrence = { id: 0, year: 0, courseId: 0, semester: 1 }
+const occurrenceKey = (target: { id: number; year: number }) => `${target.id}:${target.year}`
 
 const schedule: OccurrenceSchedule = {
   lessons: [
@@ -50,16 +53,16 @@ const zeroCounts = {
 describeDb('catalog class store', () => {
   const store = createCatalogClassStore({ db })
   let existingClassId = 0
-  let originalHash = ''
+  const originalHashes = new Map<string, string>()
 
-  async function storedHash() {
+  async function storedHash(target = occurrence) {
     const occurrenceRow = await db.orm.public.Occurrence.where({
-      id: occurrence.id,
-      year: occurrence.year,
+      id: target.id,
+      year: target.year,
     })
       .select('hash')
       .first()
-    if (!occurrenceRow) throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) was not found`)
+    if (!occurrenceRow) throw new Error(`Occurrence (${target.id}, ${target.year}) was not found`)
     return occurrenceRow.hash
   }
 
@@ -67,37 +70,54 @@ describeDb('catalog class store', () => {
     await db.orm.public.SlotClass.where((link) => link.slotId.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
     await db.orm.public.SlotProfessor.where((link) => link.slotId.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
     await db.orm.public.ScheduleSlot.where((slot) => slot.id.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
-    await db.orm.public.Professor.where({ id: PROFESSOR_ID }).deleteAll()
+    await db.orm.public.Professor.where((professor) => professor.id.in([PROFESSOR_ID, OTHER_PROFESSOR_ID])).deleteAll()
     await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
     await db.orm.public.User.where({ id: USER_ID }).deleteAll()
-    if (occurrence.id !== 0) {
-      await db.orm.public.Occurrence.where({ id: occurrence.id, year: occurrence.year }).update({
-        hash: originalHash,
+    for (const target of [occurrence, otherOccurrence]) {
+      if (target.id === 0) continue
+      await db.orm.public.Occurrence.where({ id: target.id, year: target.year }).update({
+        hash: originalHashes.get(occurrenceKey(target)) ?? '',
       })
-      await db.orm.public.Class.where({
-        occurrenceId: occurrence.id,
-        occurrenceYear: occurrence.year,
-        name: CLASS_NAME,
-      }).deleteAll()
-      await db.orm.public.Class.where({
-        occurrenceId: occurrence.id,
-        occurrenceYear: occurrence.year,
-        name: OTHER_CLASS_NAME,
-      }).deleteAll()
+      for (const name of [CLASS_NAME, OTHER_CLASS_NAME]) {
+        await db.orm.public.Class.where({
+          occurrenceId: target.id,
+          occurrenceYear: target.year,
+          name,
+        }).deleteAll()
+      }
     }
   }
 
   beforeAll(async () => {
-    const classRow = await db.orm.public.Class.select('id', 'occurrenceId', 'occurrenceYear')
+    const classRow = await db.orm.public.Class.select('id')
       .orderBy((row) => row.id.asc())
       .first()
     if (!classRow) throw new Error('Run `bun run db:seed:demo` before the database tests')
-
-    occurrence.id = classRow.occurrenceId
-    occurrence.year = classRow.occurrenceYear
     existingClassId = classRow.id
 
-    originalHash = await storedHash()
+    const usedOccurrences = new Set(
+      (await db.orm.public.Class.select('occurrenceId', 'occurrenceYear').all()).map((row) =>
+        occurrenceKey({ id: row.occurrenceId, year: row.occurrenceYear }),
+      ),
+    )
+    const occurrences = (
+      await db.orm.public.Occurrence.select('id', 'year', 'courseId')
+        .orderBy((row) => row.id.asc())
+        .all()
+    ).filter((row) => !usedOccurrences.has(occurrenceKey({ id: row.id, year: row.year })))
+    const [first, second] = occurrences
+    if (!first || !second) throw new Error('Seed demo data with at least two occurrences without classes')
+
+    occurrence.id = first.id
+    occurrence.year = first.year
+    occurrence.courseId = first.courseId
+    otherOccurrence.id = second.id
+    otherOccurrence.year = second.year
+    otherOccurrence.courseId = second.courseId
+
+    for (const target of [occurrence, otherOccurrence]) {
+      originalHashes.set(occurrenceKey(target), await storedHash(target))
+    }
   })
 
   beforeEach(async () => {
@@ -151,6 +171,74 @@ describeDb('catalog class store', () => {
 
     expect(await store.applySchedule(occurrence, { lessons: [] })).toEqual(zeroCounts)
     expect(await storedHash()).toBe(before)
+  })
+
+  it('hashes the served roster when stale professor links remain', async () => {
+    const otherProfessor = { id: OTHER_PROFESSOR_ID, acronym: 'ZZO', name: 'Other Test Professor' }
+    const servedSchedule: OccurrenceSchedule = {
+      lessons: [
+        {
+          ...schedule.lessons[0]!,
+          professors: [...schedule.lessons[0]!.professors, otherProfessor],
+        },
+      ],
+    }
+    await store.applySchedule(occurrence, schedule)
+    await store.applySchedule(occurrence, {
+      lessons: [{ ...schedule.lessons[0]!, professors: [otherProfessor] }],
+    })
+
+    expect(await storedHash()).toBe(occurrenceScheduleHash(servedSchedule))
+
+    await store.applySchedule(occurrence, schedule)
+    expect(await storedHash()).toBe(occurrenceScheduleHash(servedSchedule))
+  })
+
+  it('includes retained unsampled classes in the stored hash', async () => {
+    const initial: OccurrenceSchedule = {
+      lessons: [schedule.lessons[0]!, { ...schedule.lessons[0]!, id: ALT_SLOT_ID, classNames: [OTHER_CLASS_NAME] }],
+    }
+    await store.applySchedule(occurrence, initial)
+
+    expect(await store.applySchedule(occurrence, schedule)).toEqual(zeroCounts)
+    expect(await storedHash()).toBe(occurrenceScheduleHash(initial))
+  })
+
+  it('recomputes other occurrences when a shared professor acronym is filled', async () => {
+    const nullAcronymSchedule: OccurrenceSchedule = {
+      lessons: [
+        {
+          ...schedule.lessons[0]!,
+          professors: [{ id: PROFESSOR_ID, acronym: null, name: 'Sync Test Professor' }],
+        },
+      ],
+    }
+    await store.applySchedule(occurrence, nullAcronymSchedule)
+    const original = await storedHash(occurrence)
+
+    const otherSchedule: OccurrenceSchedule = {
+      lessons: [
+        {
+          ...schedule.lessons[0]!,
+          id: ALT_SLOT_ID,
+          classNames: [OTHER_CLASS_NAME],
+          professors: [{ id: PROFESSOR_ID, acronym: 'ZZT', name: 'Sync Test Professor' }],
+        },
+      ],
+    }
+    await store.applySchedule(otherOccurrence, otherSchedule)
+
+    const expected = occurrenceScheduleHash({
+      lessons: [
+        {
+          ...nullAcronymSchedule.lessons[0]!,
+          professors: [{ id: PROFESSOR_ID, acronym: 'ZZT', name: 'Sync Test Professor' }],
+        },
+      ],
+    })
+    expect(await storedHash(occurrence)).toBe(expected)
+    expect(await storedHash(occurrence)).not.toBe(original)
+    expect(await storedHash(otherOccurrence)).toBe(occurrenceScheduleHash(otherSchedule))
   })
 
   it('removes a class association the lesson no longer serves', async () => {
