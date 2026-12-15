@@ -275,21 +275,31 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
           }
         }
 
-        // A lesson that survives for only some of its classes (the later
-        // sample moved the others) must not keep links to the classes it no
-        // longer serves: the slot stays fresh, so the prune below would leave
-        // those stale associations in place.
+        // A fresh slot must not keep associations to classes or professors the
+        // lesson no longer serves: the slot stays fresh, so the stale-slot
+        // prune below would leave those associations in place.
         for (const lesson of schedule.lessons) {
           const classIds = new Set(
             lesson.classNames.map((name) => classIdByName.get(name)).filter((id): id is number => id !== undefined),
           )
-          const links = await tx.orm.public.SlotClass.where({ slotId: lesson.id }).select('classId').all()
-          const stale = links.map((link) => link.classId).filter((id) => !classIds.has(id))
-          if (stale.length === 0) continue
+          const classLinks = await tx.orm.public.SlotClass.where({ slotId: lesson.id }).select('classId').all()
+          const staleClassIds = classLinks.map((link) => link.classId).filter((id) => !classIds.has(id))
+          if (staleClassIds.length > 0) {
+            counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
+              and(link.slotId.eq(lesson.id), link.classId.in(staleClassIds)),
+            ).deleteAndCount()
+          }
 
-          counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
-            and(link.slotId.eq(lesson.id), link.classId.in(stale)),
-          ).deleteAndCount()
+          const professorIds = new Set(lesson.professors.map((professor) => professor.id))
+          const professorLinks = await tx.orm.public.SlotProfessor.where({ slotId: lesson.id })
+            .select('professorId')
+            .all()
+          const staleProfessorIds = professorLinks.map((link) => link.professorId).filter((id) => !professorIds.has(id))
+          if (staleProfessorIds.length > 0) {
+            counts.removedSlotProfessors += await tx.orm.public.SlotProfessor.where((link) =>
+              and(link.slotId.eq(lesson.id), link.professorId.in(staleProfessorIds)),
+            ).deleteAndCount()
+          }
         }
 
         if (scheduledClassIds.length > 0) {

@@ -173,9 +173,9 @@ describeDb('catalog class store', () => {
     expect(await storedHash()).toBe(before)
   })
 
-  it('hashes the served roster when stale professor links remain', async () => {
+  it('removes a professor link the lesson no longer serves and changes the hash', async () => {
     const otherProfessor = { id: OTHER_PROFESSOR_ID, acronym: 'ZZO', name: 'Other Test Professor' }
-    const servedSchedule: OccurrenceSchedule = {
+    const twoProfessors: OccurrenceSchedule = {
       lessons: [
         {
           ...schedule.lessons[0]!,
@@ -183,15 +183,19 @@ describeDb('catalog class store', () => {
         },
       ],
     }
-    await store.applySchedule(occurrence, schedule)
-    await store.applySchedule(occurrence, {
-      lessons: [{ ...schedule.lessons[0]!, professors: [otherProfessor] }],
+    await store.applySchedule(occurrence, twoProfessors)
+    const originalHash = await storedHash()
+
+    expect(await store.applySchedule(occurrence, schedule)).toEqual({
+      ...zeroCounts,
+      removedSlotProfessors: 1,
     })
 
-    expect(await storedHash()).toBe(occurrenceScheduleHash(servedSchedule))
-
-    await store.applySchedule(occurrence, schedule)
-    expect(await storedHash()).toBe(occurrenceScheduleHash(servedSchedule))
+    expect(await db.orm.public.SlotProfessor.where({ slotId: SLOT_ID }).all()).toEqual([
+      { slotId: SLOT_ID, professorId: PROFESSOR_ID },
+    ])
+    expect(await storedHash()).toBe(occurrenceScheduleHash(schedule))
+    expect(await storedHash()).not.toBe(originalHash)
   })
 
   it('includes retained unsampled classes in the stored hash', async () => {
