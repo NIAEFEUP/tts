@@ -174,7 +174,9 @@ occurrences, but a real student (MESW, or any real refresh) needs the actual tim
 `PUT /v1/users/me/schedule/refresh` answers `409 schedule-classes-not-found`, correctly refusing to
 replace enrollments with classes the local catalog cannot resolve.
 
-`catalog:sync-classes` fills that gap from Sigarra's `mob_hor_geral.ucurr` endpoint:
+`catalog:sync-classes` remains the optional warm-up/backfill for that gap from Sigarra's
+`mob_hor_geral.ucurr` endpoint; the API also keeps classes fresh lazily on
+`GET /v1/occurrences/:id/classes` (below):
 
 ```bash
 cd apps/backend
@@ -208,6 +210,29 @@ unpublished timetable never wipes a class's slots.
 Otherwise it only writes the diff — re-running it reports zero creates, zero updates and zero
 removals. A class whose lessons fall outside both sampled weeks is not created; run the command
 again once Sigarra publishes them.
+
+#### Lazy freshness timestamps and lease (#1069)
+
+`Occurrence` carries three nullable timestamps backing the read-path refresh:
+
+- `classesSyncedAt` — last successful non-empty sync; the TTL anchor (`CLASSES_SYNC_TTL_MINUTES`,
+  default 360 minutes). `applySchedule` stamps it (and `classesSyncAttemptedAt`) with the database
+  clock inside the same transaction, so `catalog:sync-classes` warms the TTL on its next run.
+- `classesSyncAttemptedAt` — last attempt, whether success, empty timetable or failure. It drives
+  retry backoff / negative caching (`CLASSES_SYNC_RETRY_MINUTES`, default 5 minutes): while the
+  last attempt is newer than the last success and still inside the retry window, reads serve the
+  cached rows and skip Sigarra. Empty timetables stamp it without applying writes or changing the
+  schedule hash, so an unpublished timetable never wipes existing rows.
+- `classesSyncLockedUntil` — a crash-safe lease (2 minutes) claimed with a conditional `UPDATE`
+  whose predicate uses Postgres `now()`, so instances agree on clock validity. Concurrent requests
+  in one process also share an in-flight promise; across instances, `claimSync` lets only one
+  worker own the refresh. `finishSync` / `releaseSync` update only while the lease still equals
+  the caller's `lockedUntil`, so an expired lease reclaimed elsewhere is never clobbered. If a
+  worker dies, the lease expires on its own and a later read reclaims it.
+
+The refresh reuses `createSigarraClassSync` and `applySchedule` (upsert, prune, stamp, hash). A
+Sigarra failure logs, keeps cached data, stamps the attempt and backs off; it never becomes a 5xx.
+Without `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database only.
 
 After a successful run, a real student's refresh resolves against local `Class` rows and
 `GET /v1/users/me/schedule` returns their classes with slots. Verify with:
