@@ -6,6 +6,7 @@ import type {
   CatalogOccurrence,
   OccurrenceSchedule,
 } from '@/domain/ports/catalog-class-sync'
+import { occurrenceScheduleHash } from '@/domain/services/occurrence-schedule-hash'
 import type { Db } from '@/infrastructure/database/prisma'
 
 import { professorChanges, slotChanged } from './catalog-class-diff'
@@ -66,9 +67,20 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
         seenLessonIds.add(lesson.id)
       }
       const freshSlotIds = [...seenLessonIds]
+      const hash = occurrenceScheduleHash(schedule)
 
       return db.transaction(async (tx) => {
         const counts: CatalogClassWriteCounts = { ...ZERO_COUNTS }
+
+        const storedOccurrence = await tx.orm.public.Occurrence.where({
+          id: occurrence.id,
+          year: occurrence.year,
+        })
+          .select('hash')
+          .first()
+        if (!storedOccurrence) {
+          throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) was not found`)
+        }
 
         const storedClasses = await tx.orm.public.Class.where((classRow) =>
           and(classRow.occurrenceId.eq(occurrence.id), classRow.occurrenceYear.eq(occurrence.year)),
@@ -175,39 +187,46 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassStore {
           ).deleteAndCount()
         }
 
-        if (scheduledClassIds.length === 0) return counts
-
-        // Sigarra is the source of truth for the classes it still reports: drop
-        // links to lessons absent from both sampled weeks, then the slots left
-        // without any class. Restricting cleanup to `scheduledClassIds` keeps
-        // links for part-term classes that the sampled weeks missed from being
-        // mistaken for stale ones.
-        const staleLinks = await tx.orm.public.SlotClass.where((link) =>
-          and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
-        )
-          .select('slotId')
-          .all()
-
-        if (staleLinks.length > 0) {
-          counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
+        if (scheduledClassIds.length > 0) {
+          // Sigarra is the source of truth for the classes it still reports: drop
+          // links to lessons absent from both sampled weeks, then the slots left
+          // without any class. Restricting cleanup to `scheduledClassIds` keeps
+          // links for part-term classes that the sampled weeks missed from being
+          // mistaken for stale ones.
+          const staleLinks = await tx.orm.public.SlotClass.where((link) =>
             and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
-          ).deleteAndCount()
+          )
+            .select('slotId')
+            .all()
 
-          const staleSlotIds = [...new Set(staleLinks.map((link) => link.slotId))]
-          const orphanedSlotIds: number[] = []
-          for (const slotId of staleSlotIds) {
-            const remainingLink = await tx.orm.public.SlotClass.where({ slotId }).first()
-            if (!remainingLink) orphanedSlotIds.push(slotId)
-          }
+          if (staleLinks.length > 0) {
+            counts.removedSlotClasses += await tx.orm.public.SlotClass.where((link) =>
+              and(link.classId.in(scheduledClassIds), link.slotId.notIn(freshSlotIds)),
+            ).deleteAndCount()
 
-          if (orphanedSlotIds.length > 0) {
-            counts.removedSlotProfessors = await tx.orm.public.SlotProfessor.where((link) =>
-              link.slotId.in(orphanedSlotIds),
-            ).deleteAndCount()
-            counts.removedSlots = await tx.orm.public.ScheduleSlot.where((slot) =>
-              slot.id.in(orphanedSlotIds),
-            ).deleteAndCount()
+            const staleSlotIds = [...new Set(staleLinks.map((link) => link.slotId))]
+            const orphanedSlotIds: number[] = []
+            for (const slotId of staleSlotIds) {
+              const remainingLink = await tx.orm.public.SlotClass.where({ slotId }).first()
+              if (!remainingLink) orphanedSlotIds.push(slotId)
+            }
+
+            if (orphanedSlotIds.length > 0) {
+              counts.removedSlotProfessors = await tx.orm.public.SlotProfessor.where((link) =>
+                link.slotId.in(orphanedSlotIds),
+              ).deleteAndCount()
+              counts.removedSlots = await tx.orm.public.ScheduleSlot.where((slot) =>
+                slot.id.in(orphanedSlotIds),
+              ).deleteAndCount()
+            }
           }
+        }
+
+        if (storedOccurrence.hash !== hash) {
+          await tx.orm.public.Occurrence.where({
+            id: occurrence.id,
+            year: occurrence.year,
+          }).update({ hash })
         }
 
         return counts

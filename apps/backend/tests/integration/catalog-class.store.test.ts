@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 
 import type { CatalogOccurrence, OccurrenceSchedule } from '@/domain/ports/catalog-class-sync'
+import { occurrenceScheduleHash } from '@/domain/services/occurrence-schedule-hash'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { db } from '@/infrastructure/database/prisma'
 
@@ -49,6 +50,18 @@ const zeroCounts = {
 describeDb('catalog class store', () => {
   const store = createCatalogClassStore({ db })
   let existingClassId = 0
+  let originalHash = ''
+
+  async function storedHash() {
+    const occurrenceRow = await db.orm.public.Occurrence.where({
+      id: occurrence.id,
+      year: occurrence.year,
+    })
+      .select('hash')
+      .first()
+    if (!occurrenceRow) throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) was not found`)
+    return occurrenceRow.hash
+  }
 
   async function cleanup() {
     await db.orm.public.SlotClass.where((link) => link.slotId.in([SLOT_ID, ALT_SLOT_ID])).deleteAll()
@@ -58,6 +71,9 @@ describeDb('catalog class store', () => {
     await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
     await db.orm.public.User.where({ id: USER_ID }).deleteAll()
     if (occurrence.id !== 0) {
+      await db.orm.public.Occurrence.where({ id: occurrence.id, year: occurrence.year }).update({
+        hash: originalHash,
+      })
       await db.orm.public.Class.where({
         occurrenceId: occurrence.id,
         occurrenceYear: occurrence.year,
@@ -80,6 +96,8 @@ describeDb('catalog class store', () => {
     occurrence.id = classRow.occurrenceId
     occurrence.year = classRow.occurrenceYear
     existingClassId = classRow.id
+
+    originalHash = await storedHash()
   })
 
   beforeEach(async () => {
@@ -116,6 +134,23 @@ describeDb('catalog class store', () => {
     expect(classes[0]!.vacancies).toBeNull()
     expect(slots).toHaveLength(1)
     expect(links).toEqual([{ slotId: SLOT_ID, classId: classes[0]!.id }])
+  })
+
+  it('stores the schedule hash and leaves it untouched on an unchanged re-run', async () => {
+    await store.applySchedule(occurrence, schedule)
+    const firstHash = await storedHash()
+    expect(firstHash).toBe(occurrenceScheduleHash(schedule))
+
+    expect(await store.applySchedule(occurrence, schedule)).toEqual(zeroCounts)
+    expect(await storedHash()).toBe(firstHash)
+  })
+
+  it('leaves the stored hash alone when the schedule is empty', async () => {
+    await store.applySchedule(occurrence, schedule)
+    const before = await storedHash()
+
+    expect(await store.applySchedule(occurrence, { lessons: [] })).toEqual(zeroCounts)
+    expect(await storedHash()).toBe(before)
   })
 
   it('removes a class association the lesson no longer serves', async () => {
@@ -156,6 +191,10 @@ describeDb('catalog class store', () => {
     const slots = await db.orm.public.ScheduleSlot.where({ id: SLOT_ID }).all()
     expect(slots).toHaveLength(1)
     expect(slots[0]!.location).toBe('B202')
+
+    const newHash = await storedHash()
+    expect(newHash).toBe(occurrenceScheduleHash(moved))
+    expect(newHash).not.toBe(occurrenceScheduleHash(schedule))
   })
 
   it('removes links and slots Sigarra no longer reports for a class', async () => {
