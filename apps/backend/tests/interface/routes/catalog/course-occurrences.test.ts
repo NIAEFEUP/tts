@@ -234,6 +234,23 @@ describe('occurrence routes', () => {
     expect(body).toMatchObject({ classes: [{ id: 777, name: '1LEIC09' }] })
   })
 
+  it('re-reads the occurrence after a cold refresh so the hash matches the new classes', async () => {
+    const occurrences = OCCURRENCES.map((row) => ({ ...row }))
+    const target = occurrences.find((row) => row.id === 587178 && row.year === 2024)!
+    const classes: ClassWithSlots[] = []
+    const classesRefresh: EnsureOccurrenceClasses = async ({ id, year }) => {
+      target.hash = 'refreshed-hash'
+      classes.push(makeClass({ id: 778, occurrenceId: id, occurrenceYear: year, name: '1LEIC08' }))
+      return { status: 'refreshed', classesSyncedAt: new Date('2026-12-15T00:00:00Z') }
+    }
+    const { get: getWithRefresh } = createCatalogApp({ occurrences, classes, classesRefresh })
+
+    const { status, body } = await getWithRefresh('/v1/occurrences/587178/classes?year=2024')
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ hash: 'refreshed-hash', classes: [{ id: 778 }] })
+  })
+
   it('returns warm cached classes without waiting for a slow refresh', async () => {
     let called = false
     const classesRefresh: EnsureOccurrenceClasses = () => {

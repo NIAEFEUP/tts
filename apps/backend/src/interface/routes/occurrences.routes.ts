@@ -230,7 +230,7 @@ export const occurrenceRoutes = ({ sessions, classesRefresh }: OccurrenceRoutesD
     .get(
       '/:id/classes',
       async ({ repositories, params, query }) => {
-        const occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
+        let occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
         if (!occurrence) throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
 
         let classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
@@ -241,6 +241,10 @@ export const occurrenceRoutes = ({ sessions, classesRefresh }: OccurrenceRoutesD
 
           if (classes.length === 0) {
             await refresh
+            const refreshedOccurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
+            if (!refreshedOccurrence)
+              throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
+            occurrence = refreshedOccurrence
             classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
           } else {
             void refresh
