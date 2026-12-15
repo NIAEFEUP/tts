@@ -574,6 +574,12 @@ export function createFakeClassRepository({
 
 export type OccurrenceKey = { id: number; year: number }
 
+/**
+ * Default route-test refresh: never touches Sigarra or Postgres even when the
+ * developer's `.env` has Sigarra credentials configured.
+ */
+const inertClassesRefresh: EnsureOccurrenceClasses = async () => ({ status: 'missing' })
+
 export type AdminScopeFixtures = {
   /** `AdminCourse` rows: user id → course ids. */
   courseScopes?: Record<string, number[]>
@@ -749,7 +755,7 @@ export function createCatalogApp({
           courseUnits: courseUnits ?? COURSE_UNITS,
         }),
     },
-    classesRefresh,
+    classesRefresh: classesRefresh ?? inertClassesRefresh,
   })
 
   return { app, ...createRequester(app) }
