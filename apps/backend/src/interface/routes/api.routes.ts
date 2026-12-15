@@ -22,14 +22,17 @@ import { exchangesRoutes } from './exchanges.routes'
 import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 
-export const createApiRoutes = (deps: AuthRoutesDeps & { scheduleSync: ScheduleSync }) => {
+export const createApiRoutes = (
+  deps: AuthRoutesDeps & { scheduleSync: ScheduleSync; classesRefresh?: EnsureOccurrenceClasses },
+) => {
   return new Elysia()
     .use(healthRoutes)
     .use(facultyRoutes({ sessions: deps.sessions }))
     .use(courseRoutes({ sessions: deps.sessions }))
     .use(courseUnitRoutes({ sessions: deps.sessions }))
-    .use(occurrenceRoutes({ sessions: deps.sessions }))
+    .use(occurrenceRoutes({ sessions: deps.sessions, classesRefresh: deps.classesRefresh }))
     .use(authRoutes(deps))
     .use(authCompatRoutes(deps))
     .use(meRoutes({ sessions: deps.sessions }))

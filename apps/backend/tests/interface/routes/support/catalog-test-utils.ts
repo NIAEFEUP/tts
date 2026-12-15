@@ -16,6 +16,7 @@ import type {
 } from '@/domain/ports/exchange-period.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { ScheduleSlotDetails, SlotRepository } from '@/domain/ports/slot.repository'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 import { createFakeSessions } from './auth-test-utils'
@@ -679,6 +680,8 @@ export type CatalogRepositories = CatalogFixtures &
     sessionRepository?: SessionRepository
     exchangePeriodsRepository?: ExchangePeriodsRepository
     adminRepository?: AdminRepository
+    /** Lazy class-refresh hook for `GET /v1/occurrences/:id/classes`. */
+    classesRefresh?: EnsureOccurrenceClasses
     /** Signed-in user for this app. Defaults to `TEST_USER`; pass `ADMIN` for admin-only routes. */
     user?: AuthUser
   }
@@ -713,6 +716,7 @@ export function createCatalogApp({
   sessionRepository,
   exchangePeriodsRepository,
   adminRepository,
+  classesRefresh,
   user,
 }: CatalogRepositories = {}) {
   const fixtures: CatalogFixtures = {
@@ -745,6 +749,7 @@ export function createCatalogApp({
           courseUnits: courseUnits ?? COURSE_UNITS,
         }),
     },
+    classesRefresh,
   })
 
   return { app, ...createRequester(app) }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
+import type { ClassWithSlots } from '@/domain/ports/class.repository'
 import {
   CLASSES,
   COURSE_UNITS,
@@ -7,6 +9,7 @@ import {
   EXCHANGE_PERIODS,
   VALIDATION_ERROR_BODY,
   createCatalogApp,
+  makeClass,
   registerCatalogAuthGuard,
   withCourseUnit,
 } from '../support/catalog-test-utils'
@@ -212,6 +215,100 @@ describe('occurrence routes', () => {
 
     expect(status).toBe(404)
     expect(body).toEqual({ error: 'Occurrence 587177 not found', code: 'occurrence-not-found' })
+  })
+
+  it('waits for a cold refresh before responding and returns the refreshed classes', async () => {
+    const classes: ClassWithSlots[] = []
+    const calls: Array<{ id: number; year: number }> = []
+    const classesRefresh: EnsureOccurrenceClasses = async ({ id, year }) => {
+      calls.push({ id, year })
+      classes.push(makeClass({ id: 777, occurrenceId: id, occurrenceYear: year, name: '1LEIC09' }))
+      return { status: 'refreshed', classesSyncedAt: new Date('2026-12-15T00:00:00Z') }
+    }
+    const { get: getWithRefresh } = createCatalogApp({ classes, classesRefresh })
+
+    const { status, body } = await getWithRefresh('/v1/occurrences/587178/classes?year=2024')
+
+    expect(status).toBe(200)
+    expect(calls).toEqual([{ id: 587178, year: 2024 }])
+    expect(body).toMatchObject({ classes: [{ id: 777, name: '1LEIC09' }] })
+  })
+
+  it('returns warm cached classes without waiting for a slow refresh', async () => {
+    let called = false
+    const classesRefresh: EnsureOccurrenceClasses = () => {
+      called = true
+      return new Promise(() => {})
+    }
+    const { get: getWithRefresh } = createCatalogApp({ classesRefresh })
+
+    const { status, body } = await getWithRefresh('/v1/occurrences/587177/classes?year=2025')
+
+    expect(status).toBe(200)
+    expect(called).toBe(true)
+    expect(body).toMatchObject({ classes: [{ id: 501 }] })
+  })
+
+  it('keeps serving cached classes when the refresh fails', async () => {
+    let failed = false
+    const classesRefresh: EnsureOccurrenceClasses = async () => {
+      failed = true
+      throw new Error('Sigarra is down')
+    }
+    const { get: getWithRefresh } = createCatalogApp({ classesRefresh })
+
+    const { status, body } = await getWithRefresh('/v1/occurrences/587177/classes?year=2025')
+    await Promise.resolve()
+
+    expect(status).toBe(200)
+    expect(failed).toBe(true)
+    expect(body).toMatchObject({ classes: [{ id: 501 }] })
+  })
+
+  it('answers 200 empty when a cold refresh fails', async () => {
+    const classesRefresh: EnsureOccurrenceClasses = async () => {
+      throw new Error('Sigarra is down')
+    }
+    const { get: getWithRefresh } = createCatalogApp({ classes: [], classesRefresh })
+
+    const { status, body } = await getWithRefresh('/v1/occurrences/587178/classes?year=2024')
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ classes: [] })
+  })
+
+  it('does not trigger a refresh when the occurrence is missing', async () => {
+    let calls = 0
+    const classesRefresh: EnsureOccurrenceClasses = async () => {
+      calls++
+      return { status: 'missing' }
+    }
+    const { get: getWithRefresh } = createCatalogApp({ classesRefresh })
+
+    const { status } = await getWithRefresh('/v1/occurrences/587177/classes?year=2020')
+
+    expect(status).toBe(404)
+    expect(calls).toBe(0)
+  })
+
+  describe('regression #1069', () => {
+    // https://github.com/NIAEFEUP/tts/issues/1069
+    it('a stale occurrence refreshes on read without an operator command', async () => {
+      const classes: ClassWithSlots[] = []
+      let refreshes = 0
+      const classesRefresh: EnsureOccurrenceClasses = async ({ id, year }) => {
+        refreshes++
+        classes.push(makeClass({ id: 888, occurrenceId: id, occurrenceYear: year, name: '1LEIC10' }))
+        return { status: 'refreshed', classesSyncedAt: new Date('2026-12-15T00:00:00Z') }
+      }
+      const { get: getWithRefresh } = createCatalogApp({ occurrences: OCCURRENCES, classes, classesRefresh })
+
+      const { status, body } = await getWithRefresh('/v1/occurrences/587178/classes?year=2024')
+
+      expect(status).toBe(200)
+      expect(refreshes).toBe(1)
+      expect(body).toMatchObject({ classes: [{ id: 888, name: '1LEIC10' }] })
+    })
   })
 
   it('lists each occurrence slot once and includes every class sharing it', async () => {

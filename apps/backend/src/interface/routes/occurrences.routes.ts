@@ -23,6 +23,7 @@ import { createUpdateExchangeOccurrencePeriod } from '@/application/use-cases/ex
 import { createDeleteOccurrencePeriod } from '@/application/use-cases/exchange/delete-exchange-occurrence-period'
 import type { OccurrencePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
 import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-exchange-metadata'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
@@ -151,9 +152,10 @@ type OccurrenceDependencies = {
 
 export type OccurrenceRoutesDeps = {
   sessions: SessionRepository
+  classesRefresh?: EnsureOccurrenceClasses
 }
 
-export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
+export const occurrenceRoutes = ({ sessions, classesRefresh }: OccurrenceRoutesDeps) =>
   new Elysia<'/v1/occurrences', OccurrenceDependencies>({ prefix: '/v1/occurrences' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     // Error responses below reference a named model. Elysia resolves model
@@ -231,7 +233,20 @@ export const occurrenceRoutes = ({ sessions }: OccurrenceRoutesDeps) =>
         const occurrence = await repositories.occurrenceRepository.findById(params.id, query.year)
         if (!occurrence) throw new HttpError('occurrence-not-found', `Occurrence ${params.id} not found`, 404)
 
-        const classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
+        let classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
+        if (classesRefresh) {
+          const refresh = classesRefresh({ id: params.id, year: query.year }).catch((error) => {
+            console.warn(`Class refresh failed for occurrence ${params.id}/${query.year}:`, error)
+          })
+
+          if (classes.length === 0) {
+            await refresh
+            classes = await repositories.classRepository.findByOccurrence(params.id, query.year)
+          } else {
+            void refresh
+          }
+        }
+
         return {
           ...occurrence,
           classes: classes.map(toClassResponse),
