@@ -201,10 +201,10 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
       return db.transaction(async (tx) => {
         const plan = db.raw.sql`
           UPDATE "Occurrence"
-          SET "classesSyncLockedUntil" = date_trunc('milliseconds', now())
+          SET "classesSyncLockedUntil" = date_trunc('milliseconds', clock_timestamp())
             + (${leaseMs}::double precision * interval '1 millisecond')
           WHERE "id" = ${id} AND "year" = ${year}
-            AND ("classesSyncLockedUntil" IS NULL OR "classesSyncLockedUntil" < now())
+            AND ("classesSyncLockedUntil" IS NULL OR "classesSyncLockedUntil" < clock_timestamp())
         `
           .affectedCount()
           .build()
@@ -374,16 +374,19 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
             }
 
             for (const professor of lesson.professors) {
-              const storedProfessor = await tx.orm.public.Professor.where({ id: professor.id }).first()
+              const inserted = await tx.orm.public.Professor.createAndCount(
+                [{ id: professor.id, acronym: professor.acronym, name: professor.name }],
+                { onConflict: 'skip' },
+              )
 
-              if (!storedProfessor) {
-                await tx.orm.public.Professor.create({
-                  id: professor.id,
-                  acronym: professor.acronym,
-                  name: professor.name,
-                })
-                counts.professors++
+              if (inserted > 0) {
+                counts.professors += inserted
               } else {
+                const storedProfessor = await tx.orm.public.Professor.where({ id: professor.id }).first()
+                if (!storedProfessor) {
+                  throw new Error(`Professor ${professor.id} was not found after insert conflict`)
+                }
+
                 const changes = professorChanges(storedProfessor, professor)
                 if (changes) {
                   await tx.orm.public.Professor.where({ id: professor.id }).update(changes)

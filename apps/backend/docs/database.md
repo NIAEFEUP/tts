@@ -224,7 +224,8 @@ again once Sigarra publishes them.
   cached rows and skip Sigarra. Empty timetables stamp it without applying writes or changing the
   schedule hash, so an unpublished timetable never wipes existing rows.
 - `classesSyncLockedUntil` — a crash-safe lease (2 minutes) whose expiry and duration are set and
-  compared with Postgres `now()`, so instances agree on clock validity. Concurrent requests in one
+  compared with the Postgres clock at lock acquisition (`clock_timestamp()`), so instances agree
+  on clock validity even after waiting on a row lock. Concurrent requests in one
   process also share an in-flight promise; across instances, `claimSync` lets only one worker own
   the refresh and returns the database-generated lease token. `finishSync` records the attempt with
   the database clock and `finishSync` / `releaseSync` update only while the lease still equals the
