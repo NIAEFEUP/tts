@@ -15,7 +15,7 @@ import { MoonLoader } from 'react-spinners'
  */
 const ExchangeVerifyPage = () => {
   const { token } = useParams()
-  const { verified, expired, loading, exchange_id, mutate } = useExchangeVerify(token)
+  const { verified, expired, loading, exchange_id } = useExchangeVerify(token)
 
   return (
     <div className="flex flex-col grow items-center justify-center min-h-screen mb-48">
@@ -24,12 +24,7 @@ const ExchangeVerifyPage = () => {
           <MoonLoader size={20} />
         </div>
       ) : (
-        <ExchangeVerifyStatus
-          verified={verified}
-          expired={expired}
-          exchange_id={exchange_id}
-          refreshStatus={() => mutate()}
-        />
+        <ExchangeVerifyStatus verified={verified} expired={expired} exchange_id={exchange_id} />
       )}
     </div>
   )
