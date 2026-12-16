@@ -254,6 +254,19 @@ describe('sigarra calendar class sync', () => {
     expect(parse({ data: [rawEvent({ ucs: undefined })] })).toThrow('no course units')
     expect(parse({ data: [rawEvent({ ucs: ['invalid'] })] })).toThrow('malformed course unit')
     expect(parse({ data: [rawEvent({ ucs: [{}] })] })).toThrow('course unit without an id')
+    expect(parse({ data: [rawEvent({ persons: 'bad' })] })).toThrow('no persons array')
+    expect(parse({ data: [rawEvent({ persons: ['bad'] })] })).toThrow('invalid person entry')
+    expect(parse({ data: [rawEvent({ persons: [{}] })] })).toThrow('invalid person entry')
+    expect(parse({ data: [rawEvent({ rooms: 'bad' })] })).toThrow('no rooms array')
+    expect(parse({ data: [rawEvent({ rooms: ['bad'] })] })).toThrow('invalid room entry')
+    expect(parse({ data: [rawEvent({ rooms: [{}] })] })).toThrow('invalid room entry')
+  })
+
+  it('keeps valid empty persons and rooms arrays', () => {
+    const schedule = parseCalendarOccurrenceSchedule({ data: [rawEvent({ persons: [], rooms: [] })] }, 584060)
+
+    expect(schedule.lessons[0]!.professors).toEqual([])
+    expect(schedule.lessons[0]!.location).toBeNull()
   })
 
   it('rejects an occurrence without a usable faculty before contacting Sigarra', async () => {

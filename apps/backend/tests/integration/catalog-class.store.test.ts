@@ -279,6 +279,66 @@ describeDb('catalog class store', () => {
     expect(await storedHash(otherOccurrence)).not.toBe(originalOtherHash)
   })
 
+  it('computes shared occurrence hashes after a concurrent refresh commits its private slot', async () => {
+    const otherSchedule: OccurrenceSchedule = {
+      lessons: [
+        { ...schedule.lessons[0]!, classNames: [OTHER_CLASS_NAME] },
+        {
+          ...schedule.lessons[0]!,
+          id: ALT_SLOT_ID,
+          location: 'C101',
+          classNames: [OTHER_CLASS_NAME],
+        },
+      ],
+    }
+    await store.applySchedule(occurrence, schedule)
+    await store.applySchedule(otherOccurrence, otherSchedule)
+
+    let markOtherLocked!: () => void
+    let releaseOther!: () => void
+    const otherLocked = new Promise<void>((resolve) => {
+      markOtherLocked = resolve
+    })
+    const waitForRelease = new Promise<void>((resolve) => {
+      releaseOther = resolve
+    })
+    const otherRefresh = db.transaction(async (tx) => {
+      await tx.orm.public.ScheduleSlot.where({ id: ALT_SLOT_ID }).update({ location: 'C202' })
+      const stored = await tx.orm.public.Occurrence.where({
+        id: otherOccurrence.id,
+        year: otherOccurrence.year,
+      })
+        .select('hash')
+        .first()
+      if (!stored) throw new Error('Expected the other occurrence to exist')
+      await tx.orm.public.Occurrence.where({
+        id: otherOccurrence.id,
+        year: otherOccurrence.year,
+      }).update({ hash: stored.hash })
+      markOtherLocked()
+      await waitForRelease
+    })
+
+    await otherLocked
+    const moved: OccurrenceSchedule = {
+      lessons: [{ ...schedule.lessons[0]!, location: 'B202' }],
+    }
+    const applyOccurrence = store.applySchedule(occurrence, moved)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    releaseOther()
+    await Promise.all([otherRefresh, applyOccurrence])
+
+    expect(await storedHash(otherOccurrence)).toBe(
+      occurrenceScheduleHash({
+        lessons: [
+          { ...otherSchedule.lessons[0]!, location: 'B202' },
+          { ...otherSchedule.lessons[1]!, location: 'C202' },
+        ],
+      }),
+    )
+    expect(await storedHash(occurrence)).toBe(occurrenceScheduleHash(moved))
+  })
+
   it('keeps another occurrence class link on a shared slot when one occurrence syncs', async () => {
     await store.applySchedule(occurrence, schedule)
     await store.applySchedule(otherOccurrence, {

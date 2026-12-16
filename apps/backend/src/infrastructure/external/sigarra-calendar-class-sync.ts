@@ -110,11 +110,19 @@ function professorName(raw: Record<string, unknown>): string | null {
   return nonEmptyString(name.replace(/^\d+\s*-\s*/, ''))
 }
 
-function parseProfessors(raw: Record<string, unknown>): SyncedProfessor[] {
+function parseProfessors(raw: Record<string, unknown>, eventId: number): SyncedProfessor[] {
+  if (!Array.isArray(raw.persons)) {
+    throw new Error(`Sigarra calendar event ${eventId} has no persons array`)
+  }
+
   const professors: SyncedProfessor[] = []
-  const persons = Array.isArray(raw.persons) ? raw.persons : []
-  for (const person of persons) {
-    if (!isRecord(person)) continue
+  for (const person of raw.persons) {
+    if (!isRecord(person)) {
+      throw new Error(`Sigarra calendar event ${eventId} has an invalid person entry`)
+    }
+    if (!nonEmptyString(person.name) && !nonEmptyString(person.acronym) && !nonEmptyString(person.sigarra_url)) {
+      throw new Error(`Sigarra calendar event ${eventId} has an invalid person entry`)
+    }
 
     const id = professorId(person)
     if (id === null) continue
@@ -133,6 +141,25 @@ function parseProfessors(raw: Record<string, unknown>): SyncedProfessor[] {
     }
   }
   return professors
+}
+
+function parseLocation(raw: Record<string, unknown>, eventId: number): string | null {
+  if (!Array.isArray(raw.rooms)) {
+    throw new Error(`Sigarra calendar event ${eventId} has no rooms array`)
+  }
+
+  let location: string | null = null
+  for (const room of raw.rooms) {
+    if (!isRecord(room)) {
+      throw new Error(`Sigarra calendar event ${eventId} has an invalid room entry`)
+    }
+    const name = nonEmptyString(room.name) ?? nonEmptyString(room.acronym)
+    if (!name) {
+      throw new Error(`Sigarra calendar event ${eventId} has an invalid room entry`)
+    }
+    location ??= name
+  }
+  return location
 }
 
 function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: number, eventId: number): boolean {
@@ -197,9 +224,7 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     const classNames = parseClasses(raw, id)
     if (classNames.length === 0) throw new Error(`Sigarra calendar event ${id} is not attached to any class`)
 
-    const rooms = Array.isArray(raw.rooms) ? raw.rooms : []
-    const firstRoom = rooms.find(isRecord)
-    const location = firstRoom ? (nonEmptyString(firstRoom.name) ?? nonEmptyString(firstRoom.acronym)) : null
+    const location = parseLocation(raw, id)
 
     // The API emits one row per date with the same id and metadata; if an
     // event's details ever change mid-semester, the chronologically latest
@@ -216,7 +241,7 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
           durationMin: endMinute - startMinute,
           location,
           classNames,
-          professors: parseProfessors(raw),
+          professors: parseProfessors(raw, id),
         },
       })
     }

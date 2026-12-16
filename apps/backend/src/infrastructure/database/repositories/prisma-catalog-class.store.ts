@@ -532,7 +532,23 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
             targets.set(`${target.id}:${target.year}`, target)
           }
 
-          for (const target of targets.values()) {
+          const orderedTargets = [...targets.values()].sort((a, b) => a.year - b.year || a.id - b.id)
+          for (const target of orderedTargets) {
+            // Lock the occurrence before reading its schedule: a no-op update
+            // waits for any concurrent refresh holding this occurrence's row,
+            // so the hash below is computed from the post-commit schedule
+            // instead of overwriting a newer hash with stale data.
+            const lock = db.raw.sql`
+              UPDATE "Occurrence"
+              SET "hash" = "hash"
+              WHERE "id" = ${target.id} AND "year" = ${target.year}
+            `
+              .affectedCount()
+              .build()
+            if ((await tx.execute(lock)).affectedRows === 0) {
+              throw new Error(`Occurrence (${target.id}, ${target.year}) was not found`)
+            }
+
             const stored = await tx.orm.public.Occurrence.where({
               id: target.id,
               year: target.year,
