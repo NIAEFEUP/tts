@@ -53,7 +53,7 @@ function parseClock(value: unknown): number | null {
   return hours * 60 + minutes
 }
 
-function dayOfWeekFromDate(value: unknown): number | null {
+function parseDateOnly(value: unknown): string | null {
   const text = nonEmptyString(value)
   const match = text ? /^(\d{4})-(\d{2})-(\d{2})/.exec(text) : null
   if (!match) return null
@@ -66,7 +66,15 @@ function dayOfWeekFromDate(value: unknown): number | null {
     return null
   }
 
-  return date.getUTCDay()
+  return `${match[1]}-${match[2]}-${match[3]}`
+}
+
+function dayOfWeekFromDate(value: unknown): number | null {
+  const dateOnly = parseDateOnly(value)
+  if (!dateOnly) return null
+
+  const [year, month, day] = dateOnly.split('-').map(Number)
+  return new Date(Date.UTC(year!, month! - 1, day!)).getUTCDay()
 }
 
 function parseClasses(raw: Record<string, unknown>, eventId: number): string[] {
@@ -185,13 +193,19 @@ function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: numb
  * week), each carrying the same event `id`; those rows collapse onto one
  * weekly lesson. Event ids are stable across syncs and are reused as the local
  * slot id.
+ *
+ * Sigarra keeps past events in the calendar response and marks schedule or
+ * room changes by ending the old event and starting a new one. An event that
+ * only ran before a later event for the same class and lesson type is a
+ * superseded snapshot (e.g. a first-week room change), not an extra weekly
+ * slot, so it is dropped or loses the class the later event covers.
  */
 export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: number): OccurrenceSchedule {
   if (!isRecord(body) || !Array.isArray(body.data)) {
     throw new Error('Sigarra calendar schedule response has no data array')
   }
 
-  const byId = new Map<number, { start: string; lesson: SyncedLesson }>()
+  const byId = new Map<number, { start: string; firstDate: string; lastDate: string; lesson: SyncedLesson }>()
 
   for (const raw of body.data) {
     if (!isRecord(raw)) throw new Error('Sigarra calendar schedule item is not an object')
@@ -221,6 +235,12 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     const dayOfWeek = dayOfWeekFromDate(start)
     if (!start || dayOfWeek === null) throw new Error(`Sigarra calendar event ${id} has an invalid start date`)
 
+    const firstDate = parseDateOnly(raw.first_date)
+    if (!firstDate) throw new Error(`Sigarra calendar event ${id} has an invalid first date`)
+    const lastDate = parseDateOnly(raw.last_date)
+    if (!lastDate) throw new Error(`Sigarra calendar event ${id} has an invalid last date`)
+    if (lastDate < firstDate) throw new Error(`Sigarra calendar event ${id} has an invalid date range`)
+
     const classNames = parseClasses(raw, id)
     if (classNames.length === 0) throw new Error(`Sigarra calendar event ${id} is not attached to any class`)
 
@@ -233,6 +253,8 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     if (!existing || start > existing.start) {
       byId.set(id, {
         start,
+        firstDate,
+        lastDate,
         lesson: {
           id,
           lessonType,
@@ -247,7 +269,24 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     }
   }
 
-  return { lessons: [...byId.values()].map(({ lesson }) => lesson).sort(lessonOrder) }
+  const events = [...byId.values()]
+  const lessons: SyncedLesson[] = []
+  for (const event of events) {
+    const classNames = event.lesson.classNames.filter((className) => {
+      return !events.some(
+        (other) =>
+          other.lesson.id !== event.lesson.id &&
+          other.lesson.lessonType === event.lesson.lessonType &&
+          other.lesson.classNames.includes(className) &&
+          other.firstDate > event.lastDate,
+      )
+    })
+    if (classNames.length === 0) continue
+
+    lessons.push(classNames.length === event.lesson.classNames.length ? event.lesson : { ...event.lesson, classNames })
+  }
+
+  return { lessons: lessons.sort(lessonOrder) }
 }
 
 export function calendarEventsUrl(occurrence: { id: number; year: number; semester: 1 | 2; faculty: string }): URL {
