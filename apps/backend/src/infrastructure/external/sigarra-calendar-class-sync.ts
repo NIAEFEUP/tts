@@ -135,13 +135,21 @@ function parseProfessors(raw: Record<string, unknown>): SyncedProfessor[] {
   return professors
 }
 
-function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: number): boolean {
-  if (!Array.isArray(raw.ucs) || raw.ucs.length === 0) return true
-  const ids = raw.ucs
-    .filter(isRecord)
-    .map((unit) => positiveInteger(unit.sigarra_id))
-    .filter((id): id is number => id !== null)
-  return ids.length === 0 || ids.includes(occurrenceId)
+function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: number, eventId: number): boolean {
+  if (!Array.isArray(raw.ucs) || raw.ucs.length === 0) {
+    throw new Error(`Sigarra calendar event ${eventId} has no course units`)
+  }
+  const ids = raw.ucs.map((unit) => {
+    if (!isRecord(unit)) {
+      throw new Error(`Sigarra calendar event ${eventId} has a malformed course unit`)
+    }
+    const id = positiveInteger(unit.sigarra_id)
+    if (id === null) {
+      throw new Error(`Sigarra calendar event ${eventId} has a course unit without an id`)
+    }
+    return id
+  })
+  return ids.includes(occurrenceId)
 }
 
 /**
@@ -160,7 +168,6 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
 
   for (const raw of body.data) {
     if (!isRecord(raw)) throw new Error('Sigarra calendar schedule item is not an object')
-    if (!eventMatchesOccurrence(raw, occurrenceId)) continue
 
     const id = positiveInteger(raw.id)
     if (id === null) throw new Error(`Sigarra calendar event of occurrence ${occurrenceId} has no usable id`)
@@ -169,6 +176,7 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
       throw new Error(`Sigarra calendar event ${id} has no valid publication state`)
     }
     if (raw.state.code !== 'P') continue
+    if (!eventMatchesOccurrence(raw, occurrenceId, id)) continue
 
     const typology = isRecord(raw.typology) ? raw.typology : null
     const lessonType = typology ? nonEmptyString(typology.acronym) : null
@@ -243,7 +251,11 @@ export function createSigarraCalendarClassSync({
 
   return {
     async fetchSchedule(occurrence) {
-      const response = await session.get(calendarEventsUrl(occurrence))
+      if (!occurrence.faculty) {
+        throw new Error(`Occurrence ${occurrence.id} has no Sigarra faculty derived from its URL`)
+      }
+
+      const response = await session.get(calendarEventsUrl({ ...occurrence, faculty: occurrence.faculty }))
       if (!response.ok) {
         throw new Error(
           `Sigarra calendar schedule for occurrence ${occurrence.id} (${occurrence.faculty}) returned ${response.status}`,

@@ -257,6 +257,28 @@ describeDb('catalog class store', () => {
     expect(await db.orm.public.SlotClass.where({ slotId: SLOT_ID }).all()).toHaveLength(1)
   })
 
+  it("recomputes the other occurrence's hash when a shared slot changes", async () => {
+    const otherSchedule: OccurrenceSchedule = {
+      lessons: [{ ...schedule.lessons[0]!, classNames: [OTHER_CLASS_NAME] }],
+    }
+    await store.applySchedule(occurrence, schedule)
+    await store.applySchedule(otherOccurrence, otherSchedule)
+    const originalOtherHash = await storedHash(otherOccurrence)
+
+    const moved: OccurrenceSchedule = {
+      lessons: [{ ...schedule.lessons[0]!, location: 'B202' }],
+    }
+    expect(await store.applySchedule(occurrence, moved)).toEqual({ ...zeroCounts, updatedSlots: 1 })
+
+    expect(await storedHash(occurrence)).toBe(occurrenceScheduleHash(moved))
+    expect(await storedHash(otherOccurrence)).toBe(
+      occurrenceScheduleHash({
+        lessons: [{ ...otherSchedule.lessons[0]!, location: 'B202' }],
+      }),
+    )
+    expect(await storedHash(otherOccurrence)).not.toBe(originalOtherHash)
+  })
+
   it('keeps another occurrence class link on a shared slot when one occurrence syncs', async () => {
     await store.applySchedule(occurrence, schedule)
     await store.applySchedule(otherOccurrence, {

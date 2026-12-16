@@ -9,8 +9,12 @@ export type CatalogOccurrence = {
   year: number
   courseId: number
   semester: CourseUnitSemester
-  /** Sigarra faculty path segment of the occurrence URL, e.g. `feup` or `flup`. */
-  faculty: string
+  /**
+   * Sigarra faculty path segment of the occurrence URL, e.g. `feup` or `flup`.
+   * Null when the stored URL is unusable, so one bad catalog row fails its own
+   * sync instead of aborting the whole run.
+   */
+  faculty: string | null
 }
 
 /** A professor as Sigarra's schedule payload describes it. */

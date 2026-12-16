@@ -74,6 +74,27 @@ async function occurrenceHashFromDatabase(tx: CatalogTx, target: { id: number; y
   })
 }
 
+async function occurrencesUsingClassIds(
+  tx: CatalogTx,
+  classIds: Iterable<number>,
+): Promise<Array<{ id: number; year: number }>> {
+  const ids = [...classIds]
+  if (ids.length === 0) return []
+
+  const classes = await tx.orm.public.Class.where((classRow) => classRow.id.in(ids))
+    .select('occurrenceId', 'occurrenceYear')
+    .all()
+  const seen = new Set<string>()
+  const occurrences: Array<{ id: number; year: number }> = []
+  for (const classRow of classes) {
+    const key = `${classRow.occurrenceId}:${classRow.occurrenceYear}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    occurrences.push({ id: classRow.occurrenceId, year: classRow.occurrenceYear })
+  }
+  return occurrences
+}
+
 async function occurrencesUsingProfessors(
   tx: CatalogTx,
   professorIds: Iterable<number>,
@@ -101,20 +122,26 @@ async function occurrencesUsingProfessors(
       ).map((link) => link.classId),
     ),
   ]
-  if (classIds.length === 0) return []
+  return occurrencesUsingClassIds(tx, classIds)
+}
 
-  const classes = await tx.orm.public.Class.where((classRow) => classRow.id.in(classIds))
-    .select('occurrenceId', 'occurrenceYear')
-    .all()
-  const seen = new Set<string>()
-  const occurrences: Array<{ id: number; year: number }> = []
-  for (const classRow of classes) {
-    const key = `${classRow.occurrenceId}:${classRow.occurrenceYear}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    occurrences.push({ id: classRow.occurrenceId, year: classRow.occurrenceYear })
-  }
-  return occurrences
+async function occurrencesUsingSlots(
+  tx: CatalogTx,
+  slotIds: Iterable<number>,
+): Promise<Array<{ id: number; year: number }>> {
+  const ids = [...slotIds]
+  if (ids.length === 0) return []
+
+  const classIds = [
+    ...new Set(
+      (
+        await tx.orm.public.SlotClass.where((link) => link.slotId.in(ids))
+          .select('classId')
+          .all()
+      ).map((link) => link.classId),
+    ),
+  ]
+  return occurrencesUsingClassIds(tx, classIds)
 }
 
 const ZERO_COUNTS: CatalogClassWriteCounts = {
@@ -136,16 +163,15 @@ function toDate(value: InstantLike | null): Date | null {
   return value === null ? null : new Date(value.epochMilliseconds)
 }
 
-function sigarraFacultyFromUrl(url: string): string {
+function sigarraFacultyFromUrl(url: string): string | null {
   let pathname: string
   try {
     pathname = new URL(url).pathname
   } catch {
-    throw new Error(`Occurrence URL is not a valid URL: ${url}`)
+    return null
   }
   const [faculty] = pathname.split('/').filter(Boolean)
-  if (!faculty) throw new Error(`Occurrence URL has no Sigarra faculty: ${url}`)
-  return faculty.toLowerCase()
+  return faculty ? faculty.toLowerCase() : null
 }
 
 const MAX_APPLY_ATTEMPTS = 3
@@ -300,6 +326,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
         db.transaction(async (tx) => {
           const counts: CatalogClassWriteCounts = { ...ZERO_COUNTS }
           const changedProfessorIds = new Set<number>()
+          const changedSlotIds = new Set<number>()
 
           const storedOccurrence = await tx.orm.public.Occurrence.where({
             id: occurrence.id,
@@ -375,6 +402,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
                 location: lesson.location,
               })
               counts.updatedSlots++
+              changedSlotIds.add(lesson.id)
             }
 
             for (const name of lesson.classNames) {
@@ -419,6 +447,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
 
               await tx.orm.public.SlotProfessor.create({ slotId: lesson.id, professorId: professor.id })
               counts.slotProfessors++
+              changedSlotIds.add(lesson.id)
             }
           }
 
@@ -453,6 +482,7 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
               counts.removedSlotProfessors += await tx.orm.public.SlotProfessor.where((link) =>
                 and(link.slotId.eq(lesson.id), link.professorId.in(staleProfessorIds)),
               ).deleteAndCount()
+              changedSlotIds.add(lesson.id)
             }
           }
 
@@ -494,6 +524,11 @@ export function createCatalogClassStore({ db }: { db: Db }): CatalogClassSyncSto
           const targets = new Map<string, { id: number; year: number }>()
           targets.set(`${occurrence.id}:${occurrence.year}`, { id: occurrence.id, year: occurrence.year })
           for (const target of await occurrencesUsingProfessors(tx, changedProfessorIds)) {
+            targets.set(`${target.id}:${target.year}`, target)
+          }
+          // Calendar event slots can be shared by several occurrences, so a
+          // slot edit or professor-link change alters their schedules too.
+          for (const target of await occurrencesUsingSlots(tx, changedSlotIds)) {
             targets.set(`${target.id}:${target.year}`, target)
           }
 

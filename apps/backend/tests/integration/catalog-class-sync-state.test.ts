@@ -105,6 +105,15 @@ describeDb('catalog class sync state', () => {
     expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.occurrence.faculty).toBe('flup')
   })
 
+  it('reports an unusable occurrence URL as a null faculty instead of aborting listing or reads', async () => {
+    await db.orm.public.Occurrence.where({ id: TEST_ID, year: TEST_YEAR }).update({
+      url: 'not a valid URL',
+    })
+
+    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.occurrence.faculty).toBeNull()
+    expect(await store.listOccurrences({ year: TEST_YEAR })).toMatchObject([{ id: TEST_ID, faculty: null }])
+  })
+
   it('claims a free lease only once', async () => {
     const lease = await store.claimSync(TEST_ID, TEST_YEAR, 60_000)
     expect(lease).toBeInstanceOf(Date)

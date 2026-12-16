@@ -132,6 +132,20 @@ describe('sigarra calendar class sync', () => {
     expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([2])
   })
 
+  it('skips unpublished events before validating their course units', () => {
+    const schedule = parseCalendarOccurrenceSchedule(
+      {
+        data: [
+          rawEvent({ id: 1, state: { code: 'C', name: 'Cancelado' }, ucs: [] }),
+          rawEvent({ id: 2, state: { code: 'P', name: 'Publicado' } }),
+        ],
+      },
+      584060,
+    )
+
+    expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([2])
+  })
+
   it('keeps distinct event ids even when their type, time and classes match', () => {
     const schedule = parseCalendarOccurrenceSchedule(
       {
@@ -236,6 +250,31 @@ describe('sigarra calendar class sync', () => {
     expect(parse({ data: [rawEvent({ state: null })] })).toThrow('no valid publication state')
     expect(parse({ data: [rawEvent({ state: {} })] })).toThrow('no valid publication state')
     expect(parse({ data: [rawEvent({ state: { code: 123 } })] })).toThrow('no valid publication state')
+    expect(parse({ data: [rawEvent({ ucs: [] })] })).toThrow('no course units')
+    expect(parse({ data: [rawEvent({ ucs: undefined })] })).toThrow('no course units')
+    expect(parse({ data: [rawEvent({ ucs: ['invalid'] })] })).toThrow('malformed course unit')
+    expect(parse({ data: [rawEvent({ ucs: [{}] })] })).toThrow('course unit without an id')
+  })
+
+  it('rejects an occurrence without a usable faculty before contacting Sigarra', async () => {
+    const { stub, requests, logins } = createSigarraFetch({ data: [rawEvent()] })
+    const source = createSigarraCalendarClassSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+    })
+
+    await expect(
+      source.fetchSchedule({
+        id: 584060,
+        year: 2026,
+        courseId: 339,
+        semester: 1,
+        faculty: null,
+      }),
+    ).rejects.toThrow('has no Sigarra faculty')
+    expect(requests).toEqual([])
+    expect(logins()).toBe(0)
   })
 
   it('fetches the occurrence calendar with the faculty URL, periods and session cookie', async () => {
