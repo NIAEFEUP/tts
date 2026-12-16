@@ -174,6 +174,20 @@ const claimOffer = async (id: string) => {
   return data
 }
 
+/** Rewrites the justification of an open urgent offer. Only its creator may do it. */
+const updateMessage = async (id: string, message: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).message.put({ message })
+  if (error) throwExchangeError(error)
+  return data
+}
+
+/** Checks the swap against current enrollments. When `valid` is false, the backend has cancelled it. */
+const revalidate = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).revalidate.post()
+  if (error) throwExchangeError(error)
+  return data
+}
+
 const addCourseExchangePeriod = async (startDate: Date, endDate: Date, selectedCourse: number) => {
   const formData = new FormData()
   formData.append('startDate', startDate.toISOString())
@@ -261,16 +275,6 @@ const deleteCourseUnitExchangePeriod = async (selectedCourseUnit: number, period
   })
 }
 
-const revalidateExchangeRequest = async (exchangeRequestId: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/${exchangeRequestId}/revalidate/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
 const exchangeRequestService = {
   submitExchangeRequest,
   retrieveMarketplaceRequest,
@@ -283,6 +287,8 @@ const exchangeRequestService = {
   withdrawClaim,
   acceptExchange,
   claimOffer,
+  updateMessage,
+  revalidate,
   isDirectExchange,
   addCourseExchangePeriod,
   addCourseUnitExchangePeriod,
@@ -290,7 +296,6 @@ const exchangeRequestService = {
   editCourseUnitExchangePeriod,
   deleteCourseExchangePeriod,
   deleteCourseUnitExchangePeriod,
-  revalidateExchangeRequest,
   getRelatedExchanges,
 }
 
