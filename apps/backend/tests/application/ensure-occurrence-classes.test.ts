@@ -13,7 +13,7 @@ import type {
   OccurrenceSchedule,
 } from '@/domain/ports/catalog-class-sync'
 
-const OCCURRENCE: CatalogOccurrence = { id: 587177, year: 2025, courseId: 22841, semester: 1 }
+const OCCURRENCE: CatalogOccurrence = { id: 587177, year: 2025, courseId: 22841, semester: 1, faculty: 'feup' }
 const NOW = new Date('2026-12-15T12:00:00.000Z')
 const HOUR_MS = 60 * 60 * 1000
 const MINUTE_MS = 60 * 1000

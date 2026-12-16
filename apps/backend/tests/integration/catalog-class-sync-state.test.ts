@@ -13,7 +13,7 @@ const SLOT_ID = 900001069
 const PROFESSOR_ID = 900001069
 const CLASS_NAME = 'ZZSTATE1069'
 
-const occurrence: CatalogOccurrence = { id: TEST_ID, year: TEST_YEAR, courseId: 0, semester: 1 }
+const occurrence: CatalogOccurrence = { id: TEST_ID, year: TEST_YEAR, courseId: 0, semester: 1, faculty: 'feup' }
 
 const schedule: OccurrenceSchedule = {
   lessons: [
@@ -88,13 +88,30 @@ describeDb('catalog class sync state', () => {
 
     const state = await store.getSyncState(TEST_ID, TEST_YEAR)
     expect(state).toMatchObject({
-      occurrence: { id: TEST_ID, year: TEST_YEAR, courseId, semester: 1 },
+      occurrence: { id: TEST_ID, year: TEST_YEAR, courseId, semester: 1, faculty: 'feup' },
       classesSyncedAt: syncedAt,
       classesSyncAttemptedAt: attemptedAt,
       classesSyncLockedUntil: lockedUntil,
     })
     expect(state?.now).toBeInstanceOf(Date)
     expect(await store.getSyncState(TEST_ID + 1, TEST_YEAR)).toBeNull()
+  })
+
+  it('derives the occurrence faculty from its Sigarra URL', async () => {
+    await db.orm.public.Occurrence.where({ id: TEST_ID, year: TEST_YEAR }).update({
+      url: `https://sigarra.up.pt/flup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=${TEST_ID}`,
+    })
+
+    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.occurrence.faculty).toBe('flup')
+  })
+
+  it('reports an unusable occurrence URL as a null faculty instead of aborting listing or reads', async () => {
+    await db.orm.public.Occurrence.where({ id: TEST_ID, year: TEST_YEAR }).update({
+      url: 'not a valid URL',
+    })
+
+    expect((await store.getSyncState(TEST_ID, TEST_YEAR))?.occurrence.faculty).toBeNull()
+    expect(await store.listOccurrences({ year: TEST_YEAR })).toMatchObject([{ id: TEST_ID, faculty: null }])
   })
 
   it('claims a free lease only once', async () => {
