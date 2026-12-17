@@ -165,7 +165,7 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
                             chosenRequest={chosenRequest}
                             type={request.type}
                           >
-                            <RequestCard />
+                            <RequestCard mutate={mutate} />
                           </CommonRequestCard>
                         ))}
                       <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
@@ -235,7 +235,7 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
                         chosenRequest={chosenRequest}
                         type={request?.type}
                       >
-                        <ReceivedRequestCard request={request} />
+                        <ReceivedRequestCard request={request} mutate={mutate} />
                       </CommonRequestCard>
                     ))}
                   <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />

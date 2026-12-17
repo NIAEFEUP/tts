@@ -34,11 +34,11 @@ export function toEnrollmentRequestResponse(request: EnrollmentRequest): Enrollm
       occurrence: {
         id: option.occurrence.id,
         year: option.occurrence.year,
+        semester: option.occurrence.semester,
         courseUnit: {
           id: option.occurrence.courseUnit.id,
           acronym: option.occurrence.courseUnit.acronym,
           name: option.occurrence.courseUnit.name,
-          semester: option.occurrence.courseUnit.semester,
         },
       },
       enrolling: option.enrolling,

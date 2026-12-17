@@ -46,7 +46,9 @@ bun run db:init          # Create tables on empty DB
 bun run db:seed          # Seed catalog only (truncates all tables)
 bun run db:seed:demo     # Seed catalog + demo data (truncates all tables)
 bun run db:sync          # Emit contract, apply migrations, advance ref, verify
+bun run catalog:ingest  # Upsert the scraper's v5 database.db into Postgres (non-destructive, production-safe)
 bun run catalog:sync-years # Repair CourseUnit.courseUnitYear from the fixture (non-destructive)
+bun run catalog:sync-classes --year 2026 # Fetch classes + weekly slots from Sigarra (prunes stale slots)
 bun run db:verify        # Verify live DB matches contract
 bun run db:studio        # Open Prisma Studio
 bun run migrate          # Apply pending migrations
@@ -172,6 +174,14 @@ Dependencies point inward. Domain must never import from Application, Interface,
 - Do not hand-roll `new Request(...)` or copy fixtures/config/user/session fakes into a route test. When a new catalog route group lands (`course-units`, `occurrences`), add its fixtures and fake repository to `support/catalog-test-utils.ts` and default it in `createCatalogApp()`; add new auth fakes to `support/auth-test-utils.ts`.
 - Call `registerCatalogAuthGuard` inside the file's `describe`; for an admin-only route also call `registerAdminGuard` (it asserts the `403`) and prove the allowed path with `createCatalogApp({ user: ADMIN })`.
 
+**Backend repository tests**:
+
+- Query and mutation semantics live in `tests/integration/` against real PostgreSQL: run `bun run test:db` (needs `bun run db:seed:demo`); the default `bun run test` skips them, and CI's `db-tests` job runs them.
+- Cover filters, joins, ordering, pagination, transactions/locks, rollback and cascades there — not only through route fakes.
+- A fake in `tests/interface/routes/support/` must not be the only owner of a repository rule. If the fake implements filtering, sorting, dedupe, joins or a state transition, the real rule needs DB coverage or the fake must stop implementing it.
+- Route tests assert HTTP behaviour and that the route forwards the right input; they do not re-prove the fake's query semantics.
+- Reuse the shared DB fixtures in `tests/integration/support/db-test-utils.ts` instead of hand-rolling setup.
+
 ```ts
 import { describe, expect, it } from 'bun:test'
 
@@ -191,6 +201,12 @@ describe('courses routes', () => {
   })
 })
 ```
+
+**Regression tests**: a bug fix that doesn't reproduce the bug first is only half a fix. Add a test that fails on the pre-fix commit and passes after, so the bug cannot come back.
+
+- Name it `regression #<issue>` — a nested `describe` when the whole case is the regression, or an `it('regression #<issue>: …')` title when one case in a suite is. Link the issue in a comment and keep the top-level `describe` named after the unit under test.
+- Keep it in the test's normal layer folder (`tests/domain`, `tests/application`, `tests/interface`, `tests/infrastructure`). `tests/regression/` is only for cross-cutting tests that boot the whole app, e.g. `tests/regression/frontend-integration.test.ts`.
+- Run the subset with `bun run test:regression`; `bun run test` still runs everything and is what CI runs. A run printing `0 pass` means the tag is missing or misspelled.
 
 ## State Management
 

@@ -1,6 +1,7 @@
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { EligibleOccurrenceRepository } from '@/domain/ports/eligible-occurrence.repository'
-import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { EnrollmentRepository, ReplaceEnrollmentsResult } from '@/domain/ports/enrollment.repository'
+import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 
@@ -40,6 +41,7 @@ export function createUsersApp(
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
         isEnrolledInClass: async () => false,
+        replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
         ...enrollmentRepository,
       },
       eligibleOccurrenceRepository: {
@@ -56,6 +58,21 @@ export function createUsersApp(
         materialiseCycle: async () => {
           throw new Error('materialiseCycle is not implemented by this fake')
         },
+        cancelOffer: async () => {
+          throw new Error('cancelOffer is not implemented by this fake')
+        },
+        acceptCycle: async () => {
+          throw new Error('acceptCycle is not implemented by this fake')
+        },
+        withdrawClaim: async () => {
+          throw new Error('withdrawClaim is not implemented by this fake')
+        },
+        updateMessage: async () => {
+          throw new Error('updateMessage is not implemented by this fake')
+        },
+        revalidateCycle: async () => {
+          throw new Error('revalidateCycle is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),
@@ -63,4 +80,49 @@ export function createUsersApp(
   })
 
   return { app, get: createGet(app) }
+}
+
+/**
+ * An enrollment repository whose `replaceForUser` records every call and
+ * answers with `result`. The other methods are inert: the refresh route only
+ * uses `replaceForUser`.
+ */
+export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = { kind: 'replaced', written: 0 }) {
+  const replacements: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
+
+  const repository: EnrollmentRepository = {
+    findByUserId: async () => [],
+    sharesOccurrence: async () => false,
+    isEnrolledInOccurrence: async () => false,
+    isEnrolledInClass: async () => false,
+    replaceForUser: async (userId, enrollments) => {
+      replacements.push({ userId, enrollments })
+      return result
+    },
+  }
+
+  return { repository, replacements }
+}
+
+/** The real app with a fake schedule source and a recording enrollment repository. */
+export function createScheduleRefreshApp({
+  sync,
+  enrollments = createFakeEnrollmentReplacer().repository,
+}: {
+  sync: ScheduleSync
+  enrollments?: EnrollmentRepository
+}) {
+  const app = createApp({
+    scheduleSync: sync,
+    repositories: {
+      sessionRepository: createFakeSessions(),
+      enrollmentRepository: enrollments,
+    },
+  })
+
+  return {
+    app,
+    put: (path: string, options: Pick<RequestOptions, 'cookie'> = {}) =>
+      request(app, path, { ...options, method: 'PUT' }),
+  }
 }

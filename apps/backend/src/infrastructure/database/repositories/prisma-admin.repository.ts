@@ -2,7 +2,7 @@ import type { Course } from '@/domain/ports/course.repository'
 import type { OccurrenceWithUnit } from '@/domain/ports/occurrence.repository'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { Db } from '@/infrastructure/database/prisma'
-import { toCourseUnitYear } from './course-unit-mapper'
+import { toCourseUnitSemester, toCourseUnitYear } from './course-unit-mapper'
 
 import { loadCourses } from './course-mapper'
 
@@ -51,6 +51,7 @@ export function createAdminRepository({ db }: { db: Db }): AdminRepository {
             courseUnitId: occurrence.courseUnitId,
             courseId: occurrence.courseId,
             year: occurrence.year,
+            semester: toCourseUnitSemester(occurrence.semester),
             ects: occurrence.ects,
             url: occurrence.url,
             hash: occurrence.hash,

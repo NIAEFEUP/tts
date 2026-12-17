@@ -2,6 +2,7 @@ import { Elysia } from 'elysia'
 
 import { healthRoutes } from './health.routes'
 import { scheduleRoutes } from './users/schedule.routes'
+import { scheduleRefreshRoutes } from './users/schedule-refresh.routes'
 import { facultyRoutes } from './faculties.routes'
 import { courseRoutes } from './courses.routes'
 import { courseUnitRoutes } from './course-units.routes'
@@ -20,14 +21,28 @@ import { myExchangesRoutes } from './users/exchanges.routes'
 import { exchangesRoutes } from './exchanges.routes'
 import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 
-export const createApiRoutes = (deps: AuthRoutesDeps) => {
+export const createApiRoutes = (
+  deps: AuthRoutesDeps & {
+    scheduleSync: ScheduleSync
+    classesRefresh?: EnsureOccurrenceClasses
+    classesRefreshWaitMs?: number
+  },
+) => {
   return new Elysia()
     .use(healthRoutes)
     .use(facultyRoutes({ sessions: deps.sessions }))
     .use(courseRoutes({ sessions: deps.sessions }))
     .use(courseUnitRoutes({ sessions: deps.sessions }))
-    .use(occurrenceRoutes({ sessions: deps.sessions }))
+    .use(
+      occurrenceRoutes({
+        sessions: deps.sessions,
+        classesRefresh: deps.classesRefresh,
+        classesRefreshWaitMs: deps.classesRefreshWaitMs,
+      }),
+    )
     .use(authRoutes(deps))
     .use(authCompatRoutes(deps))
     .use(meRoutes({ sessions: deps.sessions }))
@@ -35,6 +50,7 @@ export const createApiRoutes = (deps: AuthRoutesDeps) => {
     .use(eligibleOccurrencesRoutes(deps.sessions))
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
     .use(scheduleRoutes({ sessions: deps.sessions }))
+    .use(scheduleRefreshRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
     .use(studentRoutes({ sessions: deps.sessions }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))

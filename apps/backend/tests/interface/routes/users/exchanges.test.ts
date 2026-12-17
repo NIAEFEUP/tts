@@ -25,6 +25,7 @@ const matchedRequest: ExchangeRequest = {
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin: 'DIRECT',
+    lastValidatedAt: null,
     createdAt: new Date('2025-01-02T00:00:00.000Z'),
     updatedAt: new Date('2025-01-03T00:00:00.000Z'),
     items: [
@@ -36,6 +37,7 @@ const matchedRequest: ExchangeRequest = {
         toClassId: 457,
         status: 'PENDING',
         acceptedAt: null,
+        statusReason: null,
       },
       {
         userId: '202399999',
@@ -45,6 +47,7 @@ const matchedRequest: ExchangeRequest = {
         toClassId: 456,
         status: 'ACCEPTED',
         acceptedAt: new Date('2025-01-03T00:00:00.000Z'),
+        statusReason: null,
       },
     ],
   },
@@ -74,6 +77,7 @@ function serialize(request: ExchangeRequest) {
     cycle: request.cycle
       ? {
           ...request.cycle,
+          lastValidatedAt: request.cycle.lastValidatedAt?.toISOString() ?? null,
           createdAt: request.cycle.createdAt.toISOString(),
           updatedAt: request.cycle.updatedAt.toISOString(),
           items: request.cycle.items.map((item) => ({
@@ -89,6 +93,7 @@ describe('exchange routes', () => {
   it('maps Prisma timestamps on the offer, the cycle and its items to Date objects', () => {
     const createdAt = Date.parse('2025-01-02T00:00:00.000Z')
     const cycleCreatedAt = Date.parse('2025-01-03T00:00:00.000Z')
+    const validatedAt = Date.parse('2025-01-03T12:00:00.000Z')
     const acceptedAt = Date.parse('2025-01-04T00:00:00.000Z')
 
     const mapped = mapExchangeRequest({
@@ -102,6 +107,7 @@ describe('exchange routes', () => {
             status: 'ACCEPTED',
             adminState: 'TREATED',
             origin: 'DIRECT',
+            lastValidatedAt: { epochMilliseconds: validatedAt },
             createdAt: { epochMilliseconds: cycleCreatedAt },
             updatedAt: { epochMilliseconds: cycleCreatedAt },
             items: [
@@ -113,6 +119,7 @@ describe('exchange routes', () => {
                 toClassId: 457,
                 status: 'ACCEPTED',
                 acceptedAt: { epochMilliseconds: acceptedAt },
+                statusReason: null,
               },
               {
                 userId: '202399999',
@@ -122,6 +129,7 @@ describe('exchange routes', () => {
                 toClassId: 456,
                 status: 'PENDING',
                 acceptedAt: null,
+                statusReason: 'Claim withdrawn by the claimer',
               },
             ],
           },
@@ -133,8 +141,11 @@ describe('exchange routes', () => {
     expect(mapped.updatedAt).toEqual(new Date(createdAt))
     expect(mapped.cycle?.createdAt).toEqual(new Date(cycleCreatedAt))
     expect(mapped.cycle?.updatedAt).toEqual(new Date(cycleCreatedAt))
+    expect(mapped.cycle?.lastValidatedAt).toEqual(new Date(validatedAt))
     expect(mapped.cycle?.items[0]?.acceptedAt).toEqual(new Date(acceptedAt))
+    expect(mapped.cycle?.items[0]?.statusReason).toBeNull()
     expect(mapped.cycle?.items[1]?.acceptedAt).toBeNull()
+    expect(mapped.cycle?.items[1]?.statusReason).toBe('Claim withdrawn by the claimer')
   })
 
   it('gives an unclaimed offer no cycle', () => {
@@ -155,6 +166,7 @@ describe('exchange routes', () => {
       status,
       adminState: 'UNTREATED' as const,
       origin: 'MARKETPLACE' as const,
+      lastValidatedAt: null,
       createdAt: timestamp,
       updatedAt: timestamp,
       items: [],
@@ -170,7 +182,7 @@ describe('exchange routes', () => {
     expect(mapped.cycle?.id).toBe('cycle-live')
   })
 
-  it('lists the authenticated user exchanges with all filters and pagination', async () => {
+  it('forwards the user and filters to the exchange query and serialises the page', async () => {
     let receivedUserId = ''
     let receivedFilters: unknown
     const { get } = createUsersApp(
@@ -236,6 +248,17 @@ describe('exchange routes', () => {
 
     expect(status).toBe(422)
     expect(body).toEqual(VALIDATION_ERROR_BODY)
+  })
+
+  it('rejects out-of-range pagination with a validation error', async () => {
+    const { get } = createUsersApp()
+
+    for (const query of ['page=0', 'page=1.5', 'page=nope', 'limit=0', 'limit=101', 'limit=nope']) {
+      const { status, body } = await get(`/v1/users/me/exchanges?${query}`)
+
+      expect(status).toBe(422)
+      expect(body).toEqual(VALIDATION_ERROR_BODY)
+    }
   })
 
   it('rejects anonymous callers', async () => {
