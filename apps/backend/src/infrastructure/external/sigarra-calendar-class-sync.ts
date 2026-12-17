@@ -196,10 +196,10 @@ function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: numb
  *
  * Sigarra keeps past events in the calendar response and marks schedule or
  * room changes by ending the old event and starting a new one. An event that
- * ends before a later event for the same class and lesson type starts (or on
- * the same day a longer event starts) is a superseded snapshot (e.g. a
- * first-week room change), not an extra weekly slot, so it is dropped or
- * loses the class the later event covers.
+ * ends before a later event for the same class and lesson type starts, or a
+ * one-day event sharing the first day of a longer event, is a superseded
+ * snapshot (e.g. a first-week room change), not an extra weekly slot, so it is
+ * dropped or loses the class the later event covers.
  */
 export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: number): OccurrenceSchedule {
   if (!isRecord(body) || !Array.isArray(body.data)) {
@@ -279,6 +279,8 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
   // look like separate part-term sessions. Sigarra uses a new event id when a
   // session changes slot or room; if it ever schedules two genuine sequential
   // sessions of the same type for one class, only the later one would remain.
+  // Equal endpoints only count for a one-day event superseded by a longer
+  // event starting on that day; other shared-endpoint overlaps keep both.
   const events = [...byId.values()]
   const lessons: SyncedLesson[] = []
   for (const event of events) {
@@ -288,8 +290,10 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
           other.lesson.id !== event.lesson.id &&
           other.lesson.lessonType === event.lesson.lessonType &&
           other.lesson.classNames.includes(className) &&
-          other.firstDate >= event.lastDate &&
-          other.lastDate > event.lastDate,
+          (other.firstDate > event.lastDate ||
+            (event.firstDate === event.lastDate &&
+              other.firstDate === event.lastDate &&
+              other.lastDate > event.lastDate)),
       )
     })
     if (classNames.length === 0) continue

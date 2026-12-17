@@ -188,6 +188,38 @@ describe('sigarra calendar class sync', () => {
     expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([20, 21])
   })
 
+  it('keeps overlapping events that only share an endpoint day', () => {
+    const schedule = parseCalendarOccurrenceSchedule(
+      {
+        data: [
+          rawEvent({
+            id: 22,
+            start: '2026-09-17T09:00:00',
+            end: '2026-09-17T10:00:00',
+            hour_start: '09:00:00',
+            hour_end: '10:00:00',
+            first_date: '2026-09-17',
+            last_date: '2026-10-01',
+            rooms: [{ name: 'B017' }],
+          }),
+          rawEvent({
+            id: 23,
+            start: '2026-10-01T11:00:00',
+            end: '2026-10-01T12:00:00',
+            hour_start: '11:00:00',
+            hour_end: '12:00:00',
+            first_date: '2026-10-01',
+            last_date: '2026-12-17',
+            rooms: [{ name: 'B115' }],
+          }),
+        ],
+      },
+      584060,
+    )
+
+    expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([22, 23])
+  })
+
   // https://github.com/NIAEFEUP/tts/issues/1083
   describe('regression #1083', () => {
     it('drops earlier events superseded by a later event for the same class and lesson type', () => {
