@@ -82,6 +82,9 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up backend
         uses: ./.github/actions/setup-backend
 
@@ -114,6 +117,9 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up backend
         uses: ./.github/actions/setup-backend
 
@@ -179,6 +185,9 @@ jobs:
           --health-retries 5
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up backend
         uses: ./.github/actions/setup-backend
 
@@ -234,6 +243,9 @@ jobs:
           --health-retries 5
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up backend
         uses: ./.github/actions/setup-backend
 

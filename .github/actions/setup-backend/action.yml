@@ -1,12 +1,9 @@
 name: Setup backend
-description: Checkout the repository, install dependencies with Bun, and emit the Prisma contract.
+description: Install dependencies with Bun and emit the Prisma contract.
 
 runs:
   using: composite
   steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-
     - name: Set up Bun
       uses: oven-sh/setup-bun@v2
       with:
