@@ -408,16 +408,40 @@ bun run lint            # lint the workspace (oxlint)
 bun run lint:fix        # lint + auto-fix
 bun run format          # format the workspace (apps + SIGARRA package)
 bun run format:check    # check formatting without writing
+bun run env:check       # verify generated env.d.ts files match .env.schema
 
 # per app
-cd apps/backend  && bun run test && bun run typecheck   # bun test; emits contract then tsc
+cd apps/backend  && bun run test && bun run test:regression && bun run typecheck  # bun test; emits contract then tsc
 cd apps/frontend && bun run typecheck && bun run build  # tsc; needs the emitted contract
 cd packages/sigarra && bun run typecheck                # tsc --noEmit
 ```
 
-Before pushing, run the same checks CI runs: `bun run contract:emit` in `apps/backend`,
-`bun run typecheck` and `bun run test` there, `bun run typecheck` in `apps/frontend` and
-`packages/sigarra`, and `bun run lint` from the root. See [`.github/workflows/codeanalysis.yaml`](./.github/workflows/codeanalysis.yaml).
+Before pushing, run the same checks CI runs: `bun run env:check` and `bun run lint` from the
+root, `bun run contract:emit`, `bun run typecheck`, `bun run test`, and `bun run test:regression`
+in `apps/backend`, and `bun run typecheck` in `apps/frontend` and `packages/sigarra`.
+`bun run test:regression` fails if no `regression #` tests match.
+
+### CI jobs
+
+Pull request CI (`.github/workflows/codeanalysis.yaml`) classifies changed files first, then runs
+independent jobs in parallel:
+
+- **`changes`** — classifies the PR; docs-only PRs skip the code jobs, and drafts skip heavy jobs
+  until marked ready for review.
+- **`static`** — `bun run env:check`, backend/frontend/sigarra typechecks, `bun run lint`
+  (includes the backend layer-boundary and `process.env` rules), and `bun run format:check`.
+- **`unit`** — backend test suite plus the `test:regression` zero-match guard.
+- **`db-tests`** — Postgres 16, replays committed migrations from an empty DB and verifies the
+  schema with `db:verify --strict`, seeds demo data, then runs `tests/integration`.
+- **`prod-smoke`** — builds the `backend-prod` Docker image and boots it against seeded Postgres
+  with `NODE_ENV=production`, checking `/health`, auth protection, CORS, disabled dev login and
+  OpenAPI docs, and non-root execution.
+- **`sigarra.yaml`** — separate path-filtered check that the generated SIGARRA SDK is up to date.
+
+The aggregate **`ci-ok`** job is the single required status in branch protection: it passes when
+jobs are skipped (docs-only/frontend-only PRs) and fails on any failure or cancellation. Deploy
+preview and CodeQL also skip draft/docs-only PRs where practical, while scheduled CodeQL runs stay
+unchanged. See [`.github/workflows/codeanalysis.yaml`](./.github/workflows/codeanalysis.yaml).
 
 ## Useful commands
 

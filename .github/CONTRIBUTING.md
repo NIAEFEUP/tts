@@ -296,6 +296,7 @@ infrastructure/  ← Database repositories, external service adapters
 - Follow the project's `oxlint` and `oxfmt` configuration — run `bun run lint` and `bun run format` from the repo root.
 - Use the Prisma client (`db` from `infrastructure/database/prisma.ts`) — avoid raw SQL unless strictly necessary.
 - After editing `contract.prisma`, **always** run `bun run contract:emit` in `apps/backend`. The generated `contract.json` and `contract.d.ts` are git-ignored.
+- After editing either app's `.env.schema`, run `bun run env:check` from the repo root to regenerate and verify the generated `env.d.ts` files. Do not edit `env.d.ts` by hand.
 - New API endpoints must follow existing naming patterns in `src/interface/routes/`.
 - Document new endpoints in `apps/backend/docs/endpoints.md`.
 
@@ -311,8 +312,9 @@ infrastructure/  ← Database repositories, external service adapters
 
 - **Backend**: Add or update tests in `apps/backend/tests/`. Run with `bun run test`.
 - **Frontend**: Add or update tests in `apps/frontend/src/` (co-located `.test.tsx` files). Run with `bun run test`.
+- **Regression tests**: bugs should include a `regression #<issue>` test; `bun run test:regression` in `apps/backend` fails if no tests match the tag.
 - Backend test layout, shared helpers, and conventions: see [tech-stack.md §10 Testing](../apps/backend/docs/tech-stack.md#10-testing-bun-test) and [AGENTS.md § Testing](../AGENTS.md#testing).
-- Run the test suite before pushing.
+- Run the test suite before pushing. PR CI runs parallel `static`, `unit`, `db-tests`, and `prod-smoke` jobs gated by `ci-ok`; docs-only PRs skip the code jobs.
 
 ### Do's and Don'ts
 
@@ -335,11 +337,13 @@ bun run lint             # lint all apps (oxlint)
 bun run lint:fix         # lint + auto-fix
 bun run format           # format all apps (oxfmt)
 bun run format:check     # check formatting
+bun run env:check        # verify generated env.d.ts files match .env.schema
 
 # backend (apps/backend)
 bun run dev              # start dev server with hot reload
 bun run start            # start production server
 bun run test             # run tests
+bun run test:regression  # run regression tests tagged regression #<issue>
 bun run typecheck        # emit contract + typecheck
 bun run contract:emit    # generate Prisma contract (required after schema changes)
 bun run db:init          # create database tables (empty DB only)
