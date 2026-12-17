@@ -15,7 +15,7 @@ import {
   createSigarraScheduleSync,
   createUnconfiguredScheduleSync,
 } from '@/infrastructure/external/sigarra-schedule-sync'
-import { createSigarraClassSync } from '@/infrastructure/external/sigarra-class-sync'
+import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -67,7 +67,7 @@ export function createClassesRefresh(
   credentials: { username: string; password: string },
   override?: EnsureOccurrenceClasses,
   createReal: (credentials: { username: string; password: string }) => EnsureOccurrenceClasses = (creds) => {
-    const source = createSigarraClassSync(creds)
+    const source = createSigarraCalendarClassSync(creds)
     const store = createCatalogClassStore({ db })
     return createEnsureOccurrenceClasses({
       source,

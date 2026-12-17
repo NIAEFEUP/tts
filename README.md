@@ -285,11 +285,12 @@ bun run catalog:sync-classes --year 2026
 bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
 ```
 
-It reads two representative weeks of each occurrence's timetable from Sigarra with
-`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` and upserts `Class`, `ScheduleSlot`, `SlotClass`,
-`Professor` and `SlotProfessor` rows. It never deletes classes or student state (users, enrollments,
-exchanges, planner state, sessions), but it does prune stale schedule data for the classes Sigarra
-still reports, so reschedules do not accumulate ghost lessons. Re-running it is a no-op. Without
+It reads each occurrence's published semester calendar from Sigarra's faculty calendar API with
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` — the same source Sigarra's timetable page uses, resolved
+per faculty from the occurrence URL — and upserts `Class`, `ScheduleSlot`, `SlotClass`, `Professor`
+and `SlotProfessor` rows. It never deletes classes or student state (users, enrollments, exchanges,
+planner state, sessions), but it does prune stale schedule data for the classes Sigarra still
+reports, so reschedules do not accumulate ghost lessons. Re-running it is a no-op. Without
 `--courses` it syncs every occurrence of that academic year.
 
 ### Changing the schema
