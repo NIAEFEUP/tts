@@ -234,6 +234,42 @@ describe('sigarra calendar class sync', () => {
       ).toEqual([{ id: 191799, day: 1, room: 'B342' }])
     })
 
+    it('lets a longer event supersede a one-day event that shares its first day', () => {
+      const schedule = parseCalendarOccurrenceSchedule(
+        {
+          data: [
+            rawEvent({
+              id: 184181,
+              classes: [{ name: '1MEIC06' }],
+              start: '2026-09-22T08:30:00',
+              end: '2026-09-22T10:30:00',
+              hour_start: '08:30:00',
+              hour_end: '10:30:00',
+              first_date: '2026-09-22',
+              last_date: '2026-09-22',
+              rooms: [{ name: 'B303' }],
+            }),
+            rawEvent({
+              id: 191015,
+              classes: [{ name: '1MEIC06' }],
+              start: '2026-09-22T08:30:00',
+              end: '2026-09-22T10:30:00',
+              hour_start: '08:30:00',
+              hour_end: '10:30:00',
+              first_date: '2026-09-22',
+              last_date: '2026-12-15',
+              rooms: [{ name: 'B201' }],
+            }),
+          ],
+        },
+        584060,
+      )
+
+      expect(schedule.lessons.map((lesson) => ({ id: lesson.id, room: lesson.location }))).toEqual([
+        { id: 191015, room: 'B201' },
+      ])
+    })
+
     it('removes only the superseded class from a shared earlier event', () => {
       const schedule = parseCalendarOccurrenceSchedule(
         {

@@ -196,9 +196,10 @@ function eventMatchesOccurrence(raw: Record<string, unknown>, occurrenceId: numb
  *
  * Sigarra keeps past events in the calendar response and marks schedule or
  * room changes by ending the old event and starting a new one. An event that
- * only ran before a later event for the same class and lesson type is a
- * superseded snapshot (e.g. a first-week room change), not an extra weekly
- * slot, so it is dropped or loses the class the later event covers.
+ * ends before a later event for the same class and lesson type starts (or on
+ * the same day a longer event starts) is a superseded snapshot (e.g. a
+ * first-week room change), not an extra weekly slot, so it is dropped or
+ * loses the class the later event covers.
  */
 export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: number): OccurrenceSchedule {
   if (!isRecord(body) || !Array.isArray(body.data)) {
@@ -235,6 +236,10 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     const dayOfWeek = dayOfWeekFromDate(start)
     if (!start || dayOfWeek === null) throw new Error(`Sigarra calendar event ${id} has an invalid start date`)
 
+    // Dates are strictly validated: a missing, malformed, or reversed range
+    // fails the whole occurrence refresh instead of skipping the event, so a
+    // Sigarra contract change cannot silently drop a class. One odd event can
+    // therefore stop the update for the whole course until Sigarra fixes it.
     const firstDate = parseDateOnly(raw.first_date)
     if (!firstDate) throw new Error(`Sigarra calendar event ${id} has an invalid first date`)
     const lastDate = parseDateOnly(raw.last_date)
@@ -269,6 +274,11 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
     }
   }
 
+  // This rule intentionally treats any later event of the same class and
+  // lesson type as a replacement, even if the ranges do not overlap and could
+  // look like separate part-term sessions. Sigarra uses a new event id when a
+  // session changes slot or room; if it ever schedules two genuine sequential
+  // sessions of the same type for one class, only the later one would remain.
   const events = [...byId.values()]
   const lessons: SyncedLesson[] = []
   for (const event of events) {
@@ -278,7 +288,8 @@ export function parseCalendarOccurrenceSchedule(body: unknown, occurrenceId: num
           other.lesson.id !== event.lesson.id &&
           other.lesson.lessonType === event.lesson.lessonType &&
           other.lesson.classNames.includes(className) &&
-          other.firstDate > event.lastDate,
+          other.firstDate >= event.lastDate &&
+          other.lastDate > event.lastDate,
       )
     })
     if (classNames.length === 0) continue
