@@ -8,13 +8,67 @@ on:
       - beta
     types: [ready_for_review, synchronize, opened, reopened]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  checks:
+  changes:
     if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    name: Classify changes
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      backend: ${{ steps.filter.outputs.backend }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          docs_only=true
+          backend=false
+
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+
+            case "$file" in
+              docs/*|apps/backend/docs/*|*.md|.github/ISSUE_TEMPLATE/*) ;;
+              *) docs_only=false ;;
+            esac
+
+            case "$file" in
+              apps/backend/*|bun.lock|package.json|tsconfig.base.json|.github/workflows/*) backend=true ;;
+            esac
+          done <<< "$changed"
+
+          {
+            echo "docs_only=$docs_only"
+            echo "backend=$backend"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "docs_only=$docs_only"
+          echo "backend=$backend"
+
+  static:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     name: Typecheck & lint
     timeout-minutes: 10
@@ -23,17 +77,12 @@ jobs:
       - name: Set up backend
         uses: ./.github/actions/setup-backend
 
+      - name: Check generated env types are up to date
+        run: bun run env:check
+
       - name: Typecheck backend
         working-directory: apps/backend
         run: bun run typecheck
-
-      # The tests are the only thing that boots `createApp()`, so they are the
-      # only step that can catch runtime breakage — a module-resolution or
-      # wiring regression typechecks cleanly and still fails at boot. They
-      # need the generated contract, which the emit step above provides.
-      - name: Test backend
-        working-directory: apps/backend
-        run: bun run test
 
       - name: Typecheck frontend
         working-directory: apps/frontend
@@ -49,6 +98,29 @@ jobs:
       - name: Check formatting
         run: bun run format:check
 
+  unit:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    name: Unit tests
+    timeout-minutes: 10
+
+    steps:
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
+
+      # The tests are the only thing that boots `createApp()`, so they are the
+      # only step that can catch runtime breakage — a module-resolution or
+      # wiring regression typechecks cleanly and still fails at boot. They
+      # need the generated contract, which the setup action provides.
+      - name: Test backend
+        working-directory: apps/backend
+        run: bun run test
+
+      - name: Run regression tests
+        working-directory: apps/backend
+        run: bun run test:regression
+
   # The default test suite uses in-memory repositories. This job exercises the
   # Prisma-backed repositories and other PostgreSQL-only rules under
   # `tests/integration` against a seeded database. A second, initially empty
@@ -56,7 +128,8 @@ jobs:
   # the contract, so a schema edit without a matching migration (or a migration
   # that no longer applies) fails here too.
   db-tests:
-    if: github.event.pull_request.draft == false
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     name: Database tests
     timeout-minutes: 15
@@ -127,3 +200,18 @@ jobs:
       - name: Run database tests
         working-directory: apps/backend
         run: bun run test:db
+
+  ci-ok:
+    if: always() && github.event.pull_request.draft == false
+    needs: [changes, static, unit, db-tests]
+    runs-on: ubuntu-latest
+    name: CI passed
+    timeout-minutes: 5
+
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+      - name: All required jobs passed or were skipped
+        run: echo "CI gate passed"
