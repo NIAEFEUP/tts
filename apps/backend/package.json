@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "varlock run -- tsx watch --tsconfig tsconfig.lib.json src/main.ts",
     "start": "varlock run -- tsx --tsconfig tsconfig.lib.json src/main.ts",
+    "env:codegen": "varlock codegen",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
     "typecheck": "bun run contract:emit && tsc -b && tsc -p tsconfig.migrations.json",

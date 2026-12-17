@@ -8,6 +8,7 @@
   "scripts": {
     "prepare": "husky",
     "db:sync": "bun run --cwd apps/backend db:sync",
+    "env:check": "bun run --cwd apps/backend env:codegen && bun run --cwd apps/frontend env:codegen && git diff --exit-code -- apps/backend/src/env.d.ts apps/frontend/src/env.d.ts",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
     "format": "oxfmt .",
