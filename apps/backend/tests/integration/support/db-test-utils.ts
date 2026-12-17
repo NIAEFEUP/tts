@@ -9,6 +9,15 @@ import { db } from '@/infrastructure/database/prisma'
 // so the default `bun run test` stays database-free. `bun run test:db` sets
 // `RUN_DB_TESTS=1`; without it every suite here is reported as skipped.
 export const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1'
+
+// The default `bun run test` loads these files too and relies on the skip, so a
+// missing opt-in there is expected. When `test:db` is what started the run,
+// skipping every suite would print `0 pass` and exit 0 — fail loudly instead,
+// so a broken command cannot masquerade as a green database run.
+if (!RUN_DB_TESTS && process.env.npm_lifecycle_event === 'test:db') {
+  throw new Error('`test:db` must set RUN_DB_TESTS=1 (see apps/backend/package.json)')
+}
+
 export const describeDb = RUN_DB_TESTS ? describe : describe.skip
 
 export type OccurrenceKey = { id: number; year: number }
