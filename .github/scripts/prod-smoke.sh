@@ -72,7 +72,7 @@ echo "cors allowed origin: ok"
 curl -sS -o /dev/null -D "$blocked_headers" -X OPTIONS \
   -H "Origin: $blocked_origin" \
   -H 'Access-Control-Request-Method: GET' \
-  "$base_url/v1/auth/me" || true
+  "$base_url/v1/auth/me"
 
 if grep -iq '^access-control-allow-origin:' "$blocked_headers"; then
   echo "::error::CORS allowed an unlisted origin ($blocked_origin)" >&2

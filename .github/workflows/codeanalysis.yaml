@@ -42,25 +42,36 @@ jobs:
         run: |
           set -euo pipefail
 
-          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          changed="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
           docs_only=true
           backend=false
           docker=false
 
+          is_docs_file() {
+            local file="$1"
+            if [[ "$file" != */* && "$file" == *.md ]]; then return 0; fi
+            if [[ "$file" == docs/* ]]; then return 0; fi
+            if [[ "$file" == apps/backend/docs/* ]]; then return 0; fi
+            if [[ "$file" =~ ^apps/[^/]+/README\.md$ ]]; then return 0; fi
+            if [[ "$file" == .github/CONTRIBUTING.md ]]; then return 0; fi
+            if [[ "$file" == .github/pull_request_template.md ]]; then return 0; fi
+            if [[ "$file" == .github/ISSUE_TEMPLATE/* ]]; then return 0; fi
+            return 1
+          }
+
           while IFS= read -r file; do
             [ -z "$file" ] && continue
 
-            case "$file" in
-              docs/*|apps/backend/docs/*|*.md|.github/ISSUE_TEMPLATE/*) ;;
-              *) docs_only=false ;;
-            esac
+            if ! is_docs_file "$file"; then
+              docs_only=false
+            fi
 
             case "$file" in
               apps/backend/*|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) backend=true ;;
             esac
 
             case "$file" in
-              apps/backend/*|Dockerfile|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) docker=true ;;
+              apps/backend/*|Dockerfile|.dockerignore|apps/frontend/package.json|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) docker=true ;;
             esac
           done <<< "$changed"
 
