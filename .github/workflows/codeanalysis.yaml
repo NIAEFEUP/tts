@@ -15,32 +15,8 @@ jobs:
     name: Typecheck & lint
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-
-      - name: Cache dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      # The Prisma contract (contract.json + contract.d.ts) is git-ignored and
-      # generated, so it must be emitted before anything that imports the client.
-      # `bun run typecheck` also does this, but making the step explicit keeps CI
-      # honest: the typecheck below always runs against the current contract.
-      - name: Emit Prisma contract
-        working-directory: apps/backend
-        run: bun run contract:emit
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
 
       - name: Typecheck backend
         working-directory: apps/backend
@@ -117,28 +93,8 @@ jobs:
           --health-retries 5
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-
-      - name: Cache dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Emit Prisma contract
-        working-directory: apps/backend
-        run: bun run contract:emit
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
 
       # Applies every committed migration starting from an empty database; this
       # path fails if a migration is missing, broken, or ends on a schema that
