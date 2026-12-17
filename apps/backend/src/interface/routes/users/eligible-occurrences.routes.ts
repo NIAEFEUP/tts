@@ -1,4 +1,6 @@
 import { Elysia, t } from 'elysia'
+import { createGetEligibleOccurrences } from '@/application/use-cases/schedule/get-eligible-occurrences'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import type { EligibleOccurrenceRepository } from '@/domain/ports/eligible-occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { occurrenceWithUnitSchema } from '../catalog.schemas'
@@ -12,7 +14,7 @@ type EligibleOccurrenceRoutesDeps = {
   resolve: {}
 }
 
-export const eligibleOccurrencesRoutes = (sessions: SessionRepository) =>
+export const eligibleOccurrencesRoutes = (sessions: SessionRepository, ensureEnrollments: EnsureEnrollments) =>
   new Elysia<'/v1/users/me', EligibleOccurrenceRoutesDeps>({ prefix: '/v1/users/me' })
     .model({ ApiError: t.Object({ error: t.String(), code: t.String() }) })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
@@ -20,7 +22,11 @@ export const eligibleOccurrencesRoutes = (sessions: SessionRepository) =>
       '/eligible-occurrences',
       ({ user, repositories }) => {
         if (!user) throw httpError.unauthorized()
-        return repositories.eligibleOccurrenceRepository.findByUserId(user.id)
+        const getEligibleOccurrences = createGetEligibleOccurrences({
+          eligibleOccurrences: repositories.eligibleOccurrenceRepository,
+          ensureEnrollments,
+        })
+        return getEligibleOccurrences(user.id)
       },
       {
         response: { 200: t.Array(occurrenceWithUnitSchema), 401: 'ApiError' },

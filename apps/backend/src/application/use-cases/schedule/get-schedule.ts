@@ -1,4 +1,5 @@
 import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enrollment.repository'
+import type { EnsureEnrollments } from './ensure-enrollments'
 
 export type ScheduleEntry = {
   classId: number
@@ -7,8 +8,13 @@ export type ScheduleEntry = {
   slots: StudentEnrollment['class']['slots']
 }
 
-export function createGetSchedule(deps: { enrollments: EnrollmentRepository }) {
+export function createGetSchedule(deps: {
+  enrollments: EnrollmentRepository
+  /** Runs before the read so a first visit is synced from Sigarra instead of empty. */
+  ensureEnrollments?: EnsureEnrollments
+}) {
   return async function getSchedule(userId: string): Promise<ScheduleEntry[]> {
+    await deps.ensureEnrollments?.(userId)
     const enrollments = await deps.enrollments.findByUserId(userId)
 
     return enrollments.map(({ occurrence, class: classRow }) => ({

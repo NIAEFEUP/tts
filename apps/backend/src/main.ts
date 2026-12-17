@@ -16,6 +16,7 @@ import {
   createUnconfiguredScheduleSync,
 } from '@/infrastructure/external/sigarra-schedule-sync'
 import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
+import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -103,6 +104,10 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
   const sigarraDirect = createSigarraDirectAuth()
   // The same Sigarra account backs the dev login, schedule refresh and lazy class refresh.
   const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
+  const ensureEnrollments = createEnsureEnrollments({
+    sync: scheduleSync,
+    enrollments: repositories.enrollmentRepository,
+  })
   const classesRefresh = createClassesRefresh(config.devAccount, dependencies.classesRefresh)
 
   const app = new Elysia({ adapter: 'Bun' in globalThis ? undefined : node() })
@@ -130,6 +135,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         sigarraDirect,
         config,
         scheduleSync,
+        ensureEnrollments,
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
       }),

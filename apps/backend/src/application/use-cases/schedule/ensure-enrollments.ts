@@ -1,0 +1,64 @@
+import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+
+/** Ensures a student has saved enrollments, syncing them from Sigarra on first visit. */
+export type EnsureEnrollments = (userId: string) => Promise<void>
+
+export type EnsureEnrollmentsDeps = {
+  sync: ScheduleSync
+  enrollments: Pick<EnrollmentRepository, 'findByUserId' | 'replaceForUser'>
+  log?: Pick<Console, 'warn'>
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/**
+ * First-visit backfill: a student with no `Enrollment` rows is synced from
+ * Sigarra and the result saved before the schedule is read, so the exchange
+ * page is never empty for someone who was never synced.
+ *
+ * Sync failures never reach the caller: the read routes keep serving the
+ * currently stored (empty) state and the next visit retries, since nothing
+ * was written. Concurrent callers for the same student share one fetch, so
+ * the schedule and eligible-occurrences requests the exchange page fires in
+ * parallel do not hit Sigarra twice.
+ */
+export function createEnsureEnrollments({
+  sync,
+  enrollments,
+  log = console,
+}: EnsureEnrollmentsDeps): EnsureEnrollments {
+  const inFlight = new Map<string, Promise<void>>()
+
+  async function syncOnce(userId: string): Promise<void> {
+    try {
+      const current = await enrollments.findByUserId(userId)
+      if (current.length > 0) return
+
+      const latest = await sync.fetchEnrollments(userId)
+      // Nothing to save: the rows are already empty, and an empty answer is not
+      // a reason to write anything.
+      if (latest.length === 0) return
+
+      const result = await enrollments.replaceForUser(userId, latest)
+      if (result.kind === 'missing-classes') {
+        log.warn(
+          `Auto schedule sync for user ${userId} found ${result.missing.length} class(es) missing from the catalog; enrollments left untouched`,
+        )
+      }
+    } catch (error) {
+      log.warn(`Auto schedule sync failed for user ${userId}: ${messageOf(error)}`)
+    }
+  }
+
+  return (userId) => {
+    const pending = inFlight.get(userId)
+    if (pending) return pending
+
+    const promise = syncOnce(userId).finally(() => {
+      if (inFlight.get(userId) === promise) inFlight.delete(userId)
+    })
+    inFlight.set(userId, promise)
+    return promise
+  }
+}

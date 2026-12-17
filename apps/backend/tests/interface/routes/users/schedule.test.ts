@@ -79,6 +79,93 @@ describe('schedule routes', () => {
     expect(body).toEqual([])
   })
 
+  it('syncs from Sigarra on first visit when the student has no stored enrollments yet', async () => {
+    let synced = false
+    let fetches = 0
+    const replacements: Array<{ userId: string; enrollments: unknown }> = []
+    const { get: getFirstVisit } = createUsersApp(
+      {
+        findByUserId: async () => (synced ? enrollments : []),
+        replaceForUser: async (userId, fetched) => {
+          replacements.push({ userId, enrollments: fetched })
+          synced = true
+          return { kind: 'replaced', written: fetched.length }
+        },
+      },
+      undefined,
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async (userId) => {
+          expect(userId).toBe(TEST_USER.id)
+          fetches++
+          return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+        },
+      },
+    )
+
+    const { status, body } = await getFirstVisit('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(fetches).toBe(1)
+    expect(replacements).toEqual([
+      {
+        userId: TEST_USER.id,
+        enrollments: [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }],
+      },
+    ])
+    expect(body).toEqual(expect.arrayContaining([expect.objectContaining({ classId: 678, className: '1LEIC01' })]))
+  })
+
+  it('does not hit Sigarra when the student already has stored enrollments', async () => {
+    let fetches = 0
+    const { get: getExisting } = createUsersApp(
+      { findByUserId: async () => enrollments },
+      undefined,
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async () => {
+          fetches++
+          return []
+        },
+      },
+    )
+
+    const { status, body } = await getExisting('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(fetches).toBe(0)
+    expect((body as unknown[]).length).toBe(1)
+  })
+
+  it('answers an empty list instead of failing when the first-visit sync fails', async () => {
+    let replaces = 0
+    const { get: getFailingSync } = createUsersApp(
+      {
+        findByUserId: async () => [],
+        replaceForUser: async () => {
+          replaces++
+          return { kind: 'replaced', written: 0 }
+        },
+      },
+      undefined,
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    )
+
+    const { status, body } = await getFailingSync('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(body).toEqual([])
+    expect(replaces).toBe(0)
+  })
+
   it('keeps the enrollment order and serialises locations and professors', async () => {
     const second: StudentEnrollment = {
       occurrence: {

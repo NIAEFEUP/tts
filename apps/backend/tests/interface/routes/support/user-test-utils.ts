@@ -34,8 +34,12 @@ export function createUsersApp(
   eligibleOccurrenceRepository: Partial<EligibleOccurrenceRepository> = { findByUserId: async () => [] },
   exchangeRepository: Partial<ExchangeRepository> = {},
   sessionUser: AuthUser = TEST_USER,
+  // Defaults to an empty Sigarra answer so tests that do not care about the
+  // first-visit auto sync never log an "unconfigured" warning.
+  scheduleSync: ScheduleSync = { fetchEnrollments: async () => [] },
 ) {
   const app = createApp({
+    scheduleSync,
     repositories: {
       enrollmentRepository: {
         sharesOccurrence: async () => false,

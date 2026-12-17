@@ -723,6 +723,13 @@ enrollments: one item per enrolled class, with the occurrence year and semester,
 page (`url`), the course-unit details and the class's schedule slots (each with its professors).
 A missing or invalid session returns `401 unauthorized`.
 
+On a student's first visit (no stored enrollments yet), the route syncs their
+class assignments from Sigarra and saves them before answering, so the schedule
+is populated without a manual refresh. A sync failure or unmatched catalog class
+is logged and leaves the response as the currently stored (empty) data; the next
+visit retries. Students with stored enrollments are served from the database
+without calling Sigarra.
+
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so
 the client can render them without sorting. `dayOfWeek` is `0` for Sunday;
@@ -792,7 +799,9 @@ empty set. Tests inject a fake `ScheduleSync`.
 
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
 academic year (newest first), then occurrence id. A missing or invalid session
-returns `401 unauthorized`.
+returns `401 unauthorized`. Like the schedule route, a student with no stored
+enrollments yet is synced from Sigarra first; a concurrent schedule request
+shares that same fetch.
 
 ```json
 [

@@ -50,6 +50,41 @@ describe('eligible occurrences routes', () => {
     expect(body).toEqual([])
   })
 
+  it('syncs enrollments on first visit and collapses the parallel schedule request into one fetch', async () => {
+    let synced = false
+    let fetches = 0
+
+    const { get: getFirstVisit } = createUsersApp(
+      {
+        findByUserId: async () => [],
+        replaceForUser: async () => {
+          synced = true
+          return { kind: 'replaced', written: 1 }
+        },
+      },
+      { findByUserId: async () => (synced ? occurrences : []) },
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async () => {
+          fetches++
+          return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+        },
+      },
+    )
+
+    const [scheduleResponse, eligibleResponse] = await Promise.all([
+      getFirstVisit('/v1/users/me/schedule'),
+      getFirstVisit(PATH),
+    ])
+
+    expect(fetches).toBe(1)
+    expect(synced).toBe(true)
+    expect(scheduleResponse.status).toBe(200)
+    expect(eligibleResponse.status).toBe(200)
+    expect(eligibleResponse.body).toEqual(occurrences)
+  })
+
   it('requires a valid session cookie', async () => {
     for (const cookie of [null, 'session=invalid-session']) {
       const { status, body } = await get(PATH, { cookie })
