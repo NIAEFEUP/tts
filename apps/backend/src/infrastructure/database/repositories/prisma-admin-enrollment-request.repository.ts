@@ -1,3 +1,4 @@
+import { Temporal } from 'temporal-polyfill'
 import type {
   AdminEnrollmentRequest,
   AdminEnrollmentRequestDecision,
@@ -193,7 +194,7 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         // The accepted decision owns the student's local enrollment state now,
         // even when it leaves zero rows (a drop). Stamp the first-visit marker
         // so a routine schedule read does not re-import the dropped class.
-        await tx.orm.public.User.where({ id: row.userId }).update({ enrollmentsSyncedAt: new Date() })
+        await tx.orm.public.User.where({ id: row.userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
 
         const updated = await tx.orm.public.EnrollmentRequest.where({ id })
           .select(...REQUEST_COLUMNS)

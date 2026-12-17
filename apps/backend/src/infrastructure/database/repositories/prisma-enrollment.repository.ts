@@ -1,3 +1,4 @@
+import { Temporal } from 'temporal-polyfill'
 import type {
   EnrollmentRepository,
   FillEnrollmentsResult,
@@ -232,7 +233,7 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         // Even an empty replacement is an initialized, authoritative result:
         // stamping the marker keeps first-visit auto-sync from restoring rows
         // the student/refresh intentionally removed.
-        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: new Date() })
+        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
 
         return { kind: 'replaced', written: classIds.size }
       })
@@ -261,7 +262,7 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         if (classIds.size > 0) {
           await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
         }
-        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: new Date() })
+        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
 
         return { kind: 'filled', written: classIds.size }
       })

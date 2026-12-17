@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
+import { Temporal } from 'temporal-polyfill'
 
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
@@ -121,7 +122,7 @@ describeDb('enrollment repository replaceForUser', () => {
   it('skips a synced student whose schedule is legitimately empty', async () => {
     await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
     // An accepted drop/refresh to empty stamps the marker while leaving no rows.
-    await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: new Date() })
+    await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
 
     expect(await enrollments.hasSyncedEnrollments(USER_ID)).toBe(true)
     expect(await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])).toEqual({
