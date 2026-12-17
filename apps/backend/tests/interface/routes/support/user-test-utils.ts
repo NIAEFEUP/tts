@@ -21,7 +21,7 @@ import type { ApiResponse, RequestOptions } from './http-test-utils'
 // no listener and no database. `student-test-utils` builds on `createGet`.
 // The request itself is built by `http-test-utils`.
 
-type GetOptions = Pick<RequestOptions, 'cookie'>
+type GetOptions = Pick<RequestOptions, 'cookie' | 'headers'>
 
 /** A `get(path)` bound to `app`, signed in as the test session unless told otherwise. */
 export function createGet(app: App) {
@@ -50,8 +50,9 @@ export function createUsersApp(
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
         isEnrolledInClass: async () => false,
+        hasSyncedEnrollments: async () => true,
         replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
-        fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
+        fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
         ...enrollmentRepository,
       },
       eligibleOccurrenceRepository: {
@@ -105,7 +106,8 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
-    fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
     replaceForUser: async (userId, enrollments) => {
       replacements.push({ userId, enrollments })
       return result
@@ -124,10 +126,13 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
  */
 export function createFakeEnrollmentSync({
   read = () => [],
+  hasSynced = () => read().length > 0,
   fillResult,
   onFill,
 }: {
   read?: () => StudentEnrollment[]
+  /** Defaults to "initialized once rows exist", mirroring the real marker. */
+  hasSynced?: () => boolean
   fillResult?: FillEnrollmentsResult | ((userId: string, enrollments: ScheduleEnrollment[]) => FillEnrollmentsResult)
   onFill?: (userId: string, enrollments: ScheduleEnrollment[]) => void
 } = {}) {
@@ -138,6 +143,7 @@ export function createFakeEnrollmentSync({
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
+    hasSyncedEnrollments: async () => hasSynced(),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async (userId, enrollments) => {
       fills.push({ userId, enrollments })

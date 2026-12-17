@@ -86,6 +86,32 @@ describe('eligible occurrences routes', () => {
     expect(eligibleResponse.body).toEqual(occurrences)
   })
 
+  it('does not backfill on a cross-site top-level navigation', async () => {
+    let fetches = 0
+    const { repository, fills } = createFakeEnrollmentSync()
+    const { get: getNavigation } = createUsersApp(
+      repository,
+      { findByUserId: async () => occurrences },
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async () => {
+          fetches++
+          return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+        },
+      },
+    )
+
+    const { status, body } = await getNavigation(PATH, {
+      headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+    })
+
+    expect(status).toBe(200)
+    expect(body).toEqual(occurrences)
+    expect(fetches).toBe(0)
+    expect(fills).toEqual([])
+  })
+
   it('requires a valid session cookie', async () => {
     for (const cookie of [null, 'session=invalid-session']) {
       const { status, body } = await get(PATH, { cookie })

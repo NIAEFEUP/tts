@@ -58,6 +58,14 @@ model User {
 
   createdAt DateTime @default(now())
 
+  // First-visit enrollment backfill marker, not a cache TTL: null means the
+  // student's schedule has never been initialized locally, so the next
+  // schedule/eligibility read may import it from Sigarra. Any authoritative
+  // local write (auto-fill, manual refresh, accepted admin request) stamps it,
+  // including when the write leaves zero rows, so a legitimately empty
+  // schedule is never mistaken for an uninitialized account and restored.
+  enrollmentsSyncedAt DateTime?
+
   enrollments            Enrollment[]
   exchangesCreated       ExchangeRequest[]     @relation("ExchangeCreator")
   exchangesTargeted      ExchangeRequest[]     @relation("ExchangeTarget")

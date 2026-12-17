@@ -332,6 +332,8 @@ describeDb('admin enrollment request repository against the database', () => {
       userName: 'Student Test',
     })
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    const user = await db.orm.public.User.where({ id: STUDENT_ID }).select('enrollmentsSyncedAt').first()
+    expect(user?.enrollmentsSyncedAt ?? null).not.toBeNull()
   })
 
   it('accepts a request that is awaiting information', async () => {
@@ -369,6 +371,10 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(decision.kind).toBe('ok')
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
     expect(await enrollmentsOf(OTHER_STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    // The accepted drop owns the student's schedule locally: stamp the
+    // first-visit marker so a routine GET does not restore the dropped class.
+    const user = await db.orm.public.User.where({ id: STUDENT_ID }).select('enrollmentsSyncedAt').first()
+    expect(user?.enrollmentsSyncedAt ?? null).not.toBeNull()
   })
 
   it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {

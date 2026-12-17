@@ -97,6 +97,7 @@ function createDeps({
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async (userId) => enrolledUserIds.includes(userId),
     replaceForUser: fail,
+    hasSyncedEnrollments: fail,
     fillForUserIfEmpty: fail,
   }
 

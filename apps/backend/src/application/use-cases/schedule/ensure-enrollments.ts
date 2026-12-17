@@ -6,7 +6,7 @@ export type EnsureEnrollments = (userId: string) => Promise<void>
 
 export type EnsureEnrollmentsDeps = {
   sync: ScheduleSync
-  enrollments: Pick<EnrollmentRepository, 'findByUserId' | 'fillForUserIfEmpty'>
+  enrollments: Pick<EnrollmentRepository, 'hasSyncedEnrollments' | 'fillForUserIfEmpty'>
   log?: Pick<Console, 'warn'>
 }
 
@@ -32,17 +32,18 @@ export function createEnsureEnrollments({
 
   async function syncOnce(userId: string): Promise<void> {
     try {
-      const current = await enrollments.findByUserId(userId)
-      if (current.length > 0) return
+      // A student with zero rows may still be initialized (accepted drop or a
+      // refresh to empty): the marker tells that apart from a first visit.
+      if (await enrollments.hasSyncedEnrollments(userId)) return
 
       const latest = await sync.fetchEnrollments(userId)
       // Nothing to save: the rows are already empty, and an empty answer is not
       // a reason to write anything.
       if (latest.length === 0) return
 
-      // Conditional insert: an explicit refresh or admin-accepted enrollment
-      // may have written rows while the Sigarra fetch was in flight. Those
-      // decisions win over the first-visit backfill.
+      // Conditional insert: an explicit refresh or admin-accepted decision may
+      // have initialized the student while the Sigarra fetch was in flight.
+      // Those decisions win over the first-visit backfill.
       const result = await enrollments.fillForUserIfEmpty(userId, latest)
       if (result.kind === 'missing-classes') {
         log.warn(

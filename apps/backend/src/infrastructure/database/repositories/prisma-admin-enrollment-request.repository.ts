@@ -142,6 +142,14 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         // Scope first, so an admin outside the scope cannot learn the state of the request.
         if (!isDecidable(row)) return { kind: 'not-pending' }
 
+        // Serialize with first-visit auto-sync and manual refreshes for this
+        // student. Locking the user row here (before the existing-enrollment
+        // read below) makes either writer observe the other's committed rows,
+        // so an enrolling acceptance cannot add a second class to an
+        // occurrence that a concurrent backfill just filled.
+        const user = await tx.orm.public.User.where({ id: row.userId }).forNoKeyUpdate().select('id').first()
+        if (!user) throw new Error(`User ${row.userId} not found`)
+
         // Load the classes of each occurrence once and reuse them below.
         const plans = []
         for (const option of options) {
@@ -181,6 +189,11 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
               .deleteAndCount()
           }
         }
+
+        // The accepted decision owns the student's local enrollment state now,
+        // even when it leaves zero rows (a drop). Stamp the first-visit marker
+        // so a routine schedule read does not re-import the dropped class.
+        await tx.orm.public.User.where({ id: row.userId }).update({ enrollmentsSyncedAt: new Date() })
 
         const updated = await tx.orm.public.EnrollmentRequest.where({ id })
           .select(...REQUEST_COLUMNS)

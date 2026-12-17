@@ -61,7 +61,8 @@ export function createFakeEnrollments(byUser: Record<string, StudentEnrollment[]
     isEnrolledInClass: async (userId, classId) =>
       (byUser[userId] ?? []).some((enrollment) => enrollment.class.id === classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
-    fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 
   return { repository, sharesOccurrenceCalls }

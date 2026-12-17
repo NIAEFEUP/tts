@@ -6,6 +6,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import { scheduleEntrySchema } from './schemas'
 import { httpError } from '@/interface/errors/errors'
+import { allowsAutoSync } from '@/interface/middleware/auto-sync-guard'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 
 export type ScheduleRoutesDeps = {
@@ -26,11 +27,11 @@ export const scheduleRoutes = ({ sessions, ensureEnrollments }: ScheduleRoutesDe
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .get(
       '/schedule',
-      ({ user, repositories }) => {
+      ({ user, repositories, request }) => {
         if (!user) throw httpError.unauthorized()
         const getSchedule = createGetSchedule({
           enrollments: repositories.enrollmentRepository,
-          ensureEnrollments,
+          ensureEnrollments: allowsAutoSync(request) ? ensureEnrollments : undefined,
         })
         return getSchedule(user.id)
       },

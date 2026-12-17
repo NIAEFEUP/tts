@@ -96,7 +96,9 @@ describe('schedule routes', () => {
       },
     })
 
-    const { status, body } = await getFirstVisit('/v1/users/me/schedule')
+    const { status, body } = await getFirstVisit('/v1/users/me/schedule', {
+      headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
+    })
 
     expect(status).toBe(200)
     expect(fetches).toBe(1)
@@ -129,6 +131,47 @@ describe('schedule routes', () => {
     expect(status).toBe(200)
     expect(fetches).toBe(0)
     expect((body as unknown[]).length).toBe(1)
+  })
+
+  it('does not sync a student whose marker is stamped even if the schedule is empty', async () => {
+    let fetches = 0
+    const { repository, fills } = createFakeEnrollmentSync({
+      read: () => [],
+      hasSynced: () => true,
+    })
+    const { get: getSyncedEmpty } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        fetches++
+        return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+      },
+    })
+
+    const { status, body } = await getSyncedEmpty('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(body).toEqual([])
+    expect(fetches).toBe(0)
+    expect(fills).toEqual([])
+  })
+
+  it('does not backfill on a cross-site top-level navigation', async () => {
+    let fetches = 0
+    const { repository, fills } = createFakeEnrollmentSync()
+    const { get: getNavigation } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        fetches++
+        return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+      },
+    })
+
+    const { status, body } = await getNavigation('/v1/users/me/schedule', {
+      headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+    })
+
+    expect(status).toBe(200)
+    expect(body).toEqual([])
+    expect(fetches).toBe(0)
+    expect(fills).toEqual([])
   })
 
   it('answers an empty list instead of failing when the first-visit sync fails', async () => {

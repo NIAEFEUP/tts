@@ -201,6 +201,17 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
       })
     },
 
+    async hasSyncedEnrollments(userId) {
+      const user = await db.orm.public.User.where({ id: userId }).select('enrollmentsSyncedAt').first()
+      // A missing user row is not an account to initialize; let the route's
+      // regular read path answer for it.
+      if (!user) return true
+      if (user.enrollmentsSyncedAt !== null) return true
+
+      const enrollment = await db.orm.public.Enrollment.where({ userId }).select('classId').first()
+      return enrollment !== null
+    },
+
     async replaceForUser(userId, enrollments) {
       return db.transaction(async (tx): Promise<ReplaceEnrollmentsResult> => {
         // Serialize refreshes for the same student. Without the lock, two
@@ -218,6 +229,10 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         if (classIds.size > 0) {
           await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
         }
+        // Even an empty replacement is an initialized, authoritative result:
+        // stamping the marker keeps first-visit auto-sync from restoring rows
+        // the student/refresh intentionally removed.
+        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: new Date() })
 
         return { kind: 'replaced', written: classIds.size }
       })
@@ -230,11 +245,15 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         // manual refresh or another backfill) can interleave between the
         // emptiness check below and our insert. `forNoKeyUpdate` used by
         // replaceForUser also conflicts with it, so refreshes serialize here.
-        const user = await tx.orm.public.User.where({ id: userId }).forUpdate().select('id').first()
+        const user = await tx.orm.public.User.where({ id: userId })
+          .forUpdate()
+          .select('id', 'enrollmentsSyncedAt')
+          .first()
         if (!user) throw new Error(`User ${userId} not found`)
+        if (user.enrollmentsSyncedAt !== null) return { kind: 'skipped' }
 
         const existing = await tx.orm.public.Enrollment.where({ userId }).select('classId').first()
-        if (existing) return { kind: 'not-empty' }
+        if (existing) return { kind: 'skipped' }
 
         const { classIds, missing } = await resolveClassIds(tx, enrollments)
         if (missing.length > 0) return { kind: 'missing-classes', missing }
@@ -242,6 +261,7 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         if (classIds.size > 0) {
           await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
         }
+        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: new Date() })
 
         return { kind: 'filled', written: classIds.size }
       })

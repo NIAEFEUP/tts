@@ -4,6 +4,7 @@ import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-
 import type { EligibleOccurrenceRepository } from '@/domain/ports/eligible-occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { occurrenceWithUnitSchema } from '../catalog.schemas'
+import { allowsAutoSync } from '@/interface/middleware/auto-sync-guard'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { httpError } from '@/interface/errors/errors'
 
@@ -20,11 +21,11 @@ export const eligibleOccurrencesRoutes = (sessions: SessionRepository, ensureEnr
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .get(
       '/eligible-occurrences',
-      ({ user, repositories }) => {
+      ({ user, repositories, request }) => {
         if (!user) throw httpError.unauthorized()
         const getEligibleOccurrences = createGetEligibleOccurrences({
           eligibleOccurrences: repositories.eligibleOccurrenceRepository,
-          ensureEnrollments,
+          ensureEnrollments: allowsAutoSync(request) ? ensureEnrollments : undefined,
         })
         return getEligibleOccurrences(user.id)
       },

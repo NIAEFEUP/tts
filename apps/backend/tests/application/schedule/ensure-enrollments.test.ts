@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
-import type { FillEnrollmentsResult, StudentEnrollment } from '@/domain/ports/enrollment.repository'
+import type { FillEnrollmentsResult } from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 
 const latest: ScheduleEnrollment[] = [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
@@ -11,7 +11,7 @@ const noopLog = { warn: () => {} }
 describe('ensure enrollments use case', () => {
   it('syncs and saves enrollments when the student has none yet', async () => {
     let fetches = 0
-    const replaced: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
+    const filled: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
 
     const ensure = createEnsureEnrollments({
       sync: {
@@ -22,9 +22,9 @@ describe('ensure enrollments use case', () => {
         },
       },
       enrollments: {
-        findByUserId: async () => [],
+        hasSyncedEnrollments: async () => false,
         fillForUserIfEmpty: async (userId, enrollments) => {
-          replaced.push({ userId, enrollments })
+          filled.push({ userId, enrollments })
           return { kind: 'filled', written: 1 }
         },
       },
@@ -34,13 +34,12 @@ describe('ensure enrollments use case', () => {
     await ensure('202012345')
 
     expect(fetches).toBe(1)
-    expect(replaced).toEqual([{ userId: '202012345', enrollments: latest }])
+    expect(filled).toEqual([{ userId: '202012345', enrollments: latest }])
   })
 
-  it('does not fetch when the student already has enrollments', async () => {
+  it('does not fetch when the student is already initialized, even with zero rows', async () => {
     let fetches = 0
-    let replaces = 0
-    const existing = [{ occurrence: {}, class: {} } as unknown as StudentEnrollment]
+    let fills = 0
 
     const ensure = createEnsureEnrollments({
       sync: {
@@ -50,9 +49,9 @@ describe('ensure enrollments use case', () => {
         },
       },
       enrollments: {
-        findByUserId: async () => existing,
+        hasSyncedEnrollments: async () => true,
         fillForUserIfEmpty: async () => {
-          replaces++
+          fills++
           return { kind: 'filled', written: 1 }
         },
       },
@@ -62,11 +61,11 @@ describe('ensure enrollments use case', () => {
     await ensure('202012345')
 
     expect(fetches).toBe(0)
-    expect(replaces).toBe(0)
+    expect(fills).toBe(0)
   })
 
   it('keeps serving when Sigarra fails and writes nothing', async () => {
-    let replaces = 0
+    let fills = 0
     const warnings: string[] = []
 
     const ensure = createEnsureEnrollments({
@@ -76,9 +75,9 @@ describe('ensure enrollments use case', () => {
         },
       },
       enrollments: {
-        findByUserId: async () => [],
+        hasSyncedEnrollments: async () => false,
         fillForUserIfEmpty: async () => {
-          replaces++
+          fills++
           return { kind: 'filled', written: 1 }
         },
       },
@@ -87,20 +86,20 @@ describe('ensure enrollments use case', () => {
 
     await ensure('202012345')
 
-    expect(replaces).toBe(0)
+    expect(fills).toBe(0)
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('Sigarra is down')
   })
 
   it('does not write when Sigarra returns no assignments', async () => {
-    let replaces = 0
+    let fills = 0
 
     const ensure = createEnsureEnrollments({
       sync: { fetchEnrollments: async () => [] },
       enrollments: {
-        findByUserId: async () => [],
+        hasSyncedEnrollments: async () => false,
         fillForUserIfEmpty: async () => {
-          replaces++
+          fills++
           return { kind: 'filled', written: 0 }
         },
       },
@@ -109,17 +108,17 @@ describe('ensure enrollments use case', () => {
 
     await ensure('202012345')
 
-    expect(replaces).toBe(0)
+    expect(fills).toBe(0)
   })
 
-  it('does nothing when rows appeared while the fetch was in flight', async () => {
+  it('does nothing when the student became initialized while the fetch was in flight', async () => {
     const warnings: string[] = []
 
     const ensure = createEnsureEnrollments({
       sync: { fetchEnrollments: async () => latest },
       enrollments: {
-        findByUserId: async () => [],
-        fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
+        hasSyncedEnrollments: async () => false,
+        fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
       },
       log: { warn: (message) => warnings.push(message) },
     })
@@ -136,7 +135,7 @@ describe('ensure enrollments use case', () => {
     const ensure = createEnsureEnrollments({
       sync: { fetchEnrollments: async () => latest },
       enrollments: {
-        findByUserId: async () => [],
+        hasSyncedEnrollments: async () => false,
         fillForUserIfEmpty: async () => missing,
       },
       log: { warn: (message) => warnings.push(message) },
@@ -164,7 +163,7 @@ describe('ensure enrollments use case', () => {
         },
       },
       enrollments: {
-        findByUserId: async () => [],
+        hasSyncedEnrollments: async () => false,
         fillForUserIfEmpty: async () => ({ kind: 'filled', written: 1 }),
       },
       log: noopLog,
