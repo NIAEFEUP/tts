@@ -922,3 +922,54 @@ add it and a case before executing.
 - [ ] admin: 4 list tabs × 4 card types × 3 actions × filters/pagination × period CRUD
 - [ ] all backend endpoints and error codes in `04-api-checklist.md`
 - [ ] 5 viewports, 3 browsers, 2 auth modes, 3 flag combinations
+
+---
+
+## 11. Beta refresh audit nodes (`origin/beta` @ `e8ca7a6a`, 2026-12-17)
+
+Proposed by `audit/beta-refresh-e8ca7a6a.md` §1 and used by `audit/beta-refresh-cases.csv`; see the addendum for descriptions, evidence and variant mapping.
+
+| Node                   | Parent        |
+| ---------------------- | ------------- |
+| `API.catalog.classes`  | `API.catalog` |
+| `API.catalog.calendar` | `API.catalog` |
+| `API.catalog.cli`      | `API.catalog` |
+| `API.catalog.periods`  | `API.catalog` |
+| `API.user.lookup`      | `API.user`    |
+| `API.admin.enrollment` | `API.admin`   |
+| `API.session`          | `API.auth`    |
+| `G.0.5`                | `G.0`         |
+| `G.1.2.1`              | `G.1.2`       |
+| `G.1.2.2`              | `G.1.2`       |
+| `G.1.4.1`              | `G.1.4`       |
+| `G.1.4.2`              | `G.1.4`       |
+| `G.1.4.3`              | `G.1.4`       |
+| `G.1.4.4`              | `G.1.4`       |
+| `G.1.5.1`              | `G.1.5`       |
+| `G.1.1.1`              | `G.1.1`       |
+| `G.1.1.2`              | `G.1.1`       |
+| `G.2.4`                | `G.2`         |
+| `PL.4.6`               | `PL.4`        |
+| `EX.V.6.1`             | `EX.V.6`      |
+| `EX.V.6.2`             | `EX.V.6`      |
+| `EX.V.7.1`             | `EX.V.7`      |
+| `EX.V.8.1`             | `EX.V.8`      |
+| `EX.V.8.2`             | `EX.V.8`      |
+| `EX.CR.7.1`            | `EX.CR.7`     |
+| `EX.CR.7.2`            | `EX.CR.7`     |
+| `EX.EN.2.1`            | `EX.EN.2`     |
+| `EX.EN.6`              | `EX.EN`       |
+| `EX.V.4.1`             | `EX.V.4`      |
+| `EX.SC.4.1`            | `EX.SC.4`     |
+| `AD.2.LOOKUP`          | `AD.2`        |
+| `AD.2.ACTIONS`         | `AD.2`        |
+| `AD.2.LIST`            | `AD.2`        |
+| `AD.3.COURSE`          | `AD.3`        |
+| `AD.3.OCCURRENCE`      | `AD.3`        |
+| `AD.3.EDIT`            | `AD.3`        |
+| `AD.4.STATS`           | `AD.4`        |
+| `SYS.syncClasses`      | `SYS`         |
+| `SYS.seed`             | `SYS`         |
+| `XC.calendar`          | `XC.data`     |
+| `ST.deploy`            | `root`        |
+| `ST.seo`               | `ST` / Layout |

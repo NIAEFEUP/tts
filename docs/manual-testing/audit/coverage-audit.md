@@ -1,5 +1,7 @@
 # Coverage audit — `docs/manual-testing` manual test pack
 
+> **Superseded snapshot:** this audit targets beta `9681ecc5`. See `beta-refresh-e8ca7a6a.md` + `beta-refresh-cases.csv` (2026-12-17) for the refreshed audit on `origin/beta` `e8ca7a6a` (adds #1077 lazy class refresh and #1079 faculty-calendar class sync).
+
 > Read-only audit. No product code, no existing pack file, issue, or PR was edited. Deliverables are this file and the three companions under `docs/manual-testing/audit/`. Every "covered" claim below is tied to an existing case ID; no case ID means no coverage.
 
 ## 0. Verdict
