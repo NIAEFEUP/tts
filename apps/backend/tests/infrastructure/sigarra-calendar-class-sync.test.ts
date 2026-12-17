@@ -160,6 +160,186 @@ describe('sigarra calendar class sync', () => {
     ])
   })
 
+  it('keeps simultaneous lessons for the same class and type when their date ranges overlap', () => {
+    const schedule = parseCalendarOccurrenceSchedule(
+      {
+        data: [
+          rawEvent({
+            id: 20,
+            start: '2026-09-17T09:30:00',
+            end: '2026-09-17T10:30:00',
+            hour_start: '09:30:00',
+            hour_end: '10:30:00',
+            rooms: [{ name: 'B017' }],
+          }),
+          rawEvent({
+            id: 21,
+            start: '2026-09-17T10:30:00',
+            end: '2026-09-17T12:30:00',
+            hour_start: '10:30:00',
+            hour_end: '12:30:00',
+            rooms: [{ name: 'B115' }],
+          }),
+        ],
+      },
+      584060,
+    )
+
+    expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([20, 21])
+  })
+
+  it('keeps overlapping events that only share an endpoint day', () => {
+    const schedule = parseCalendarOccurrenceSchedule(
+      {
+        data: [
+          rawEvent({
+            id: 22,
+            start: '2026-09-17T09:00:00',
+            end: '2026-09-17T10:00:00',
+            hour_start: '09:00:00',
+            hour_end: '10:00:00',
+            first_date: '2026-09-17',
+            last_date: '2026-10-01',
+            rooms: [{ name: 'B017' }],
+          }),
+          rawEvent({
+            id: 23,
+            start: '2026-10-01T11:00:00',
+            end: '2026-10-01T12:00:00',
+            hour_start: '11:00:00',
+            hour_end: '12:00:00',
+            first_date: '2026-10-01',
+            last_date: '2026-12-17',
+            rooms: [{ name: 'B115' }],
+          }),
+        ],
+      },
+      584060,
+    )
+
+    expect(schedule.lessons.map((lesson) => lesson.id)).toEqual([22, 23])
+  })
+
+  // https://github.com/NIAEFEUP/tts/issues/1083
+  describe('regression #1083', () => {
+    it('drops earlier events superseded by a later event for the same class and lesson type', () => {
+      const schedule = parseCalendarOccurrenceSchedule(
+        {
+          data: [
+            rawEvent({
+              id: 183207,
+              start: '2026-09-16T14:00:00',
+              end: '2026-09-16T17:00:00',
+              hour_start: '14:00:00',
+              hour_end: '17:00:00',
+              first_date: '2026-09-16',
+              last_date: '2026-09-23',
+              rooms: [{ name: 'B223' }],
+            }),
+            rawEvent({
+              id: 191236,
+              start: '2026-09-28T15:00:00',
+              end: '2026-09-28T18:00:00',
+              hour_start: '15:00:00',
+              hour_end: '18:00:00',
+              first_date: '2026-09-28',
+              last_date: '2026-10-05',
+              rooms: [{ name: 'B115' }],
+            }),
+            rawEvent({
+              id: 191799,
+              start: '2026-10-12T15:00:00',
+              end: '2026-10-12T18:00:00',
+              hour_start: '15:00:00',
+              hour_end: '18:00:00',
+              first_date: '2026-10-12',
+              last_date: '2026-12-14',
+              rooms: [{ name: 'B342' }],
+            }),
+          ],
+        },
+        584060,
+      )
+
+      expect(
+        schedule.lessons.map((lesson) => ({ id: lesson.id, day: lesson.dayOfWeek, room: lesson.location })),
+      ).toEqual([{ id: 191799, day: 1, room: 'B342' }])
+    })
+
+    it('lets a longer event supersede a one-day event that shares its first day', () => {
+      const schedule = parseCalendarOccurrenceSchedule(
+        {
+          data: [
+            rawEvent({
+              id: 184181,
+              classes: [{ name: '1MEIC06' }],
+              start: '2026-09-22T08:30:00',
+              end: '2026-09-22T10:30:00',
+              hour_start: '08:30:00',
+              hour_end: '10:30:00',
+              first_date: '2026-09-22',
+              last_date: '2026-09-22',
+              rooms: [{ name: 'B303' }],
+            }),
+            rawEvent({
+              id: 191015,
+              classes: [{ name: '1MEIC06' }],
+              start: '2026-09-22T08:30:00',
+              end: '2026-09-22T10:30:00',
+              hour_start: '08:30:00',
+              hour_end: '10:30:00',
+              first_date: '2026-09-22',
+              last_date: '2026-12-15',
+              rooms: [{ name: 'B201' }],
+            }),
+          ],
+        },
+        584060,
+      )
+
+      expect(schedule.lessons.map((lesson) => ({ id: lesson.id, room: lesson.location }))).toEqual([
+        { id: 191015, room: 'B201' },
+      ])
+    })
+
+    it('removes only the superseded class from a shared earlier event', () => {
+      const schedule = parseCalendarOccurrenceSchedule(
+        {
+          data: [
+            rawEvent({
+              id: 30,
+              classes: [{ name: '1MESW01' }, { name: '1MESW02' }],
+              start: '2026-09-18T14:00:00',
+              end: '2026-09-18T15:00:00',
+              hour_start: '14:00:00',
+              hour_end: '15:00:00',
+              first_date: '2026-09-18',
+              last_date: '2026-10-09',
+            }),
+            rawEvent({
+              id: 31,
+              classes: [{ name: '1MESW01' }],
+              start: '2026-10-16T14:00:00',
+              end: '2026-10-16T17:00:00',
+              hour_start: '14:00:00',
+              hour_end: '17:00:00',
+              first_date: '2026-10-16',
+              last_date: '2026-12-18',
+            }),
+          ],
+        },
+        584060,
+      )
+
+      expect(
+        schedule.lessons.map((lesson) => ({ id: lesson.id, classes: lesson.classNames })).sort((a, b) => a.id - b.id),
+      ).toEqual([
+        { id: 30, classes: ['1MESW02'] },
+        { id: 31, classes: ['1MESW01'] },
+      ])
+    })
+  })
+
   it('keeps an event listing multiple occurrences for each of them', () => {
     const event = rawEvent({ id: 4, ucs: [{ sigarra_id: 584060 }, { sigarra_id: 584061 }] })
 
@@ -245,6 +425,11 @@ describe('sigarra calendar class sync', () => {
     )
     expect(parse({ data: [rawEvent({ hour_end: '14:00:00' })] })).toThrow('invalid end time')
     expect(parse({ data: [rawEvent({ start: 'not-a-date' })] })).toThrow('invalid start date')
+    expect(parse({ data: [rawEvent({ first_date: 'not-a-date' })] })).toThrow('invalid first date')
+    expect(parse({ data: [rawEvent({ last_date: 'not-a-date' })] })).toThrow('invalid last date')
+    expect(parse({ data: [rawEvent({ first_date: '2026-12-18', last_date: '2026-12-17' })] })).toThrow(
+      'invalid date range',
+    )
     expect(parse({ data: [rawEvent({ classes: [] })] })).toThrow('not attached to any class')
     expect(parse({ data: [rawEvent({ classes: [{ name: 'A' }, {}] })] })).toThrow('without a name')
     expect(parse({ data: [rawEvent({ state: null })] })).toThrow('no valid publication state')
