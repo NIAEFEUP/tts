@@ -1,13 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
 
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
 import { db } from '@/infrastructure/database/prisma'
-
-// Needs a seeded PostgreSQL database (`bun run db:seed:demo`). Opt-in, like
-// the other database tests: `bun run test:db`.
-const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1'
-const describeDb = RUN_DB_TESTS ? describe : describe.skip
+import { describeDb } from './support/db-test-utils'
 
 const USER_ID = '900000010'
 

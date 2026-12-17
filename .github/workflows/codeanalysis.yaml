@@ -69,24 +69,47 @@ jobs:
         run: bun run format:check
 
   # The default test suite uses in-memory repositories. This job exercises the
-  # Prisma-backed exchange repository against a seeded database, so the
-  # transactional duplicate/replace logic is covered too.
+  # Prisma-backed repositories and other PostgreSQL-only rules under
+  # `tests/integration` against a seeded database. A second, initially empty
+  # database replays the committed migrations and verifies the result against
+  # the contract, so a schema edit without a matching migration (or a migration
+  # that no longer applies) fails here too.
   db-tests:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     name: Database tests
+    timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
 
     services:
+      # Pull from a mirror: anonymous Docker Hub pulls from shared GitHub-hosted
+      # runner IPs intermittently fail with 429 Too Many Requests, which used to
+      # block this required check before any step ran. Pinned to the multi-arch
+      # index digest for postgres:16.
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: tts
           POSTGRES_PASSWORD: tts
           POSTGRES_DB: tts
         ports:
           - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tts -d tts"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      # Empty database used only to replay `migrations/` from scratch.
+      postgres-migrations:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: tts
+          POSTGRES_PASSWORD: tts
+          POSTGRES_DB: tts
+        ports:
+          - 5433:5432
         options: >-
           --health-cmd "pg_isready -U tts -d tts"
           --health-interval 10s
@@ -116,6 +139,21 @@ jobs:
       - name: Emit Prisma contract
         working-directory: apps/backend
         run: bun run contract:emit
+
+      # Applies every committed migration starting from an empty database; this
+      # path fails if a migration is missing, broken, or ends on a schema that
+      # disagrees with the current contract (checked by db:verify next).
+      - name: Apply committed migrations to an empty database
+        working-directory: apps/backend
+        env:
+          DATABASE_URL: postgresql://tts:tts@localhost:5433/tts
+        run: bun run migrate
+
+      - name: Verify migrated schema matches the contract
+        working-directory: apps/backend
+        env:
+          DATABASE_URL: postgresql://tts:tts@localhost:5433/tts
+        run: bun run db:verify -- --strict
 
       - name: Initialize database
         working-directory: apps/backend
