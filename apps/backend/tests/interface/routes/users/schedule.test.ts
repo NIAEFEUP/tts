@@ -4,7 +4,7 @@ import type { StudentEnrollment } from '@/domain/ports/enrollment.repository'
 
 import { TEST_USER } from '../support/auth-test-utils'
 import { UNAUTHORIZED_BODY } from '../support/catalog-test-utils'
-import { createUsersApp } from '../support/user-test-utils'
+import { createFakeEnrollmentSync, createUsersApp } from '../support/user-test-utils'
 
 const slot = (id: number, dayOfWeek: number, startMinute: number) => ({
   id,
@@ -82,33 +82,25 @@ describe('schedule routes', () => {
   it('syncs from Sigarra on first visit when the student has no stored enrollments yet', async () => {
     let synced = false
     let fetches = 0
-    const replacements: Array<{ userId: string; enrollments: unknown }> = []
-    const { get: getFirstVisit } = createUsersApp(
-      {
-        findByUserId: async () => (synced ? enrollments : []),
-        replaceForUser: async (userId, fetched) => {
-          replacements.push({ userId, enrollments: fetched })
-          synced = true
-          return { kind: 'replaced', written: fetched.length }
-        },
+    const { repository, fills } = createFakeEnrollmentSync({
+      read: () => (synced ? enrollments : []),
+      onFill: () => {
+        synced = true
       },
-      undefined,
-      undefined,
-      undefined,
-      {
-        fetchEnrollments: async (userId) => {
-          expect(userId).toBe(TEST_USER.id)
-          fetches++
-          return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
-        },
+    })
+    const { get: getFirstVisit } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async (userId) => {
+        expect(userId).toBe(TEST_USER.id)
+        fetches++
+        return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
       },
-    )
+    })
 
     const { status, body } = await getFirstVisit('/v1/users/me/schedule')
 
     expect(status).toBe(200)
     expect(fetches).toBe(1)
-    expect(replacements).toEqual([
+    expect(fills).toEqual([
       {
         userId: TEST_USER.id,
         enrollments: [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }],
@@ -140,30 +132,18 @@ describe('schedule routes', () => {
   })
 
   it('answers an empty list instead of failing when the first-visit sync fails', async () => {
-    let replaces = 0
-    const { get: getFailingSync } = createUsersApp(
-      {
-        findByUserId: async () => [],
-        replaceForUser: async () => {
-          replaces++
-          return { kind: 'replaced', written: 0 }
-        },
+    const { repository, fills } = createFakeEnrollmentSync()
+    const { get: getFailingSync } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        throw new Error('Sigarra is down')
       },
-      undefined,
-      undefined,
-      undefined,
-      {
-        fetchEnrollments: async () => {
-          throw new Error('Sigarra is down')
-        },
-      },
-    )
+    })
 
     const { status, body } = await getFailingSync('/v1/users/me/schedule')
 
     expect(status).toBe(200)
     expect(body).toEqual([])
-    expect(replaces).toBe(0)
+    expect(fills).toEqual([])
   })
 
   it('keeps the enrollment order and serialises locations and professors', async () => {

@@ -97,4 +97,30 @@ describeDb('enrollment repository replaceForUser', () => {
     expect(rows).toHaveLength(1)
     expect([firstClass.id, secondClass.id]).toContain(rows[0]!.classId)
   })
+
+  it('fills the rows when the student has none yet', async () => {
+    await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
+
+    const result = await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])
+
+    expect(result).toEqual({ kind: 'filled', written: 1 })
+    expect(await enrollmentRows()).toEqual([{ classId: firstClass.id }])
+  })
+
+  it('leaves existing rows untouched instead of replacing them', async () => {
+    const result = await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])
+
+    expect(result).toEqual({ kind: 'not-empty' })
+    expect(await enrollmentRows()).toEqual([{ classId: secondClass.id }])
+  })
+
+  it('leaves the rows untouched when a class is missing from the catalog', async () => {
+    await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
+    const missing = { ...scheduleEnrollment(firstClass), className: 'CLASS-NOT-IN-CATALOG' }
+
+    const result = await enrollments.fillForUserIfEmpty(USER_ID, [missing])
+
+    expect(result).toEqual({ kind: 'missing-classes', missing: [missing] })
+    expect(await enrollmentRows()).toEqual([])
+  })
 })

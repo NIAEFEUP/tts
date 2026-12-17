@@ -1,9 +1,38 @@
-import type { EnrollmentRepository, ReplaceEnrollmentsResult } from '@/domain/ports/enrollment.repository'
+import type {
+  EnrollmentRepository,
+  FillEnrollmentsResult,
+  ReplaceEnrollmentsResult,
+} from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import type { Db } from '@/infrastructure/database/prisma'
 import { and } from '@prisma/orm-postgres/orm-client'
 
 import { toCourseUnitSemester } from './course-unit-mapper'
+
+type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+// Resolves every assignment to a local class before any enrollment row is
+// touched. A missing class means the local catalog is behind Sigarra; wiping
+// first would lose enrollments we cannot rebuild.
+async function resolveClassIds(tx: Transaction, enrollments: ScheduleEnrollment[]) {
+  const classIds = new Set<number>()
+  const missing: ScheduleEnrollment[] = []
+  for (const enrollment of enrollments) {
+    const matching = await tx.orm.public.Class.where((row) =>
+      and(
+        row.occurrenceId.eq(enrollment.occurrenceId),
+        row.occurrenceYear.eq(enrollment.occurrenceYear),
+        row.name.eq(enrollment.className),
+      ),
+    )
+      .select('id')
+      .first()
+
+    if (matching) classIds.add(matching.id)
+    else missing.push(enrollment)
+  }
+  return { classIds, missing }
+}
 
 export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentRepository {
   return {
@@ -182,26 +211,7 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         const user = await tx.orm.public.User.where({ id: userId }).forNoKeyUpdate().select('id').first()
         if (!user) throw new Error(`User ${userId} not found`)
 
-        // Resolve every assignment before touching the current rows. A missing
-        // class means the local catalog is behind Sigarra; deleting first
-        // would lose enrollments we cannot rebuild.
-        const classIds = new Set<number>()
-        const missing: ScheduleEnrollment[] = []
-        for (const enrollment of enrollments) {
-          const matching = await tx.orm.public.Class.where((row) =>
-            and(
-              row.occurrenceId.eq(enrollment.occurrenceId),
-              row.occurrenceYear.eq(enrollment.occurrenceYear),
-              row.name.eq(enrollment.className),
-            ),
-          )
-            .select('id')
-            .first()
-
-          if (matching) classIds.add(matching.id)
-          else missing.push(enrollment)
-        }
-
+        const { classIds, missing } = await resolveClassIds(tx, enrollments)
         if (missing.length > 0) return { kind: 'missing-classes', missing }
 
         await tx.orm.public.Enrollment.where({ userId }).deleteAll()
@@ -210,6 +220,30 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         }
 
         return { kind: 'replaced', written: classIds.size }
+      })
+    },
+
+    async fillForUserIfEmpty(userId, enrollments) {
+      return db.transaction(async (tx): Promise<FillEnrollmentsResult> => {
+        // `forUpdate` conflicts with the `FOR KEY SHARE` lock an Enrollment
+        // insert takes on its User row, so no enrollment write (admin accept,
+        // manual refresh or another backfill) can interleave between the
+        // emptiness check below and our insert. `forNoKeyUpdate` used by
+        // replaceForUser also conflicts with it, so refreshes serialize here.
+        const user = await tx.orm.public.User.where({ id: userId }).forUpdate().select('id').first()
+        if (!user) throw new Error(`User ${userId} not found`)
+
+        const existing = await tx.orm.public.Enrollment.where({ userId }).select('classId').first()
+        if (existing) return { kind: 'not-empty' }
+
+        const { classIds, missing } = await resolveClassIds(tx, enrollments)
+        if (missing.length > 0) return { kind: 'missing-classes', missing }
+
+        if (classIds.size > 0) {
+          await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
+        }
+
+        return { kind: 'filled', written: classIds.size }
       })
     },
   }

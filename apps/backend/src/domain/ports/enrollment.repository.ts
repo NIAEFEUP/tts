@@ -45,6 +45,16 @@ export type ReplaceEnrollmentsResult =
       missing: ScheduleEnrollment[]
     }
 
+/** Outcome of seeding a student's enrollments only when none are stored yet. */
+export type FillEnrollmentsResult =
+  | { kind: 'filled'; /** Rows written. */ written: number }
+  | { kind: 'not-empty' }
+  | {
+      kind: 'missing-classes'
+      /** Assignments with no matching local `Class` row. Nothing was written. */
+      missing: ScheduleEnrollment[]
+    }
+
 export type EnrollmentRepository = {
   findByUserId(userId: string): Promise<StudentEnrollment[]>
   /**
@@ -72,4 +82,14 @@ export type EnrollmentRepository = {
    * never silently wipe the student's enrollments.
    */
   replaceForUser(userId: string, enrollments: ScheduleEnrollment[]): Promise<ReplaceEnrollmentsResult>
+  /**
+   * Saves `enrollments` only when the student still has no enrollment rows.
+   *
+   * Used by first-visit auto-sync, which must not overwrite an explicit refresh
+   * or an admin-accepted enrollment that lands while the Sigarra fetch is in
+   * flight. The emptiness check and insert share one transaction and lock the
+   * user row exclusively, so no enrollment write (including a manual refresh)
+   * can interleave between the check and the insert.
+   */
+  fillForUserIfEmpty(userId: string, enrollments: ScheduleEnrollment[]): Promise<FillEnrollmentsResult>
 }

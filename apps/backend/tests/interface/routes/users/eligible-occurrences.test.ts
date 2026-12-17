@@ -4,7 +4,7 @@ import type { OccurrenceWithUnit } from '@/domain/ports/occurrence.repository'
 
 import { TEST_USER } from '../support/auth-test-utils'
 import { UNAUTHORIZED_BODY } from '../support/catalog-test-utils'
-import { createUsersApp } from '../support/user-test-utils'
+import { createFakeEnrollmentSync, createUsersApp } from '../support/user-test-utils'
 
 const PATH = '/v1/users/me/eligible-occurrences'
 
@@ -53,15 +53,15 @@ describe('eligible occurrences routes', () => {
   it('syncs enrollments on first visit and collapses the parallel schedule request into one fetch', async () => {
     let synced = false
     let fetches = 0
-
-    const { get: getFirstVisit } = createUsersApp(
-      {
-        findByUserId: async () => [],
-        replaceForUser: async () => {
-          synced = true
-          return { kind: 'replaced', written: 1 }
-        },
+    // Enrollment reads stay empty on purpose: the one-fetch assertion below
+    // proves the parallel requests share the pending sync, not cached rows.
+    const { repository, fills } = createFakeEnrollmentSync({
+      onFill: () => {
+        synced = true
       },
+    })
+    const { get: getFirstVisit } = createUsersApp(
+      repository,
       { findByUserId: async () => (synced ? occurrences : []) },
       undefined,
       undefined,
@@ -79,6 +79,7 @@ describe('eligible occurrences routes', () => {
     ])
 
     expect(fetches).toBe(1)
+    expect(fills).toHaveLength(1)
     expect(synced).toBe(true)
     expect(scheduleResponse.status).toBe(200)
     expect(eligibleResponse.status).toBe(200)

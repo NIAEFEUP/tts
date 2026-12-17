@@ -6,7 +6,7 @@ export type EnsureEnrollments = (userId: string) => Promise<void>
 
 export type EnsureEnrollmentsDeps = {
   sync: ScheduleSync
-  enrollments: Pick<EnrollmentRepository, 'findByUserId' | 'replaceForUser'>
+  enrollments: Pick<EnrollmentRepository, 'findByUserId' | 'fillForUserIfEmpty'>
   log?: Pick<Console, 'warn'>
 }
 
@@ -40,7 +40,10 @@ export function createEnsureEnrollments({
       // a reason to write anything.
       if (latest.length === 0) return
 
-      const result = await enrollments.replaceForUser(userId, latest)
+      // Conditional insert: an explicit refresh or admin-accepted enrollment
+      // may have written rows while the Sigarra fetch was in flight. Those
+      // decisions win over the first-visit backfill.
+      const result = await enrollments.fillForUserIfEmpty(userId, latest)
       if (result.kind === 'missing-classes') {
         log.warn(
           `Auto schedule sync for user ${userId} found ${result.missing.length} class(es) missing from the catalog; enrollments left untouched`,

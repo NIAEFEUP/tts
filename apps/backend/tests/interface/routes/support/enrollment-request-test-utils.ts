@@ -204,6 +204,7 @@ export function createFakeEnrollmentRepository(
     // This harness tracks occurrences, not classes; no exchange test uses it.
     isEnrolledInClass: async () => false,
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
   }
 }
 

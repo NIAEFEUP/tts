@@ -93,6 +93,7 @@ function createDeps({
     isEnrolledInOccurrence: failReads ? fail : async () => enrolledInOccurrence,
     isEnrolledInClass: fail,
     replaceForUser: fail,
+    fillForUserIfEmpty: fail,
   }
 
   const occurrences: OccurrenceRepository = {

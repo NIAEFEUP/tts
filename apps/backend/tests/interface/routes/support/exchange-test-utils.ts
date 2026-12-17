@@ -340,6 +340,7 @@ export function createExchangesApp({
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
   }
 
   const classRepository: ClassRepository = {

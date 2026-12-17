@@ -725,10 +725,12 @@ A missing or invalid session returns `401 unauthorized`.
 
 On a student's first visit (no stored enrollments yet), the route syncs their
 class assignments from Sigarra and saves them before answering, so the schedule
-is populated without a manual refresh. A sync failure or unmatched catalog class
-is logged and leaves the response as the currently stored (empty) data; the next
-visit retries. Students with stored enrollments are served from the database
-without calling Sigarra.
+is populated without a manual refresh. The save is conditional on the student
+still having no enrollments, so an explicit refresh or admin-accepted enrollment
+that lands while the Sigarra fetch is in flight is never overwritten. A sync
+failure or unmatched catalog class is logged and leaves the response as the
+currently stored (empty) data; the next visit retries. Students with stored
+enrollments are served from the database without calling Sigarra.
 
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so

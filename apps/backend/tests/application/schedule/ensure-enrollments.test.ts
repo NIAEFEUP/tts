@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
-import type { ReplaceEnrollmentsResult, StudentEnrollment } from '@/domain/ports/enrollment.repository'
+import type { FillEnrollmentsResult, StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 
 const latest: ScheduleEnrollment[] = [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
@@ -23,9 +23,9 @@ describe('ensure enrollments use case', () => {
       },
       enrollments: {
         findByUserId: async () => [],
-        replaceForUser: async (userId, enrollments) => {
+        fillForUserIfEmpty: async (userId, enrollments) => {
           replaced.push({ userId, enrollments })
-          return { kind: 'replaced', written: 1 }
+          return { kind: 'filled', written: 1 }
         },
       },
       log: noopLog,
@@ -51,9 +51,9 @@ describe('ensure enrollments use case', () => {
       },
       enrollments: {
         findByUserId: async () => existing,
-        replaceForUser: async () => {
+        fillForUserIfEmpty: async () => {
           replaces++
-          return { kind: 'replaced', written: 1 }
+          return { kind: 'filled', written: 1 }
         },
       },
       log: noopLog,
@@ -77,9 +77,9 @@ describe('ensure enrollments use case', () => {
       },
       enrollments: {
         findByUserId: async () => [],
-        replaceForUser: async () => {
+        fillForUserIfEmpty: async () => {
           replaces++
-          return { kind: 'replaced', written: 1 }
+          return { kind: 'filled', written: 1 }
         },
       },
       log: { warn: (message) => warnings.push(message) },
@@ -99,9 +99,9 @@ describe('ensure enrollments use case', () => {
       sync: { fetchEnrollments: async () => [] },
       enrollments: {
         findByUserId: async () => [],
-        replaceForUser: async () => {
+        fillForUserIfEmpty: async () => {
           replaces++
-          return { kind: 'replaced', written: 0 }
+          return { kind: 'filled', written: 0 }
         },
       },
       log: noopLog,
@@ -112,15 +112,32 @@ describe('ensure enrollments use case', () => {
     expect(replaces).toBe(0)
   })
 
-  it('logs when a fetched class is missing from the local catalog', async () => {
+  it('does nothing when rows appeared while the fetch was in flight', async () => {
     const warnings: string[] = []
-    const missing: ReplaceEnrollmentsResult = { kind: 'missing-classes', missing: latest }
 
     const ensure = createEnsureEnrollments({
       sync: { fetchEnrollments: async () => latest },
       enrollments: {
         findByUserId: async () => [],
-        replaceForUser: async () => missing,
+        fillForUserIfEmpty: async () => ({ kind: 'not-empty' }),
+      },
+      log: { warn: (message) => warnings.push(message) },
+    })
+
+    await ensure('202012345')
+
+    expect(warnings).toEqual([])
+  })
+
+  it('logs when a fetched class is missing from the local catalog', async () => {
+    const warnings: string[] = []
+    const missing: FillEnrollmentsResult = { kind: 'missing-classes', missing: latest }
+
+    const ensure = createEnsureEnrollments({
+      sync: { fetchEnrollments: async () => latest },
+      enrollments: {
+        findByUserId: async () => [],
+        fillForUserIfEmpty: async () => missing,
       },
       log: { warn: (message) => warnings.push(message) },
     })
@@ -148,7 +165,7 @@ describe('ensure enrollments use case', () => {
       },
       enrollments: {
         findByUserId: async () => [],
-        replaceForUser: async () => ({ kind: 'replaced', written: 1 }),
+        fillForUserIfEmpty: async () => ({ kind: 'filled', written: 1 }),
       },
       log: noopLog,
     })
