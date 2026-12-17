@@ -24,6 +24,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
       backend: ${{ steps.filter.outputs.backend }}
+      docker: ${{ steps.filter.outputs.docker }}
 
     steps:
       - name: Checkout repository
@@ -44,6 +45,7 @@ jobs:
           changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           docs_only=true
           backend=false
+          docker=false
 
           while IFS= read -r file; do
             [ -z "$file" ] && continue
@@ -54,17 +56,23 @@ jobs:
             esac
 
             case "$file" in
-              apps/backend/*|bun.lock|package.json|tsconfig.base.json|.github/workflows/*) backend=true ;;
+              apps/backend/*|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) backend=true ;;
+            esac
+
+            case "$file" in
+              apps/backend/*|Dockerfile|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) docker=true ;;
             esac
           done <<< "$changed"
 
           {
             echo "docs_only=$docs_only"
             echo "backend=$backend"
+            echo "docker=$docker"
           } >> "$GITHUB_OUTPUT"
 
           echo "docs_only=$docs_only"
           echo "backend=$backend"
+          echo "docker=$docker"
 
   static:
     needs: changes
@@ -201,9 +209,96 @@ jobs:
         working-directory: apps/backend
         run: bun run test:db
 
+  prod-smoke:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    name: Production image smoke test
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
+
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: tts
+          POSTGRES_PASSWORD: tts
+          POSTGRES_DB: tts
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tts -d tts"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: backend-prod
+          tags: tts-be:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Initialize database
+        working-directory: apps/backend
+        run: bun run db:init
+
+      - name: Seed demo data
+        working-directory: apps/backend
+        run: bun run db:seed:demo
+
+      - name: Run production container
+        run: |
+          docker run -d --name tts-be \
+            --network host \
+            -e NODE_ENV=production \
+            -e PORT=3000 \
+            -e PUBLIC_API_PREFIX=/api \
+            -e DATABASE_URL=postgresql://tts:tts@localhost:5432/tts \
+            -e FRONTEND_URL=https://tts.example.test \
+            -e ALLOWED_ORIGINS=https://tts.example.test \
+            -e COOKIE_SECURE=true \
+            -e DEV_LOGIN_ENABLED=true \
+            -e OIDC_CLIENT_ID= \
+            -e OIDC_CLIENT_SECRET= \
+            tts-be:ci
+
+      - name: Smoke test production container
+        env:
+          ALLOWED_ORIGIN: https://tts.example.test
+        run: bash .github/scripts/prod-smoke.sh
+
+      - name: Check container runs as non-root
+        run: |
+          uid="$(docker exec tts-be id -u)"
+          if [ "$uid" = "0" ]; then
+            echo "::error::Production container is running as root"
+            exit 1
+          fi
+          echo "container uid: $uid"
+
+      - name: Dump container logs
+        if: failure()
+        run: docker logs tts-be || true
+
+      - name: Stop container
+        if: always()
+        run: docker rm -f tts-be || true
+
   ci-ok:
     if: always() && github.event.pull_request.draft == false
-    needs: [changes, static, unit, db-tests]
+    needs: [changes, static, unit, db-tests, prod-smoke]
     runs-on: ubuntu-latest
     name: CI passed
     timeout-minutes: 5
