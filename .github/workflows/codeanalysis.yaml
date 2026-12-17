@@ -8,11 +8,16 @@ on:
       - beta
     types: [ready_for_review, synchronize, opened, reopened]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     name: Typecheck & lint
+    timeout-minutes: 10
 
     steps:
       - name: Set up backend
