@@ -314,7 +314,7 @@ infrastructure/  ← Database repositories, external service adapters
 - **Frontend**: Add or update tests in `apps/frontend/src/` (co-located `.test.tsx` files). Run with `bun run test`.
 - **Regression tests**: bugs should include a `regression #<issue>` test; `bun run test:regression` in `apps/backend` fails if no tests match the tag.
 - Backend test layout, shared helpers, and conventions: see [tech-stack.md §10 Testing](../apps/backend/docs/tech-stack.md#10-testing-bun-test) and [AGENTS.md § Testing](../AGENTS.md#testing).
-- Run the test suite before pushing. PR CI runs parallel `static`, `unit`, `db-tests`, and `prod-smoke` jobs gated by `ci-ok`; docs-only PRs skip the code jobs.
+- Run the test suite before pushing. PR CI runs parallel `static`, `unit`, `db-tests`, and `prod-smoke` jobs gated by `ci-ok` (`CI / Required`); docs-only PRs skip the code jobs.
 
 ### Do's and Don'ts
 

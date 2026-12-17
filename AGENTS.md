@@ -220,7 +220,7 @@ Pull request CI (`.github/workflows/codeanalysis.yaml`) classifies changed files
 - `prod-smoke` — builds the `backend-prod` Docker image and boots it against seeded Postgres with `NODE_ENV=production`, checking `/health`, auth protection, CORS, disabled dev login/OpenAPI docs, and non-root execution.
 - `sigarra.yaml` — separate path-filtered check that the generated SIGARRA SDK is up to date.
 
-The aggregate `ci-ok` job is the single required status in branch protection: it passes when jobs are skipped (docs-only or frontend-only PRs) and fails on any failure/cancellation. Deploy preview and CodeQL also skip draft/docs-only PRs where practical.
+The aggregate `ci-ok` job (`CI / Required` check) is the single required status in branch protection: it passes when jobs are skipped (docs-only or frontend-only PRs) and fails on any failure/cancellation. Deploy preview and CodeQL also skip draft/docs-only PRs where practical.
 
 ## State Management
 

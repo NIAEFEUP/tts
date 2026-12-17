@@ -438,7 +438,7 @@ independent jobs in parallel:
   OpenAPI docs, and non-root execution.
 - **`sigarra.yaml`** — separate path-filtered check that the generated SIGARRA SDK is up to date.
 
-The aggregate **`ci-ok`** job is the single required status in branch protection: it passes when
+The aggregate **`ci-ok`** job (`CI / Required` check) is the single required status in branch protection: it passes when
 jobs are skipped (docs-only/frontend-only PRs) and fails on any failure or cancellation. Deploy
 preview and CodeQL also skip draft/docs-only PRs where practical, while scheduled CodeQL runs stay
 unchanged. See [`.github/workflows/codeanalysis.yaml`](./.github/workflows/codeanalysis.yaml).

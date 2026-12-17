@@ -1,4 +1,4 @@
-name: Code analysis
+name: CI
 
 on:
   pull_request:
@@ -19,7 +19,7 @@ jobs:
   changes:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    name: Classify changes
+    name: Changes
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
@@ -89,7 +89,7 @@ jobs:
     needs: changes
     if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    name: Typecheck & lint
+    name: Lint & types
     timeout-minutes: 10
 
     steps:
@@ -124,7 +124,7 @@ jobs:
     needs: changes
     if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    name: Unit tests
+    name: Unit
     timeout-minutes: 10
 
     steps:
@@ -156,7 +156,7 @@ jobs:
     needs: changes
     if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    name: Database tests
+    name: Database
     timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
@@ -233,7 +233,7 @@ jobs:
     needs: changes
     if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
-    name: Production image smoke test
+    name: Prod smoke
     timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
@@ -323,7 +323,7 @@ jobs:
     if: always() && github.event.pull_request.draft == false
     needs: [changes, static, unit, db-tests, prod-smoke]
     runs-on: ubuntu-latest
-    name: CI passed
+    name: Required
     timeout-minutes: 5
 
     steps:
