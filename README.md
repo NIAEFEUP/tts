@@ -217,7 +217,9 @@ using the [database guide](./apps/backend/docs/database.md#migrations-on-deploy)
 - **Repair curricular years only when needed.** If the course-unit-year backfill left placeholders,
   verify the committed fixture has the intended years before running
   `bun run --cwd apps/backend catalog:sync-years` against the target database. The command can
-  overwrite years already populated by a catalog ingest.
+  overwrite years already populated by a catalog ingest. It repairs only units in the committed
+  fixture (MESW, L.EIC and M.EIC). Units of other courses keep their placeholders without a
+  warning, so repair them with `catalog:ingest` from a scraper dump that covers them.
 
 CI replays every migration on an empty database and fails if `contract.prisma` changed without a
 planned migration. Details in

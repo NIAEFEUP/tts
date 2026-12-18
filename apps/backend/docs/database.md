@@ -97,34 +97,41 @@ either environment.
 Until the init container is deployed, use the backend checkout for the release you are deploying.
 Generate the release contract and use the existing manual migration commands from the repository
 root. Set `DATABASE_URL` for the target database in the backend environment before running the
-database commands:
+database commands. Run the compatibility check below on the `migrate:show` output before you run
+`migrate`:
 
 ```bash
 bun install --frozen-lockfile
 bun run --cwd apps/backend contract:emit
 bun run --cwd apps/backend migrate:show
+# Stop here: review the pending packages (see "Check compatibility" below)
 bun run --cwd apps/backend migrate
 bun run --cwd apps/backend db:verify -- --strict
 ```
 
 After the handoff, the init container runs `bun run db:deploy` from the backend image using
 `DATABASE_URL` from the deployment secret. The script applies pending migrations from the
-contract bundled in the image. Each migration runs in its own transaction so a re-run can resume
-after a failure. The script uses `@prisma/orm-postgres/control`. The Prisma CLI stays a
+contract bundled in the image. All pending migrations run in one transaction: a failure rolls
+back the whole run, so the database keeps its previous schema and a re-run starts again from there.
+The script uses `@prisma/orm-postgres/control`. The Prisma CLI stays a
 devDependency.
 
-**Check compatibility before enabling the init container.** Use `migrate:show` on each target
+**Check compatibility before every manual `migrate` and before enabling the init container.**
+Use `migrate:show` on each target
 database and review the pending packages against the serving image and the image you would roll
 back to. For example, the committed chain drops `CourseUnit.semester` and `ExchangeCycle.hash`.
 If either drop is pending and an image still relies on the column, schedule it separately after
 deploying compatible code. Rolling back the image alone cannot restore a dropped column. A
-failed init container prevents the new pod from starting. The previous pod can continue serving
-as long as any migrations already applied are compatible with it.
+failed init container prevents the new pod from starting. Because the failed run applied none of
+its migrations, the previous pod keeps serving on the schema it already had.
 
 **Repair curricular years only after the relevant backfill.** If
 `20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the
 intended values before running `bun run --cwd apps/backend catalog:sync-years` against the target
-database. See [Backfills whose source is outside Postgres](#backfills-whose-source-is-outside-postgres).
+database. The command repairs only units in the committed fixture (MESW, L.EIC and M.EIC). Units of
+other courses keep their placeholder years and are not reported as unmatched. Repair those with
+`catalog:ingest` from a scraper dump that covers them. See
+[Backfills whose source is outside Postgres](#backfills-whose-source-is-outside-postgres).
 Seeding stays manual because the seed commands truncate every table.
 
 CI (the `Database` job in `.github/workflows/codeanalysis.yaml`) replays the whole committed

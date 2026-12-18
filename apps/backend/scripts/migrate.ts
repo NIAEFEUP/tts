@@ -2,7 +2,7 @@
 //
 // Uses the migration engine that `@prisma/orm-postgres` already ships in the production
 // image, so the ~1 GB Prisma CLI stays a devDependency. Same behaviour as `prisma db migrate`:
-// each migration runs in its own transaction and a re-run resumes after a failure.
+// all pending migrations run in one transaction, so a failure rolls back the whole run.
 //
 //   bun run db:deploy   # needs DATABASE_URL and an emitted contract.json
 
