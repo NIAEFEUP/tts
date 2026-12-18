@@ -23,10 +23,12 @@ import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 
 export const createApiRoutes = (
   deps: AuthRoutesDeps & {
     scheduleSync: ScheduleSync
+    ensureEnrollments: EnsureEnrollments
     classesRefresh?: EnsureOccurrenceClasses
     classesRefreshWaitMs?: number
   },
@@ -47,9 +49,9 @@ export const createApiRoutes = (
     .use(authCompatRoutes(deps))
     .use(meRoutes({ sessions: deps.sessions }))
     .use(enrollmentRoutes(deps.sessions))
-    .use(eligibleOccurrencesRoutes(deps.sessions))
+    .use(eligibleOccurrencesRoutes(deps.sessions, deps.ensureEnrollments))
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
-    .use(scheduleRoutes({ sessions: deps.sessions }))
+    .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
     .use(scheduleRefreshRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
     .use(studentRoutes({ sessions: deps.sessions }))
     .use(classRoutes({ sessions: deps.sessions }))
@@ -57,5 +59,5 @@ export const createApiRoutes = (
     .use(myExchangesRoutes(deps.sessions))
     .use(exchangesRoutes(deps.sessions))
     .use(adminScopeRoutes({ sessions: deps.sessions }))
-    .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions }))
+    .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
 }
