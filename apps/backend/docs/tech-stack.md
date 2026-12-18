@@ -439,7 +439,7 @@ describe('exchange withdraw-claim routes', () => {
 })
 ```
 
-`bun run test:regression` runs only the tagged tests — a local and review convenience, not a CI job, since CI keeps running the full suite. A run that prints `0 pass` means no title matched: the tag is missing or misspelled.
+`bun run test:regression` runs only the tagged tests and exits non-zero when no title matches (the tag is missing or misspelled). CI runs it in the `unit` job after the full suite so a missing or mistyped tag cannot slip through. Extra arguments are forwarded to `bun test`, so `bun run test:regression tests/foo.test.ts` narrows the run to a file.
 
 **Scripts:**
 
@@ -449,7 +449,7 @@ describe('exchange withdraw-claim routes', () => {
     "test": "varlock run -- bun test",
     "test:watch": "varlock run -- bun test --watch",
     "test:coverage": "varlock run -- bun test --coverage",
-    "test:regression": "varlock run -- bun test -t 'regression #'"
+    "test:regression": "varlock run -- bun scripts/run-regression-tests.ts"
   }
 }
 ```
