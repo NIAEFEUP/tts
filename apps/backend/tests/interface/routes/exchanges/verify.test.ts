@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { createHash } from 'node:crypto'
 
 import { createExchangeVerificationToken } from '@/application/use-cases/exchange/verify-exchange'
 import type { ExchangeRepository, VerifyExchangeOutcome } from '@/domain/ports/exchange.repository'
@@ -7,6 +8,7 @@ import { CLAIMER, createExchangesApp } from '../support/exchange-test-utils'
 
 const expiresAt = new Date('2100-01-01T00:00:00.000Z')
 const { token, hash } = createExchangeVerificationToken(CLAIMER.id, expiresAt)
+const path = '/v1/exchanges/verify'
 
 describe('exchange verification routes', () => {
   it('accepts a link without a session and uses the recipient encoded in the token', async () => {
@@ -18,19 +20,32 @@ describe('exchange verification routes', () => {
       },
     })
 
-    expect(await post(`/v1/exchanges/verify/${token}`, { authenticated: false })).toMatchObject({
+    const response = await post(path, { authenticated: false, body: { token } })
+    expect(response).toMatchObject({
       status: 200,
       body: { verified: true },
     })
-    expect(credentials).toEqual([{ hash, userId: CLAIMER.id, expiresAt: expiresAt.getTime() }])
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const expectedDigest = createHash('sha256').update(token).digest('hex')
+    expect(hash).toBe(expectedDigest)
+    expect(credentials).toEqual([{ hash: expectedDigest, userId: CLAIMER.id, expiresAt: expiresAt.getTime() }])
   })
 
   it('returns verification-token-not-found for a malformed token', async () => {
     const { post } = createExchangesApp()
 
-    expect(await post('/v1/exchanges/verify/malformed', { authenticated: false })).toMatchObject({
+    expect(await post(path, { authenticated: false, body: { token: 'malformed' } })).toMatchObject({
       status: 404,
       body: { code: 'verification-token-not-found' },
+    })
+  })
+
+  it.each([undefined, {}, { token: 123 }])('returns validation-error for an invalid body (%p)', async (body) => {
+    const { post } = createExchangesApp()
+
+    expect(await post(path, { authenticated: false, body })).toMatchObject({
+      status: 422,
+      body: { code: 'validation-error' },
     })
   })
 
@@ -44,6 +59,6 @@ describe('exchange verification routes', () => {
   it.each(errors)('maps %s to HTTP %i with code %s', async (kind, status, code) => {
     const { post } = createExchangesApp({ verifyCycleParticipant: async () => ({ kind }) })
 
-    expect(await post(`/v1/exchanges/verify/${token}`)).toMatchObject({ status, body: { code } })
+    expect(await post(path, { body: { token } })).toMatchObject({ status, body: { code } })
   })
 })

@@ -17,11 +17,11 @@ export const exchangeVerificationRoutes = new Elysia<'/v1/exchanges', ExchangeVe
 })
   .model({ ApiError: apiError })
   .post(
-    '/verify/:token',
-    async ({ params, repositories, set }) => {
+    '/verify',
+    async ({ body, repositories, set }) => {
       set.headers['cache-control'] = 'no-store'
       const verifyExchange = createVerifyExchange({ exchanges: repositories.exchangeRepository })
-      const result = await verifyExchange(params.token)
+      const result = await verifyExchange(body.token)
 
       switch (result.kind) {
         case 'verified':
@@ -37,8 +37,14 @@ export const exchangeVerificationRoutes = new Elysia<'/v1/exchanges', ExchangeVe
       }
     },
     {
-      params: t.Object({ token: t.String() }),
-      response: { 200: t.Object({ verified: t.Literal(true) }), 404: 'ApiError', 409: 'ApiError', 410: 'ApiError' },
+      body: t.Object({ token: t.String() }),
+      response: {
+        200: t.Object({ verified: t.Literal(true) }),
+        404: 'ApiError',
+        409: 'ApiError',
+        410: 'ApiError',
+        422: 'ApiError',
+      },
       detail: { tags: ['exchanges'], summary: 'Confirm participation using an email link' },
     },
   )

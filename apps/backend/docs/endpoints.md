@@ -998,7 +998,7 @@ mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 | `DELETE` | `/exchanges/:id/claim`      | `?`     | Withdraw the claim, reopening the offer        |
 | `POST`   | `/exchanges/:id/revalidate` | `?`     | Revalidate request against current enrollments |
 | `GET`    | `/exchanges/:id/related`    | session | Related conflicts or compatible offers         |
-| `POST`   | `/exchanges/verify/:token`  | public  | Confirm participation from an email link       |
+| `POST`   | `/exchanges/verify`         | public  | Confirm participation from an email link       |
 
 ### `GET /exchanges` — query params
 
@@ -1413,22 +1413,24 @@ maximum `100`).
 | `404`  | `not-found`        |
 | `422`  | `validation-error` |
 
-### `POST /exchanges/verify/:token`
+### `POST /exchanges/verify`
 
 Confirms the email recipient's participation in the cycle. The link token is
-the credential. The route takes no session and no request body. A successful
+the credential. Send it as JSON `{ "token": "…" }`. The route is public. A successful
 confirmation returns `200 { "verified": true }` and sets the recipient's
 pending items to `ACCEPTED` with the same timestamp as their participant row.
 The cycle becomes `ACCEPTED` when every item has been accepted.
 
 The link issuer generates a token for the recipient and deadline and stores
-its digest on `ExchangeCycle.hash` before delivery. A cycle has one registered
-link at a time. This endpoint handles redemption. Issuing and delivering links
-through the exchange workflow is separate.
+its digest on `ExchangeParticipant.verificationTokenHash` before delivery. Each
+participant has one current link per cycle. A resend replaces only that
+participant’s link, and the replaced link returns `404 verification-token-not-found`.
+The verification page can read the credential from the email URL fragment and
+post it in the body. Issuance and delivery are separate from redemption.
 
-Reusing a link, including after the recipient accepted through their session,
-returns `409 verification-token-used` and leaves timestamps and statuses
-unchanged.
+A current link returns `409 verification-token-used` if its recipient already
+accepted, including through their session, even after expiry or cancellation.
+A replay leaves timestamps and statuses unchanged.
 
 | Status | Code                             |
 | ------ | -------------------------------- |
@@ -1436,6 +1438,7 @@ unchanged.
 | `409`  | `verification-token-used`        |
 | `409`  | `verification-cycle-unavailable` |
 | `410`  | `verification-token-expired`     |
+| `422`  | `validation-error`               |
 
 ### `POST /exchanges/:id/revalidate`
 
@@ -1625,7 +1628,7 @@ Legacy mapping:
 - `PUT /exchange/direct/<int:id>` → `POST /exchanges/:id/accept`
 - `PUT /exchange/<str:request_type>/<int:id>/cancel/` → `DELETE /exchanges/:id`
 - `POST /exchange/related/` → `GET /exchanges/:id/related`
-- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify/:token`
+- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify`
 - `POST /exchange/<int:exchange_id>/revalidate/` → `POST /exchanges/:id/revalidate`
 - `GET /exchange/direct/validate/<int:id>` → `POST /exchanges/:id/revalidate`
 
@@ -1997,7 +2000,7 @@ These are called by the current frontend but should be removed once the frontend
 | `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                   |
 | `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug       |
 | `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         |                                                   |
-| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify/:token`                     |                                                   |
+| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify`                            |                                                   |
 | `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter |
 | `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                   |
 | `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                          |

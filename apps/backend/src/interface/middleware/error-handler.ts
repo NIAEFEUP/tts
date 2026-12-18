@@ -48,9 +48,6 @@ const SERVER_FAULT_MESSAGE = 'Something went wrong'
  */
 export const errorHandler = new Elysia({ name: 'errorHandler' })
   .onError(({ code, error, set, path }): ApiErrorBody => {
-    // Email verification paths carry a bearer credential.
-    const loggedPath = path.replace(/(\/v1\/exchanges\/verify\/).*/, '$1:token')
-
     if (error instanceof HttpError) {
       set.status = error.status
 
@@ -58,7 +55,7 @@ export const errorHandler = new Elysia({ name: 'errorHandler' })
       // in `message`, so the message is the unsafe part, not the code. Keep
       // the code (a stable, developer-authored identifier) and drop the rest.
       if (error.status >= 500) {
-        console.error(`Unhandled error on ${code} ${loggedPath}:`, error)
+        console.error(`Unhandled error on ${code} ${path}:`, error)
         return { error: SERVER_FAULT_MESSAGE, code: error.code }
       }
 
@@ -91,7 +88,7 @@ export const errorHandler = new Elysia({ name: 'errorHandler' })
       // caller's fault and a 422 they can act on; the second is our bug, so it
       // is logged and answered with a 500 instead of a 4xx nobody can fix.
       if (error instanceof ValidationError && error.type === 'response') {
-        console.error(`Response validation failed on ${loggedPath}:`, error)
+        console.error(`Response validation failed on ${path}:`, error)
         set.status = 500
         return { error: SERVER_FAULT_MESSAGE, code: ErrorCode.internalError }
       }
@@ -109,7 +106,7 @@ export const errorHandler = new Elysia({ name: 'errorHandler' })
       return { error: 'Route not found', code: ErrorCode.notFound }
     }
 
-    console.error(`Unhandled error on ${code} ${loggedPath}:`, error)
+    console.error(`Unhandled error on ${code} ${path}:`, error)
     set.status = 500
     return { error: SERVER_FAULT_MESSAGE, code: ErrorCode.internalError }
   })

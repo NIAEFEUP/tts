@@ -9,9 +9,10 @@ const path = '/v1/exchanges/offer-1/related'
 describe('related exchange routes', () => {
   registerCatalogAuthGuard(createExchangesApp({ offers: [buildOffer()] }).app, [path])
 
-  it('classifies a reversed move and a competing move and uses the requested page', async () => {
+  it('classifies a visible reversed move and a visible competing move', async () => {
     const offer = buildOffer()
-    const { get, relatedCalls } = createExchangesApp({
+    const { get } = createExchangesApp({
+      enrolledClassIds: { [TEST_USER.id]: [FROM_CLASS_ID, TO_CLASS_ID] },
       offers: [
         offer,
         buildOffer({ id: 'reverse', creatorId: CLAIMER.id, fromClassId: TO_CLASS_ID, toClassId: FROM_CLASS_ID }),
@@ -19,16 +20,23 @@ describe('related exchange routes', () => {
       ],
     })
 
-    const { status, body } = await get(`${path}?page=2&limit=2`)
+    const { status, body } = await get(path)
 
     expect(status).toBe(200)
     expect(body).toMatchObject({
-      page: { current: 2, has_next: false, has_previous: true },
+      page: { current: 1, has_next: false, has_previous: false },
       data: [
         { id: 'reverse', relation: 'compatible', createdAt: offer.createdAt.toISOString() },
         { id: 'competing', relation: 'conflicting' },
       ],
     })
+  })
+
+  it('forwards the requested page and limit to the repository', async () => {
+    const offer = buildOffer()
+    const { get, relatedCalls } = createExchangesApp({ offers: [offer] })
+
+    expect(await get(`${path}?page=2&limit=2`)).toMatchObject({ status: 200 })
     expect(relatedCalls).toEqual([{ viewerId: TEST_USER.id, isAdmin: false, offer, page: 2, limit: 2 }])
   })
 

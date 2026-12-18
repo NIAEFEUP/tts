@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, it, spyOn } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
 import { createExchangeVerificationToken, createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
@@ -141,6 +141,40 @@ describeDb('exchange repository against the database', () => {
     expect(ids(admin)).not.toContain(reference.id)
     expect(ids(admin)).not.toContain(closed.id)
     expect(admin.data.find((offer) => offer.id === privateOffer.id)).not.toHaveProperty('message')
+  })
+
+  it('paginates related offers by creation time and id', async () => {
+    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    const where = { ...move, creatorId: TEST_USER_ID, type: 'MARKETPLACE' } as const
+    const reference = await db.orm.public.ExchangeRequest.create(where)
+    const earlier = await db.orm.public.ExchangeRequest.create({
+      ...where,
+      createdAt: Temporal.Instant.from('2025-01-01T00:00:00Z'),
+    })
+    const tied = await db.orm.public.ExchangeRequest.createAll(
+      Array.from({ length: 2 }, () => ({
+        ...where,
+        createdAt: Temporal.Instant.from('2025-01-02T00:00:00Z'),
+      })),
+    )
+    const [newest, next] = tied
+      .map(({ id }) => id)
+      .sort()
+      .reverse()
+    const readPage = async (page: number) => {
+      const { data, ...pagination } = await exchanges.findRelated({
+        viewerId: TEST_USER_ID,
+        isAdmin: false,
+        offer: reference,
+        page,
+        limit: 2,
+      })
+      return { ...pagination, ids: data.map(({ id }) => id) }
+    }
+
+    expect(await readPage(1)).toEqual({ current: 1, hasNext: true, hasPrevious: false, ids: [newest, next] })
+    expect(await readPage(2)).toEqual({ current: 2, hasNext: false, hasPrevious: true, ids: [earlier.id] })
+    expect(await readPage(3)).toEqual({ current: 3, hasNext: false, hasPrevious: true, ids: [] })
   })
 
   it('excludes disjoint classes and offers from another occurrence', async () => {
@@ -708,11 +742,30 @@ describeDb('exchange repository against the database', () => {
 
   async function registerVerification(cycleId: string, userId: string, expiresAt = new Date('2100-01-01')) {
     const { token, hash } = createExchangeVerificationToken(userId, expiresAt)
-    await db.orm.public.ExchangeCycle.where({ id: cycleId }).update({ hash })
+    await db.orm.public.ExchangeParticipant.where({ cycleId, userId }).update({ verificationTokenHash: hash })
     return token
   }
 
   const verify = createVerifyExchange({ exchanges })
+
+  it('registers links independently and replaces only the recipient’s link on resend', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const original = await registerVerification(cycle.id, TEST_USER_ID)
+    const other = await registerVerification(cycle.id, SECOND_USER_ID)
+    const replacement = await registerVerification(cycle.id, TEST_USER_ID)
+
+    expect(await verify(original)).toEqual({ kind: 'token-not-found' })
+    expect(await verify(replacement)).toEqual({ kind: 'verified' })
+    const items = await itemRows(cycle.id)
+    expect(items.find(({ userId }) => userId === TEST_USER_ID)).toMatchObject({ status: 'ACCEPTED' })
+    expect(items.find(({ userId }) => userId === SECOND_USER_ID)).toMatchObject({ status: 'PENDING', acceptedAt: null })
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'PENDING' } })
+
+    expect(await verify(other)).toEqual({ kind: 'verified' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'ACCEPTED' } })
+    expect(await verify(replacement)).toEqual({ kind: 'token-used' })
+    expect(await verify(other)).toEqual({ kind: 'token-used' })
+  })
 
   it('confirms only the intended participant and writes once across simultaneous link requests', async () => {
     const { offer, cycle } = await createClaimedOffer()
@@ -750,14 +803,47 @@ describeDb('exchange repository against the database', () => {
     expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'ACCEPTED' } })
   })
 
+  it('reports an accepted link as used after expiry and after cancellation', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+    expect(await verify(token)).toEqual({ kind: 'verified' })
+    const acceptedItems = await itemRows(cycle.id)
+
+    const clock = spyOn(Temporal.Now, 'instant').mockReturnValue(Temporal.Instant.from('2100-01-01T00:00:00Z'))
+    try {
+      expect(await verify(token)).toEqual({ kind: 'token-used' })
+    } finally {
+      clock.mockRestore()
+    }
+    expect(await itemRows(cycle.id)).toEqual(acceptedItems)
+
+    expect(await exchanges.cancelOffer({ offerId: offer.id, reason: 'test' })).toMatchObject({ kind: 'cancelled' })
+    const cancelled = await exchanges.findById(offer.id)
+    expect(await verify(token)).toEqual({ kind: 'token-used' })
+    expect(await exchanges.findById(offer.id)).toEqual(cancelled)
+  })
+
+  it('reports a current link as used after the recipient accepts through their session', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const token = await registerVerification(cycle.id, SECOND_USER_ID)
+    expect(await exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })).toMatchObject({
+      kind: 'accepted',
+    })
+    const items = await itemRows(cycle.id)
+
+    expect(await verify(token)).toEqual({ kind: 'token-used' })
+    expect(await itemRows(cycle.id)).toEqual(items)
+  })
+
   it('rejects tampered, expired, and cancelled links without confirming participation', async () => {
     const { offer, cycle } = await createClaimedOffer()
     const expiredToken = await registerVerification(cycle.id, SECOND_USER_ID, new Date('2000-01-01'))
     const before = await itemRows(cycle.id)
 
-    const [secret, recipient] = expiredToken.split('.')
-    const editedToken = `${secret}.${recipient}.4102444800000`
-    expect(await verify(editedToken)).toEqual({ kind: 'token-not-found' })
+    const [secret, recipient, expiry] = expiredToken.split('.')
+    const otherRecipient = Buffer.from(TEST_USER_ID, 'utf8').toString('base64url')
+    expect(await verify(`${secret}.${otherRecipient}.${expiry}`)).toEqual({ kind: 'token-not-found' })
+    expect(await verify(`${secret}.${recipient}.4102444800000`)).toEqual({ kind: 'token-not-found' })
     expect(await verify(expiredToken)).toEqual({ kind: 'token-expired' })
     expect(await itemRows(cycle.id)).toEqual(before)
 

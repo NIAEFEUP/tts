@@ -518,29 +518,32 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
     async verifyCycleParticipant(credential): Promise<VerifyExchangeOutcome> {
       return db.transaction(async (tx): Promise<VerifyExchangeOutcome> => {
-        const matches = await tx.orm.public.ExchangeCycle.where({ hash: credential.hash })
+        const registration = {
+          verificationTokenHash: credential.hash,
+          userId: credential.userId,
+        }
+        const recipient = await tx.orm.public.ExchangeParticipant.where(registration).select('cycleId').first()
+        if (!recipient) return { kind: 'token-not-found' }
+
+        const cycle = await tx.orm.public.ExchangeCycle.where({ id: recipient.cycleId })
           .forNoKeyUpdate()
           .select('id', 'status')
-          .limit(2)
-          .all()
+          .first()
+        if (!cycle) return { kind: 'token-not-found' }
 
-        // Each token belongs to exactly one cycle. Fail closed if its digest
-        // was accidentally registered against more than one.
-        if (matches.length !== 1) return { kind: 'token-not-found' }
-        const [cycle] = matches
-
-        const now = Temporal.Now.instant()
-        if (now.epochMilliseconds >= credential.expiresAt) return { kind: 'token-expired' }
-        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
-
+        // A resend can replace this digest while verification waits for the cycle lock.
         const participant = await tx.orm.public.ExchangeParticipant.where({
+          ...registration,
           cycleId: cycle.id,
-          userId: credential.userId,
         })
           .select('acceptedAt')
           .first()
         if (!participant) return { kind: 'token-not-found' }
         if (participant.acceptedAt !== null) return { kind: 'token-used' }
+
+        const now = Temporal.Now.instant()
+        if (now.epochMilliseconds >= credential.expiresAt) return { kind: 'token-expired' }
+        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })
           .select('status')
