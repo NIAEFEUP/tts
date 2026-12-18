@@ -667,7 +667,7 @@ an occurrence's classes is `GET /occurrences/:id/students` (§5).
 | `GET`  | `/users/me/eligible-occurrences`             | `?`                 | Occurrences I am eligible to take / exchange                   |
 | `GET`  | `/students/:nmec`                            | `?`                 | Public student profile (name only)                             |
 | `GET`  | `/students/:nmec/schedule`                   | admin / participant | Another student’s schedule                                     |
-| `GET`  | `/students/:nmec/photo`                      | `?`                 | Redirect to the student photo                                  |
+| `GET`  | `/students/:nmec/photo`                      | `?`                 | Proxy the student photo                                        |
 | `GET`  | `/students/:nmec/courses/:courseId/metadata` | admin               | `fest_id` metadata for a student in a course                   |
 
 ### `GET /users/me` — response
@@ -834,9 +834,11 @@ navigation); a concurrent schedule request shares that same fetch.
 ### `/students/:nmec/*` — student lookup
 
 All four routes require a session (`401 unauthorized` otherwise). `:nmec` accepts
-both `202012345` and `up202012345`. Checks run in this order: `401`, then
-`404 student-not-found` (no such student), then `403 forbidden`. Errors use the
-usual `{ "error", "code" }` body.
+both `202012345` and `up202012345`. For profile, schedule and metadata, checks run
+in this order: `401`, then `404 student-not-found` (no such student), then
+`403 forbidden`. The photo route is `401`-only: it does not look up a `User` row
+and proxies any NMEC (legacy parity). Errors use the usual `{ "error", "code" }`
+body.
 
 #### `GET /students/:nmec` — any signed-in user
 
@@ -846,9 +848,13 @@ usual `{ "error", "code" }` body.
 
 #### `GET /students/:nmec/photo` — any signed-in user
 
-`302` to `https://sigarra.up.pt/feup/pt/fotografias_service.foto?pct_cod=<nmec>`,
-no body. Sigarra answers with a placeholder image unless the browser has its own
-Sigarra session.
+Returns the photo bytes with `200 image/jpeg` and
+`Cache-Control: private, max-age=3600`. The backend fetches the photo from
+Sigarra using its service-account session (legacy parity) — no `User` row is
+required, so legacy exchange participants without an account still get a photo
+(Sigarra's placeholder for unknown ids). `404 student-not-found` when Sigarra
+answers 404; `502 student-photo-unavailable` when Sigarra is unavailable or the
+service account is not configured.
 
 #### `GET /students/:nmec/schedule` — admin, the student, or a classmate
 
@@ -939,7 +945,7 @@ Legacy mapping:
 - `GET /student/exchange/received/` → `GET /users/me/exchanges?role=received`
 - `GET /student/course_units/eligible` → `GET /users/me/eligible-occurrences`
 - `GET /student/exchange/eligible` → `GET /users/me/exchange-eligible-occurrences`
-- `GET /student/<str:nmec>/photo` → `GET /students/:nmec/photo`
+- `GET /student/<str:nmec>/photo` → `GET /students/:nmec/photo` (proxied bytes, no `User` lookup)
 - `GET /student/<str:nmec>/<int:course_id>/metadata` → `GET /students/:nmec/courses/:courseId/metadata`
 
 ---
@@ -1930,65 +1936,65 @@ These are called by the current frontend but should be removed once the frontend
 
 ## 15. Full legacy-to-new route map
 
-| Legacy route                                                                    | New route                                              | Notes                                             |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| `GET /faculty/`                                                                 | `GET /v1/faculties`                                    |                                                   |
-| `GET /course/<int:year>`                                                        | `GET /v1/courses?year=`                                |                                                   |
-| `GET /course/<int:course_id>/groups`                                            | —                                                      | Dropped: course groups removed                    |
-| `GET /course_group/<int:course_group_id>/course_units`                          | —                                                      | Dropped: course groups removed                    |
-| `GET /course_units/<int:course_id>/<int:year>/<int:semester>/`                  | `GET /v1/courses/:id/occurrences?year=&semester=`      |                                                   |
-| `GET /info/`                                                                    | `GET /v1/auth/me`                                      |                                                   |
-| `GET /auth/info/`                                                               | `GET /v1/auth/me`                                      |                                                   |
-| `GET /csrf/`                                                                    | —                                                      | Drop after frontend cleanup                       |
-| `GET /student/schedule`                                                         | `GET /v1/users/me/schedule`                            |                                                   |
-| `PUT /student/schedule`                                                         | `PUT /v1/users/me/schedule/refresh`                    |                                                   |
-| `GET /student/exchange/sent/`                                                   | `GET /v1/users/me/exchanges?role=sent`                 |                                                   |
-| `GET /student/exchange/received/`                                               | `GET /v1/users/me/exchanges?role=received`             |                                                   |
-| `GET /student/<str:nmec>/<int:course_id>/metadata`                              | `GET /v1/students/:nmec/courses/:courseId/metadata`    |                                                   |
-| `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                   |
-| `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug       |
-| `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         |                                                   |
-| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify/:token`                     |                                                   |
-| `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter |
-| `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                   |
-| `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                          |
-| `POST /exchange/direct/`                                                        | `POST /v1/exchanges`                                   | body `type: DIRECT`                               |
-| `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                               |
-| `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                   |
-| `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                   |
-| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
-| `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                   |
-| `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                   |
-| `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                   |
-| `PUT /exchange/urgent/`                                                         | `PUT /v1/exchanges/:id/message`                        | Update urgent request message                     |
-| `GET /exchange/export/csv`                                                      | —                                                      | Dropped by decision                               |
-| `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                   |
-| `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
-| `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                   |
-| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student     |
-| `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template  |
-| `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                   |
-| `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                   |
-| `GET /course_unit/hash`                                                         | `GET /v1/occurrences/hashes`                           |                                                   |
-| `POST /course_unit/enrollment/`                                                 | `POST /v1/enrollment-requests`                         |                                                   |
-| `GET /course_unit/enrollment/?page=&page_size=`                                 | `GET /v1/admin/enrollment-requests?page=&page_size=`   |                                                   |
-| `GET /exchange/admin/courses/`                                                  | `GET /v1/admin/courses`                                |                                                   |
-| `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                   |
-| `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                               |
-| `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                   |
-| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                |
-| `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                               |
-| `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                               |
-| `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                   |
-| `POST /exchange/admin/course/<int:course_id>/period/`                           | `POST /v1/courses/:id/periods`                         |                                                   |
-| `PUT /exchange/admin/course_unit/<int:course_unit_id>/period/<int:period_id>/`  | `PUT /v1/occurrences/:id/periods/:periodId`            |                                                   |
-| `PUT /exchange/admin/course/<int:course_id>/period/<int:period_id>/`            | `PUT /v1/courses/:id/periods/:periodId`                |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/`               | `POST /v1/admin/exchanges/:id/reject`                  |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/`               | `POST /v1/admin/exchanges/:id/accept`                  |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` | `POST /v1/admin/exchanges/:id/awaiting-information`    |                                                   |
-| `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                 |
-| `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                   |
-| `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                          |
+| Legacy route                                                                    | New route                                              | Notes                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
+| `GET /faculty/`                                                                 | `GET /v1/faculties`                                    |                                                               |
+| `GET /course/<int:year>`                                                        | `GET /v1/courses?year=`                                |                                                               |
+| `GET /course/<int:course_id>/groups`                                            | —                                                      | Dropped: course groups removed                                |
+| `GET /course_group/<int:course_group_id>/course_units`                          | —                                                      | Dropped: course groups removed                                |
+| `GET /course_units/<int:course_id>/<int:year>/<int:semester>/`                  | `GET /v1/courses/:id/occurrences?year=&semester=`      |                                                               |
+| `GET /info/`                                                                    | `GET /v1/auth/me`                                      |                                                               |
+| `GET /auth/info/`                                                               | `GET /v1/auth/me`                                      |                                                               |
+| `GET /csrf/`                                                                    | —                                                      | Drop after frontend cleanup                                   |
+| `GET /student/schedule`                                                         | `GET /v1/users/me/schedule`                            |                                                               |
+| `PUT /student/schedule`                                                         | `PUT /v1/users/me/schedule/refresh`                    |                                                               |
+| `GET /student/exchange/sent/`                                                   | `GET /v1/users/me/exchanges?role=sent`                 |                                                               |
+| `GET /student/exchange/received/`                                               | `GET /v1/users/me/exchanges?role=received`             |                                                               |
+| `GET /student/<str:nmec>/<int:course_id>/metadata`                              | `GET /v1/students/:nmec/courses/:courseId/metadata`    |                                                               |
+| `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                               |
+| `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug                   |
+| `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         | Proxies photo bytes via Sigarra account; no User row required |
+| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify/:token`                     |                                                               |
+| `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter             |
+| `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                               |
+| `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                                      |
+| `POST /exchange/direct/`                                                        | `POST /v1/exchanges`                                   | body `type: DIRECT`                                           |
+| `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                                           |
+| `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                               |
+| `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                               |
+| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    |                                                               |
+| `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                               |
+| `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                               |
+| `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                               |
+| `PUT /exchange/urgent/`                                                         | `PUT /v1/exchanges/:id/message`                        | Update urgent request message                                 |
+| `GET /exchange/export/csv`                                                      | —                                                      | Dropped by decision                                           |
+| `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                               |
+| `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                               |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                               |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student                 |
+| `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template              |
+| `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                               |
+| `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                               |
+| `GET /course_unit/hash`                                                         | `GET /v1/occurrences/hashes`                           |                                                               |
+| `POST /course_unit/enrollment/`                                                 | `POST /v1/enrollment-requests`                         |                                                               |
+| `GET /course_unit/enrollment/?page=&page_size=`                                 | `GET /v1/admin/enrollment-requests?page=&page_size=`   |                                                               |
+| `GET /exchange/admin/courses/`                                                  | `GET /v1/admin/courses`                                |                                                               |
+| `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                               |
+| `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                                           |
+| `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                               |
+| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                            |
+| `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                                           |
+| `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                                           |
+| `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                               |
+| `POST /exchange/admin/course/<int:course_id>/period/`                           | `POST /v1/courses/:id/periods`                         |                                                               |
+| `PUT /exchange/admin/course_unit/<int:course_unit_id>/period/<int:period_id>/`  | `PUT /v1/occurrences/:id/periods/:periodId`            |                                                               |
+| `PUT /exchange/admin/course/<int:course_id>/period/<int:period_id>/`            | `PUT /v1/courses/:id/periods/:periodId`                |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/`               | `POST /v1/admin/exchanges/:id/reject`                  |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/`               | `POST /v1/admin/exchanges/:id/accept`                  |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` | `POST /v1/admin/exchanges/:id/awaiting-information`    |                                                               |
+| `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                             |
+| `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                               |
+| `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                                      |
 
 ---
 
