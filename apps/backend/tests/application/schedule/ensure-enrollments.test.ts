@@ -176,4 +176,39 @@ describe('ensure enrollments use case', () => {
 
     expect(fetches).toBe(1)
   })
+
+  it('does not wait for an older pending fetch once the student is initialized', async () => {
+    let initialized = false
+    let fetches = 0
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+
+    const ensure = createEnsureEnrollments({
+      sync: {
+        fetchEnrollments: async () => {
+          fetches++
+          await gate
+          return latest
+        },
+      },
+      enrollments: {
+        hasSyncedEnrollments: async () => initialized,
+        fillForUserIfEmpty: async () => ({ kind: 'filled', written: 1 }),
+      },
+      log: noopLog,
+    })
+
+    const first = ensure('202012345')
+    while (fetches === 0) await Promise.resolve()
+
+    // A manual refresh completed while the older auto-fill was still fetching.
+    initialized = true
+    await expect(ensure('202012345')).resolves.toEqual({ kind: 'initialized' })
+
+    release()
+    await first
+    expect(fetches).toBe(1)
+  })
 })

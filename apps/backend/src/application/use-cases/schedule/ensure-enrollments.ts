@@ -65,7 +65,12 @@ export function createEnsureEnrollments({
     }
   }
 
-  return (userId) => {
+  return async (userId) => {
+    // A read after an explicit refresh/admin decision must not wait for an
+    // older pending auto-fill now that the student is initialized; that older
+    // fetch will see the marker and skip its conditional save when it lands.
+    if (await enrollments.hasSyncedEnrollments(userId)) return { kind: 'initialized' }
+
     const pending = inFlight.get(userId)
     if (pending) return pending
 

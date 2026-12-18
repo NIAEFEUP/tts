@@ -1766,18 +1766,35 @@ receive `403 forbidden`.
 
 ### `POST /admin/enrollment-requests/:id/accept`
 
-Accepts a request and applies every option in one transaction. Then it sets
-`status` to `ACCEPTED` and `adminState` to `TREATED`. The response is the
-updated request, with `userId` and `userName`.
+Before applying the request, a student whose schedule has never been initialized
+(no `enrollmentsSyncedAt` marker and no stored enrollments) has their class
+schedule loaded from Sigarra, so the accepted change applies on top of their
+full timetable. An already initialized student (marker set, or existing
+enrollment rows) is used as-is without contacting Sigarra.
+
+The request is then accepted and every option applied in one transaction. It
+sets `status` to `ACCEPTED` and `adminState` to `TREATED`, and stamps/updates the
+student's initialization marker (including when a drop leaves zero rows). The
+response is the updated request, with `userId` and `userName`.
 
 - `enrolling: true` enrolls the student in one class of the occurrence, the one
   with the lowest id. If the student is already in a class of that occurrence,
   nothing is added, so the schedule shows the course unit once.
 - `enrolling: false` removes the student from every class of the occurrence.
 
-If an enrolling option points to an occurrence with no classes, nothing is
-changed and the answer is `409 occurrence-has-no-classes`. A database failure
-leaves both the enrollments and the request unchanged.
+Acceptance is refused, leaving the request pending and enrollments unchanged,
+when:
+
+- `409 occurrence-has-no-classes` — an enrolling option points to an occurrence
+  with no classes.
+- `409 schedule-classes-not-found` — initializing a never-loaded student from
+  Sigarra returned a class missing from the local catalog. Sync the catalog and
+  retry.
+- `502 schedule-sync-failed` — initializing a never-loaded student from Sigarra
+  failed (network/login or out-of-contract response). Retry once Sigarra is
+  reachable.
+
+A database failure leaves both the enrollments and the request unchanged.
 
 ### `POST /admin/enrollment-requests/:id/reject`
 
@@ -1799,6 +1816,8 @@ The checks run in this order: unknown id, scope, state.
 | `404`  | `enrollment-request-not-found`   | Unknown id                                                                                                      |
 | `409`  | `enrollment-request-not-pending` | The request is in scope but is not `PENDING`, or its `adminState` is not `UNTREATED` or `AWAITING_INFORMATION`  |
 | `409`  | `occurrence-has-no-classes`      | Accept only: an enrolling option has an occurrence with no classes                                              |
+| `409`  | `schedule-classes-not-found`     | Accept only: loading a never-initialized student's schedule returned a class missing from the local catalog     |
+| `502`  | `schedule-sync-failed`           | Accept only: loading a never-initialized student's schedule from Sigarra failed                                 |
 
 Every option must be inside the admin's scope. One option outside the scope
 gives `403`, even when the other options are inside.
