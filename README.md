@@ -207,14 +207,17 @@ skips `--reseed`.
 
 ### Migrations on deploy
 
-Staging and production apply pending migrations automatically: the backend deployment runs
-`bun run db:deploy` from the same `tts-be` image in an init container, before the new app container
-starts. A failing migration leaves the old pod serving and the rollout pending. Two rules follow:
+Staging and production apply migrations automatically once the
+[`migrate` init container](https://github.com/NIAEFEUP/niployments/pull/179) is deployed and the
+environment's `tts-be` image contains `db:deploy`. Until then, apply pending migrations manually
+using the [database guide](./apps/backend/docs/database.md#migrations-on-deploy).
 
-- **Migrations must be additive** — the previous pod keeps serving against the migrated database
-  during the rollout, so rename or drop columns only after the code that used them is gone.
-- **Catalog data still needs a manual run** — after a deploy that touches catalog data, run
-  `bun run catalog:sync-years` against that database.
+- **Keep migrations compatible with the serving and rollback images.** Review the pending
+  migrations before enabling automatic rollouts. Schedule incompatible changes separately.
+- **Repair curricular years only when needed.** If the course-unit-year backfill left placeholders,
+  verify the committed fixture has the intended years before running
+  `bun run --cwd apps/backend catalog:sync-years` against the target database. The command can
+  overwrite years already populated by a catalog ingest.
 
 CI replays every migration on an empty database and fails if `contract.prisma` changed without a
 planned migration. Details in

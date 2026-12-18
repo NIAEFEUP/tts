@@ -88,28 +88,44 @@ bun run migrate:show                                      # full ordered plan (n
 
 ## Migrations on deploy
 
-The `backend-prod` image ships `migrations/`
-and `scripts/migrate.ts`, and the Kubernetes deployment (Pulumi, `TTSBackend` in
-`NIAEFEUP/niployments`) runs it as a `migrate` init container before the app container starts:
+The `backend-prod` image ships `migrations/` and `scripts/migrate.ts`. Automatic migrations begin
+after the [separate Niployments deployment change](https://github.com/NIAEFEUP/niployments/pull/179)
+installs the `migrate` init container and the target image contains `db:deploy`. Staging uses
+`tts-be:develop` and production uses `tts-be:main`. Publishing `tts-be:beta` alone does not update
+either environment.
+
+Until the init container is deployed, use the backend checkout for the release you are deploying.
+Generate the release contract and use the existing manual migration commands from the repository
+root. Set `DATABASE_URL` for the target database in the backend environment before running the
+database commands:
 
 ```bash
-bun run db:deploy   # needs DATABASE_URL (from the backend env secret) and the emitted contract.json
+bun install --frozen-lockfile
+bun run --cwd apps/backend contract:emit
+bun run --cwd apps/backend migrate:show
+bun run --cwd apps/backend migrate
+bun run --cwd apps/backend db:verify -- --strict
 ```
 
-`db:deploy` applies the pending migrations up to the contract baked into the image, each in its own
-transaction, so a re-run resumes after a failure. It runs without `varlock` and without the Prisma
-CLI, which stays a devDependency: the script uses the migration engine that `@prisma/orm-postgres`
-already ships. If a migration fails, the init container fails, the new pod never starts, and the
-old pod keeps serving until the migration is fixed and redeployed.
+After the handoff, the init container runs `bun run db:deploy` from the backend image using
+`DATABASE_URL` from the deployment secret. The script applies pending migrations from the
+contract bundled in the image. Each migration runs in its own transaction so a re-run can resume
+after a failure. The script uses `@prisma/orm-postgres/control`. The Prisma CLI stays a
+devDependency.
 
-**Migrations must be additive (backwards-compatible).** During the rollout the previous pod still
-serves traffic against the already-migrated database. Add columns and tables freely; to rename or
-drop something, first deploy code that no longer uses it, then remove it in a later migration.
+**Check compatibility before enabling the init container.** Use `migrate:show` on each target
+database and review the pending packages against the serving image and the image you would roll
+back to. For example, the committed chain drops `CourseUnit.semester` and `ExchangeCycle.hash`.
+If either drop is pending and an image still relies on the column, schedule it separately after
+deploying compatible code. Rolling back the image alone cannot restore a dropped column. A
+failed init container prevents the new pod from starting. The previous pod can continue serving
+as long as any migrations already applied are compatible with it.
 
-**Catalog data is not migrated.** Deploys that touch catalog data still need a manual
-`bun run catalog:sync-years` against that database afterwards (see
-[Backfills whose source is outside Postgres](#backfills-whose-source-is-outside-postgres)).
-Seeding never runs on deploy: `db:seed` / `db:seed:demo` truncate every table.
+**Repair curricular years only after the relevant backfill.** If
+`20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the
+intended values before running `bun run --cwd apps/backend catalog:sync-years` against the target
+database. See [Backfills whose source is outside Postgres](#backfills-whose-source-is-outside-postgres).
+Seeding stays manual because the seed commands truncate every table.
 
 CI (the `Database` job in `.github/workflows/codeanalysis.yaml`) replays the whole committed
 chain with `db:deploy` on an empty Postgres, runs `db:verify -- --strict`, and fails when the emitted contract's
@@ -150,7 +166,7 @@ scraper dump (or another external source), the migration seeds a placeholder and
 catalog command replaces it in place:
 
 ```bash
-bun run catalog:sync-years   # rewrite CourseUnit.courseUnitYear from the fixture
+bun run --cwd apps/backend catalog:sync-years   # from the repository root
 ```
 
 `catalog:sync-years` updates only `CourseUnit.courseUnitYear` and leaves every dependent row
@@ -164,12 +180,11 @@ every table and refuse non-loopback hosts, so neither can repair a shared databa
 existing units to year `1`, and a database brought forward with `db:update` instead keeps the
 column's temporary default of `0`. In both cases the placeholder is not the real curricular year.
 `bun run db:sync` runs `catalog:sync-years` automatically whenever that migration is in the
-database's history; if you applied the migration some other way, run the command yourself to copy
-the real years from the fixture. The same command also repairs any `0` rows left by an earlier
-`db:update` without a reset. A fixture unit the database does not have at all (it predates a
-fixture regeneration) is only a warning — run `catalog:ingest` to add the missing units — while a
-fixture unit that cannot be resolved unambiguously is reported and its candidate rows are left
-untouched, without dropping unrelated unambiguous year repairs.
+database's history. On a shared database, run the repair manually only if that migration or an
+earlier `db:update` left placeholders. Check that the committed fixture has the intended years
+first. The repair updates every matched row whose year differs from the fixture, including rows
+already populated by a later ingest. A missing fixture unit is reported as a warning and can be
+added with `catalog:ingest`. Ambiguous matches are reported and left untouched.
 
 ### Refreshing the whole catalog — `catalog:ingest`
 
