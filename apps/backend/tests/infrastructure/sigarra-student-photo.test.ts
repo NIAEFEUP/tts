@@ -63,7 +63,10 @@ describe('sigarra student photo source', () => {
     const { fetchImpl, logins } = createPhotoFetch(() => {
       photoRequests++
       if (photoRequests === 1) return new Response(null, { status: 403 })
-      return new Response(new Uint8Array([0xff, 0xd8]), { status: 200 })
+      return new Response(new Uint8Array([0xff, 0xd8]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })
     })
     const source = createSigarraStudentPhotoSource({
       username: 'up202000001',
@@ -89,6 +92,54 @@ describe('sigarra student photo source', () => {
     })
 
     expect(await source.fetchPhoto('202012345')).toEqual({ kind: 'not-found' })
+  })
+
+  it('accepts only status 200 as a successful photo', async () => {
+    for (const status of [204, 206] as const) {
+      const { fetchImpl } = createPhotoFetch(() =>
+        status === 206
+          ? new Response(new Uint8Array([0xff, 0xd8]), { status, headers: { 'Content-Type': 'image/jpeg' } })
+          : new Response(null, { status }),
+      )
+      const source = createSigarraStudentPhotoSource({
+        username: 'up202000001',
+        password: 'secret',
+        fetchImpl,
+        log: noopLog,
+      })
+
+      expect(await source.fetchPhoto('202012345')).toEqual({ kind: 'unavailable' })
+    }
+  })
+
+  it('maps a non-image success response to unavailable', async () => {
+    const errors: string[] = []
+    const { fetchImpl } = createPhotoFetch(
+      () => new Response('<html>login</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    )
+    const source = createSigarraStudentPhotoSource({
+      username: 'up202000001',
+      password: 'secret',
+      fetchImpl,
+      log: { error: (message: unknown, ...rest: unknown[]) => errors.push([message, ...rest].join(' ')) },
+    })
+
+    expect(await source.fetchPhoto('202012345')).toEqual({ kind: 'unavailable' })
+    expect(errors.some((line) => line.includes('not an image (text/html)'))).toBe(true)
+  })
+
+  it('maps an empty image response to unavailable', async () => {
+    const { fetchImpl } = createPhotoFetch(
+      () => new Response(null, { status: 200, headers: { 'Content-Type': 'image/jpeg' } }),
+    )
+    const source = createSigarraStudentPhotoSource({
+      username: 'up202000001',
+      password: 'secret',
+      fetchImpl,
+      log: noopLog,
+    })
+
+    expect(await source.fetchPhoto('202012345')).toEqual({ kind: 'unavailable' })
   })
 
   it('maps upstream failures to unavailable and logs the cause', async () => {
