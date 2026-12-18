@@ -180,6 +180,14 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
           .first()
         if (!user) throw new Error(`User ${row.userId} not found`)
 
+        // A student with rows but no marker is still initialized (hasSyncedEnrollments
+        // treats rows as loaded), so capture that before the request deletes them.
+        const existingEnrollment =
+          user.enrollmentsSyncedAt === null
+            ? await tx.orm.public.Enrollment.where({ userId: row.userId }).select('classId').first()
+            : null
+        const wasInitialized = user.enrollmentsSyncedAt !== null || existingEnrollment !== null
+
         // Load the classes of each occurrence once and reuse them below.
         const plans = []
         for (const option of options) {
@@ -222,10 +230,11 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
 
         // The accepted decision owns the student's local enrollment state now,
         // even when it leaves zero rows (a drop). Only stamp when the schedule
-        // was already initialized (the acceptance use case syncs it first when
-        // needed): stamping a never-loaded student would make their first
-        // schedule page skip Sigarra and show only this one change.
-        if (user.enrollmentsSyncedAt !== null) {
+        // was already initialized, either by marker or by existing rows (the
+        // acceptance use case syncs it first when needed): stamping a
+        // never-loaded student would make their first schedule page skip
+        // Sigarra and show only this one change.
+        if (wasInitialized) {
           await tx.orm.public.User.where({ id: row.userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
         }
 

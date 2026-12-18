@@ -1,4 +1,5 @@
 import type { EnrollmentRequest, EnrollmentRequestAdminState } from './enrollment-request.repository'
+import type { ScheduleEnrollment } from './schedule-sync'
 
 // The admin sees who made the request, so every request carries the student name.
 // The student number is already in `userId`.
@@ -26,6 +27,8 @@ export type AdminEnrollmentRequestDecision =
   | { kind: 'forbidden' }
   | { kind: 'not-pending' }
   | { kind: 'occurrence-has-no-classes' }
+  | { kind: 'schedule-classes-not-found'; missing: ScheduleEnrollment[] }
+  | { kind: 'schedule-sync-failed'; message: string }
 
 export type AdminEnrollmentAcceptanceTarget =
   | { kind: 'ok'; userId: string }

@@ -22,7 +22,12 @@ export function createAcceptAdminEnrollmentRequest(deps: {
     const target = await deps.adminEnrollmentRequests.resolveAcceptanceTarget(adminUserId, id)
     if (target.kind !== 'ok') return target
 
-    await deps.ensureEnrollments(target.userId)
+    const ensured = await deps.ensureEnrollments(target.userId)
+    if (ensured.kind === 'missing-classes') {
+      return { kind: 'schedule-classes-not-found', missing: ensured.missing }
+    }
+    if (ensured.kind === 'failed') return { kind: 'schedule-sync-failed', message: ensured.error.message }
+
     return deps.adminEnrollmentRequests.acceptForAdmin(adminUserId, id)
   }
 }

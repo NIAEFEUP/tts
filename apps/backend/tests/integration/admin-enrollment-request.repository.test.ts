@@ -455,6 +455,28 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(fetches()).toBe(1)
   })
 
+  it('stamps the marker for a student initialized only by existing rows before dropping their last class', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
+    })
+    await addRequest({ id: 'req-drop-rows', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+
+    expect((await accept(ADMIN_ID, 'req-drop-rows')).kind).toBe('ok')
+    // Existing rows already meant initialized, so ensure did not need Sigarra.
+    expect(fetches()).toBe(0)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    expect((await getSchedule(STUDENT_ID)).map((entry) => entry.classId)).toEqual([outOfScopeClasses[0]!.id])
+    expect(fetches()).toBe(0)
+  })
+
   it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {
     await addRequest({
       id: 'req-no-classes',

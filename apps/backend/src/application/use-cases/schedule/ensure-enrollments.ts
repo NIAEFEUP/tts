@@ -1,8 +1,13 @@
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
-import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+
+export type EnsureEnrollmentsResult =
+  | { kind: 'initialized' }
+  | { kind: 'missing-classes'; missing: ScheduleEnrollment[] }
+  | { kind: 'failed'; error: Error }
 
 /** Ensures a student has saved enrollments, syncing them from Sigarra on first visit. */
-export type EnsureEnrollments = (userId: string) => Promise<void>
+export type EnsureEnrollments = (userId: string) => Promise<EnsureEnrollmentsResult>
 
 export type EnsureEnrollmentsDeps = {
   sync: ScheduleSync
@@ -10,31 +15,32 @@ export type EnsureEnrollmentsDeps = {
   log?: Pick<Console, 'warn'>
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const errorOf = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
 
 /**
  * First-visit backfill: a student with no `Enrollment` rows is synced from
  * Sigarra and the result saved before the schedule is read, so the exchange
  * page is never empty for someone who was never synced.
  *
- * Sync failures never reach the caller: the read routes keep serving the
- * currently stored (empty) state and the next visit retries, since nothing
- * was written. Concurrent callers for the same student share one fetch, so
- * the schedule and eligible-occurrences requests the exchange page fires in
- * parallel do not hit Sigarra twice.
+ * Read routes keep serving the currently stored state when this fails and
+ * retry on the next visit, since nothing was written. Callers that must not
+ * proceed on a failed load (admin acceptance) inspect the returned outcome.
+ * Concurrent callers for the same student share one fetch, so the schedule and
+ * eligible-occurrences requests the exchange page fires in parallel do not hit
+ * Sigarra twice.
  */
 export function createEnsureEnrollments({
   sync,
   enrollments,
   log = console,
 }: EnsureEnrollmentsDeps): EnsureEnrollments {
-  const inFlight = new Map<string, Promise<void>>()
+  const inFlight = new Map<string, Promise<EnsureEnrollmentsResult>>()
 
-  async function syncOnce(userId: string): Promise<void> {
+  async function syncOnce(userId: string): Promise<EnsureEnrollmentsResult> {
     try {
       // A student with zero rows may still be initialized (accepted drop or a
       // refresh to empty): the marker tells that apart from a first visit.
-      if (await enrollments.hasSyncedEnrollments(userId)) return
+      if (await enrollments.hasSyncedEnrollments(userId)) return { kind: 'initialized' }
 
       const latest = await sync.fetchEnrollments(userId)
 
@@ -49,9 +55,13 @@ export function createEnsureEnrollments({
         log.warn(
           `Auto schedule sync for user ${userId} found ${result.missing.length} class(es) missing from the catalog; enrollments left untouched`,
         )
+        return { kind: 'missing-classes', missing: result.missing }
       }
+      return { kind: 'initialized' }
     } catch (error) {
-      log.warn(`Auto schedule sync failed for user ${userId}: ${messageOf(error)}`)
+      const failure = errorOf(error)
+      log.warn(`Auto schedule sync failed for user ${userId}: ${failure.message}`)
+      return { kind: 'failed', error: failure }
     }
   }
 

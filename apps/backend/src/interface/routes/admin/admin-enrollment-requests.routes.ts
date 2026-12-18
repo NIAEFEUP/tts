@@ -56,6 +56,20 @@ function toDecisionResponse(result: AdminEnrollmentRequestDecision, id: string) 
         `Enrollment request ${id} cannot be accepted: an occurrence to enroll in has no classes`,
         409,
       )
+    case 'schedule-classes-not-found': {
+      const classes = result.missing.map(({ className, occurrenceId }) => `${className} (${occurrenceId})`).join(', ')
+      throw new HttpError(
+        'schedule-classes-not-found',
+        `Sigarra returned classes that are not in the local catalog: ${classes}. Sync the catalog and retry.`,
+        409,
+      )
+    }
+    case 'schedule-sync-failed':
+      throw new HttpError(
+        'schedule-sync-failed',
+        `Enrollment request ${id} cannot be accepted: the student's schedule could not be initialized from Sigarra (${result.message})`,
+        502,
+      )
   }
 }
 
@@ -120,6 +134,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
           403: 'ApiError',
           404: 'ApiError',
           409: 'ApiError',
+          502: 'ApiError',
         },
         detail: { tags: ['admin'], summary: 'Accept an enrollment request' },
       },
