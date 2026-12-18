@@ -21,3 +21,13 @@ updates:
           - '*'
     exclude-paths:
       - 'apps/backend/legacy/**'
+
+  # Ignore all legacy Django/fetcher pip updates (version and security PRs).
+  - package-ecosystem: 'pip'
+    directory: '/'
+    schedule:
+      interval: 'monthly'
+    exclude-paths:
+      - 'apps/backend/legacy/**'
+    ignore:
+      - dependency-name: '*'
