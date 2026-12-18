@@ -723,6 +723,23 @@ enrollments: one item per enrolled class, with the occurrence year and semester,
 page (`url`), the course-unit details and the class's schedule slots (each with its professors).
 A missing or invalid session returns `401 unauthorized`.
 
+On a student's first visit (their `User.enrollmentsSyncedAt` marker is unset and
+they have no stored enrollments), the route syncs their class assignments from
+Sigarra and saves them before answering, so the schedule is populated without a
+manual refresh. The marker is stamped by every authoritative local write
+(auto-fill, manual refresh — even when it leaves zero rows — and admin-accepted
+enrollment requests, which initialize the student before applying the request),
+so a legitimately empty schedule is never re-imported. The auto-fill is also
+conditional on the marker/no-rows state being unchanged, so an explicit refresh
+or admin decision landing while the Sigarra fetch is in flight is never
+overwritten. An empty Sigarra answer is recorded as the initialized empty
+schedule (no rows written): a student with no classes is not refetched on every
+visit, and the manual refresh can resync later. Only script-issued reads trigger
+it: cross-site/top-level document navigations do not write. A sync failure or
+unmatched catalog class is logged and leaves the student uninitialized, so the
+next visit retries. Students already initialized are served from the database
+without calling Sigarra.
+
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so
 the client can render them without sorting. `dayOfWeek` is `0` for Sunday;
@@ -792,7 +809,9 @@ empty set. Tests inject a fake `ScheduleSync`.
 
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
 academic year (newest first), then occurrence id. A missing or invalid session
-returns `401 unauthorized`.
+returns `401 unauthorized`. Like the schedule route, an uninitialized student is
+synced from Sigarra first (unless the request is a cross-site/document
+navigation); a concurrent schedule request shares that same fetch.
 
 ```json
 [
@@ -1747,18 +1766,35 @@ receive `403 forbidden`.
 
 ### `POST /admin/enrollment-requests/:id/accept`
 
-Accepts a request and applies every option in one transaction. Then it sets
-`status` to `ACCEPTED` and `adminState` to `TREATED`. The response is the
-updated request, with `userId` and `userName`.
+Before applying the request, a student whose schedule has never been initialized
+(no `enrollmentsSyncedAt` marker and no stored enrollments) has their class
+schedule loaded from Sigarra, so the accepted change applies on top of their
+full timetable. An already initialized student (marker set, or existing
+enrollment rows) is used as-is without contacting Sigarra.
+
+The request is then accepted and every option applied in one transaction. It
+sets `status` to `ACCEPTED` and `adminState` to `TREATED`, and stamps/updates the
+student's initialization marker (including when a drop leaves zero rows). The
+response is the updated request, with `userId` and `userName`.
 
 - `enrolling: true` enrolls the student in one class of the occurrence, the one
   with the lowest id. If the student is already in a class of that occurrence,
   nothing is added, so the schedule shows the course unit once.
 - `enrolling: false` removes the student from every class of the occurrence.
 
-If an enrolling option points to an occurrence with no classes, nothing is
-changed and the answer is `409 occurrence-has-no-classes`. A database failure
-leaves both the enrollments and the request unchanged.
+Acceptance is refused, leaving the request pending and enrollments unchanged,
+when:
+
+- `409 occurrence-has-no-classes` — an enrolling option points to an occurrence
+  with no classes.
+- `409 schedule-classes-not-found` — initializing a never-loaded student from
+  Sigarra returned a class missing from the local catalog. Sync the catalog and
+  retry.
+- `502 schedule-sync-failed` — initializing a never-loaded student from Sigarra
+  failed (network/login or out-of-contract response). Retry once Sigarra is
+  reachable.
+
+A database failure leaves both the enrollments and the request unchanged.
 
 ### `POST /admin/enrollment-requests/:id/reject`
 
@@ -1780,6 +1816,8 @@ The checks run in this order: unknown id, scope, state.
 | `404`  | `enrollment-request-not-found`   | Unknown id                                                                                                      |
 | `409`  | `enrollment-request-not-pending` | The request is in scope but is not `PENDING`, or its `adminState` is not `UNTREATED` or `AWAITING_INFORMATION`  |
 | `409`  | `occurrence-has-no-classes`      | Accept only: an enrolling option has an occurrence with no classes                                              |
+| `409`  | `schedule-classes-not-found`     | Accept only: loading a never-initialized student's schedule returned a class missing from the local catalog     |
+| `502`  | `schedule-sync-failed`           | Accept only: loading a never-initialized student's schedule from Sigarra failed                                 |
 
 Every option must be inside the admin's scope. One option outside the scope
 gives `403`, even when the other options are inside.

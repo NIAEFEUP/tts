@@ -4,7 +4,7 @@ import type { StudentEnrollment } from '@/domain/ports/enrollment.repository'
 
 import { TEST_USER } from '../support/auth-test-utils'
 import { UNAUTHORIZED_BODY } from '../support/catalog-test-utils'
-import { createUsersApp } from '../support/user-test-utils'
+import { createFakeEnrollmentSync, createUsersApp } from '../support/user-test-utils'
 
 const slot = (id: number, dayOfWeek: number, startMinute: number) => ({
   id,
@@ -77,6 +77,116 @@ describe('schedule routes', () => {
 
     expect(status).toBe(200)
     expect(body).toEqual([])
+  })
+
+  it('syncs from Sigarra on first visit when the student has no stored enrollments yet', async () => {
+    let synced = false
+    let fetches = 0
+    const { repository, fills } = createFakeEnrollmentSync({
+      read: () => (synced ? enrollments : []),
+      onFill: () => {
+        synced = true
+      },
+    })
+    const { get: getFirstVisit } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async (userId) => {
+        expect(userId).toBe(TEST_USER.id)
+        fetches++
+        return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+      },
+    })
+
+    const { status, body } = await getFirstVisit('/v1/users/me/schedule', {
+      headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
+    })
+
+    expect(status).toBe(200)
+    expect(fetches).toBe(1)
+    expect(fills).toEqual([
+      {
+        userId: TEST_USER.id,
+        enrollments: [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }],
+      },
+    ])
+    expect(body).toEqual(expect.arrayContaining([expect.objectContaining({ classId: 678, className: '1LEIC01' })]))
+  })
+
+  it('does not hit Sigarra when the student already has stored enrollments', async () => {
+    let fetches = 0
+    const { get: getExisting } = createUsersApp(
+      { findByUserId: async () => enrollments },
+      undefined,
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async () => {
+          fetches++
+          return []
+        },
+      },
+    )
+
+    const { status, body } = await getExisting('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(fetches).toBe(0)
+    expect((body as unknown[]).length).toBe(1)
+  })
+
+  it('does not sync a student whose marker is stamped even if the schedule is empty', async () => {
+    let fetches = 0
+    const { repository, fills } = createFakeEnrollmentSync({
+      read: () => [],
+      hasSynced: () => true,
+    })
+    const { get: getSyncedEmpty } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        fetches++
+        return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+      },
+    })
+
+    const { status, body } = await getSyncedEmpty('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(body).toEqual([])
+    expect(fetches).toBe(0)
+    expect(fills).toEqual([])
+  })
+
+  it('does not backfill on a cross-site top-level navigation', async () => {
+    let fetches = 0
+    const { repository, fills } = createFakeEnrollmentSync()
+    const { get: getNavigation } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        fetches++
+        return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+      },
+    })
+
+    const { status, body } = await getNavigation('/v1/users/me/schedule', {
+      headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+    })
+
+    expect(status).toBe(200)
+    expect(body).toEqual([])
+    expect(fetches).toBe(0)
+    expect(fills).toEqual([])
+  })
+
+  it('answers an empty list instead of failing when the first-visit sync fails', async () => {
+    const { repository, fills } = createFakeEnrollmentSync()
+    const { get: getFailingSync } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        throw new Error('Sigarra is down')
+      },
+    })
+
+    const { status, body } = await getFailingSync('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(body).toEqual([])
+    expect(fills).toEqual([])
   })
 
   it('keeps the enrollment order and serialises locations and professors', async () => {
