@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
-import type { AdminExchangeFilters, AdminExchangePage } from '@/domain/ports/admin-exchange.repository'
+import type {
+  AdminExchangeFilters,
+  AdminExchangePage,
+  AdminMarketplaceFilters,
+} from '@/domain/ports/admin-exchange.repository'
 import type {
   AdminValidationState,
   ExchangeCycleStatus,
@@ -22,8 +26,8 @@ import {
   type OccurrenceDetails,
 } from './support/db-test-utils'
 
-// Exercises the real Prisma implementation of `findForAdmin`: occurrence scope,
-// creator names, cycle summaries, the §10 filters and stable pagination.
+// Exercises the real Prisma admin read queries: occurrence scope, creator names,
+// cycle summaries, statistics, marketplace view, §10 filters and pagination.
 // Needs a seeded PostgreSQL database; run with `bun run test:db`.
 const ADMIN_ID = '900500001'
 const CREATOR_ID = '900500002'
@@ -69,7 +73,15 @@ describeDb('admin exchange repository against the database', () => {
     ...overrides,
   })
 
+  const marketplaceFilters = (overrides: Partial<AdminMarketplaceFilters> = {}): AdminMarketplaceFilters => ({
+    page: 1,
+    pageSize: 10,
+    ...overrides,
+  })
+
   const idsOf = (page: AdminExchangePage) => page.requests.map((request) => request.id)
+  const marketplaceIdsOf = (page: Awaited<ReturnType<typeof repository.findMarketplaceForAdmin>>) =>
+    page.offers.map((offer) => offer.id)
 
   async function deleteTestOffers(): Promise<void> {
     const requests = await db.orm.public.ExchangeRequest.where((request) => request.creatorId.in(TEST_USER_IDS))
@@ -319,6 +331,202 @@ describeDb('admin exchange repository against the database', () => {
         await repository.findForAdmin(ADMIN_ID, filters({ activeCurricularYear: secondOccurrence.courseUnitYear })),
       ),
     ).toEqual(['urgent-awaiting', 'marketplace-open'])
+  })
+
+  it('returns scoped dashboard totals by type and admin state', async () => {
+    await addOffer({
+      id: 'stats-direct',
+      type: 'DIRECT',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'stats-marketplace',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'stats-urgent',
+      type: 'URGENT',
+      occurrence: secondOccurrence,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+    })
+    await addOffer({
+      id: 'stats-marketplace-treated',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'stats-urgent-awaiting',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: secondOccurrence,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+      cycle: { adminState: 'AWAITING_INFORMATION' },
+    })
+    await addOffer({
+      id: 'stats-direct-untreated',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'stats-out-of-scope',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+      cycle: { adminState: 'REJECTED' },
+    })
+
+    expect(await repository.getStatisticsForAdmin(ADMIN_ID)).toEqual({
+      total: 6,
+      byType: { DIRECT: 2, MARKETPLACE: 2, URGENT: 2 },
+      byAdminState: { UNTREATED: 1, TREATED: 1, REJECTED: 0, AWAITING_INFORMATION: 1 },
+    })
+    expect(await repository.getStatisticsForAdmin(OTHER_STUDENT_ID)).toEqual({
+      total: 0,
+      byType: { DIRECT: 0, MARKETPLACE: 0, URGENT: 0 },
+      byAdminState: { UNTREATED: 0, TREATED: 0, REJECTED: 0, AWAITING_INFORMATION: 0 },
+    })
+  })
+
+  it('lists only scoped marketplace offers with creator names and admin state', async () => {
+    await addOffer({
+      id: 'market-open',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      createdAt: '2026-05-01T00:00:00Z',
+    })
+    await addOffer({
+      id: 'market-awaiting',
+      status: 'MATCHED',
+      occurrence: secondOccurrence,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+      createdAt: '2026-05-02T00:00:00Z',
+      cycle: { adminState: 'AWAITING_INFORMATION' },
+    })
+    await addOffer({
+      id: 'direct-open',
+      type: 'DIRECT',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'urgent-treated',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'market-out-of-scope',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+    })
+
+    const page = await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters())
+
+    expect(marketplaceIdsOf(page)).toEqual(['market-awaiting', 'market-open'])
+    expect(page).toMatchObject({ page: 1, pageSize: 10, total: 2, totalPages: 1 })
+    expect(page.offers[0]).toMatchObject({
+      creatorId: CREATOR_ID,
+      creatorName: 'Creator Test',
+      adminState: 'AWAITING_INFORMATION',
+      occurrenceId: secondOccurrence.id,
+      occurrenceYear: secondOccurrence.year,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+    })
+    expect(page.offers[1]).toMatchObject({ adminState: null, status: 'OPEN', occurrenceId: primaryOccurrence.id })
+    expect(
+      await repository.findMarketplaceForAdmin(OTHER_STUDENT_ID, marketplaceFilters({ page: 2, pageSize: 5 })),
+    ).toEqual({
+      offers: [],
+      page: 2,
+      pageSize: 5,
+      total: 0,
+      totalPages: 0,
+    })
+  })
+
+  it('filters the admin marketplace by status, course, curricular year and state', async () => {
+    await addOffer({
+      id: 'market-primary-open',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      createdAt: '2026-06-01T00:00:00Z',
+    })
+    await addOffer({
+      id: 'market-second-open',
+      occurrence: secondOccurrence,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+      createdAt: '2026-06-02T00:00:00Z',
+    })
+    await addOffer({
+      id: 'market-treated',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      createdAt: '2026-06-03T00:00:00Z',
+      cycle: { adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'direct-in-second',
+      type: 'DIRECT',
+      occurrence: secondOccurrence,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+    })
+
+    expect(
+      marketplaceIdsOf(await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters({ status: 'OPEN' }))),
+    ).toEqual(['market-second-open', 'market-primary-open'])
+    expect(
+      marketplaceIdsOf(
+        await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters({ activeStates: ['TREATED'] })),
+      ),
+    ).toEqual(['market-treated'])
+    expect(
+      marketplaceIdsOf(
+        await repository.findMarketplaceForAdmin(
+          ADMIN_ID,
+          marketplaceFilters({ activeCourse: primaryOccurrence.courseId }),
+        ),
+      ),
+    ).toEqual(['market-treated', 'market-primary-open'])
+    expect(
+      marketplaceIdsOf(
+        await repository.findMarketplaceForAdmin(
+          ADMIN_ID,
+          marketplaceFilters({ activeCurricularYear: secondOccurrence.courseUnitYear }),
+        ),
+      ),
+    ).toEqual(['market-second-open'])
+
+    const paged = await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters({ pageSize: 2 }))
+    expect(marketplaceIdsOf(paged)).toEqual(['market-treated', 'market-second-open'])
+    expect(paged).toMatchObject({ total: 3, totalPages: 2 })
   })
 
   it('returns a stable newest-first page with totals across all matching rows', async () => {
