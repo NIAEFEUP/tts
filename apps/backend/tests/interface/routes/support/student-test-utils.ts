@@ -4,6 +4,7 @@ import type {
   StudentCourseMetadata,
   StudentCourseMetadataRepository,
 } from '@/domain/ports/student-course-metadata.repository'
+import type { StudentPhoto, StudentPhotoResult, StudentPhotoSource } from '@/domain/ports/student-photo.source'
 import { createApp } from '@/main'
 
 import { createFakeSessions, createFakeUserDirectory } from './auth-test-utils'
@@ -77,6 +78,30 @@ export function createFakeStudentCourseMetadata(
       return row ? { courseId: row.courseId, festId: row.festId } : null
     },
   }
+}
+
+export const STUDENT_PHOTO: StudentPhoto = {
+  bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+  contentType: 'image/jpeg',
+}
+
+type FakeStudentPhotoOptions = {
+  result?: StudentPhotoResult | ((nmec: string) => StudentPhotoResult)
+}
+
+/** Fake photo source that records every requested NMEC. */
+export function createFakeStudentPhotoSource({
+  result = { kind: 'ok', photo: STUDENT_PHOTO },
+}: FakeStudentPhotoOptions = {}) {
+  const requests: string[] = []
+  const source: StudentPhotoSource = {
+    fetchPhoto: async (nmec) => {
+      requests.push(nmec)
+      return typeof result === 'function' ? result(nmec) : result
+    },
+  }
+
+  return { source, requests }
 }
 
 type StudentsAppOptions = {
