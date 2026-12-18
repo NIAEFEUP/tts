@@ -89,6 +89,7 @@ function createDeps({
       return createOffer(input)
     },
     materialiseCycle: fail,
+    createDirectExchange: fail,
     cancelOffer: fail,
     acceptCycle: fail,
     withdrawClaim: fail,

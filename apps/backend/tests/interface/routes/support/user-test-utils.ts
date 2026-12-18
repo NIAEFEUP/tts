@@ -66,6 +66,9 @@ export function createUsersApp(
         createOffer: async () => {
           throw new Error('createOffer is not implemented by this fake')
         },
+        createDirectExchange: async () => {
+          throw new Error('createDirectExchange is not implemented by this fake')
+        },
         materialiseCycle: async () => {
           throw new Error('materialiseCycle is not implemented by this fake')
         },
