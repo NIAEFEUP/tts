@@ -71,7 +71,7 @@ type ExchangeRequestRow = {
 }
 
 /** The item columns every read exposes, shared by offers, cycles and lists. */
-const EXCHANGE_ITEM_COLUMNS = [
+export const EXCHANGE_ITEM_COLUMNS = [
   'userId',
   'occurrenceId',
   'occurrenceYear',

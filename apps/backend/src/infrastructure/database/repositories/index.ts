@@ -15,6 +15,7 @@ import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.r
 import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { EnrollmentRequestRepository } from '@/domain/ports/enrollment-request.repository'
 import type { AdminEnrollmentRequestRepository } from '@/domain/ports/admin-enrollment-request.repository'
+import type { AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
 
 import { createExchangePeriodsRepository } from './prisma-exchange-periods.repository'
 import { createCourseRepository } from './prisma-course.repository'
@@ -32,6 +33,7 @@ import { createExchangeRepository } from './prisma-exchange.repository'
 import { createAdminRepository } from './prisma-admin.repository'
 import { createEnrollmentRequestRepository } from './prisma-enrollment-request.repository'
 import { createPrismaAdminEnrollmentRequestRepository } from './prisma-admin-enrollment-request.repository'
+import { createPrismaAdminExchangeRepository } from './prisma-admin-exchange.repository'
 
 export type Repositories = {
   courseRepository: CourseRepository
@@ -50,6 +52,8 @@ export type Repositories = {
   adminRepository: AdminRepository
   enrollmentRequestRepository: EnrollmentRequestRepository
   adminEnrollmentRequestRepository: AdminEnrollmentRequestRepository
+  // Grows to the full port as each admin exchange commit adds a method.
+  adminExchangeRepository: Pick<AdminExchangeRepository, 'findForAdmin'>
 }
 
 export function createRepositories(db: Db): Repositories {
@@ -70,5 +74,6 @@ export function createRepositories(db: Db): Repositories {
     adminRepository: createAdminRepository({ db }),
     enrollmentRequestRepository: createEnrollmentRequestRepository({ db }),
     adminEnrollmentRequestRepository: createPrismaAdminEnrollmentRequestRepository({ db }),
+    adminExchangeRepository: createPrismaAdminExchangeRepository({ db }),
   }
 }
