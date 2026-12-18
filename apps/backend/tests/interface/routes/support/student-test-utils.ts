@@ -111,6 +111,7 @@ type StudentsAppOptions = {
   users?: AuthUser[]
   enrollments?: EnrollmentRepository
   metadata?: StudentCourseMetadataRepository
+  photos?: StudentPhotoSource
 }
 
 export function createStudentsApp({
@@ -118,8 +119,10 @@ export function createStudentsApp({
   users = [VIEWER, CLASSMATE, STRANGER, STUDENT_ADMIN],
   enrollments = createFakeEnrollments({}).repository,
   metadata = createFakeStudentCourseMetadata([]),
+  photos = createFakeStudentPhotoSource().source,
 }: StudentsAppOptions = {}) {
   const app = createApp({
+    studentPhotos: photos,
     repositories: {
       userRepository: createFakeUserDirectory(users),
       enrollmentRepository: enrollments,
