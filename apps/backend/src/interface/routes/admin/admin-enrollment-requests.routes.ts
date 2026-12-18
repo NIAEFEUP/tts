@@ -1,5 +1,7 @@
 import { Elysia, t } from 'elysia'
 
+import { createAcceptAdminEnrollmentRequest } from '@/application/use-cases/enrollment-requests/accept-admin-enrollment-request'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import type {
   AdminEnrollmentRequestDecision,
@@ -30,6 +32,7 @@ type AdminDependencies = {
 
 export type AdminRoutesDeps = {
   sessions: SessionRepository
+  ensureEnrollments: EnsureEnrollments
 }
 
 /** Turns a decision outcome into the response body, or the matching HTTP error. */
@@ -56,7 +59,7 @@ function toDecisionResponse(result: AdminEnrollmentRequestDecision, id: string) 
   }
 }
 
-export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
+export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: AdminRoutesDeps) =>
   new Elysia<'/v1/admin/enrollment-requests', AdminDependencies>({
     prefix: '/v1/admin/enrollment-requests',
   })
@@ -102,7 +105,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const result = await repositories.adminEnrollmentRequestRepository.acceptForAdmin(user.id, params.id)
+        const accept = createAcceptAdminEnrollmentRequest({
+          adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+          ensureEnrollments,
+        })
+        const result = await accept(user.id, params.id)
         return toDecisionResponse(result, params.id)
       },
       {

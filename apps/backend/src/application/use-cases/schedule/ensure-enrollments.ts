@@ -37,13 +37,13 @@ export function createEnsureEnrollments({
       if (await enrollments.hasSyncedEnrollments(userId)) return
 
       const latest = await sync.fetchEnrollments(userId)
-      // Nothing to save: the rows are already empty, and an empty answer is not
-      // a reason to write anything.
-      if (latest.length === 0) return
 
       // Conditional insert: an explicit refresh or admin-accepted decision may
       // have initialized the student while the Sigarra fetch was in flight.
-      // Those decisions win over the first-visit backfill.
+      // Those decisions win over the first-visit backfill. An empty Sigarra
+      // answer still initializes the student as having an empty schedule (no
+      // rows written), so a student with no classes does not wait on Sigarra
+      // on every visit; the manual refresh can resync later if needed.
       const result = await enrollments.fillForUserIfEmpty(userId, latest)
       if (result.kind === 'missing-classes') {
         log.warn(

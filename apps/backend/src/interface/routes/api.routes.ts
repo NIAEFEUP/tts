@@ -59,5 +59,5 @@ export const createApiRoutes = (
     .use(myExchangesRoutes(deps.sessions))
     .use(exchangesRoutes(deps.sessions))
     .use(adminScopeRoutes({ sessions: deps.sessions }))
-    .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions }))
+    .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
 }

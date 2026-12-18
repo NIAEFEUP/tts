@@ -728,14 +728,17 @@ they have no stored enrollments), the route syncs their class assignments from
 Sigarra and saves them before answering, so the schedule is populated without a
 manual refresh. The marker is stamped by every authoritative local write
 (auto-fill, manual refresh — even when it leaves zero rows — and admin-accepted
-enrollment requests), so a legitimately empty schedule is never re-imported. The
-auto-fill is also conditional on the marker/no-rows state being unchanged, so an
-explicit refresh or admin decision landing while the Sigarra fetch is in flight
-is never overwritten. Only script-issued reads trigger it: cross-site/top-level
-document navigations do not write. A sync failure or unmatched catalog class is
-logged and leaves the response as the currently stored data; the next visit
-retries. Students already initialized are served from the database without
-calling Sigarra.
+enrollment requests, which initialize the student before applying the request),
+so a legitimately empty schedule is never re-imported. The auto-fill is also
+conditional on the marker/no-rows state being unchanged, so an explicit refresh
+or admin decision landing while the Sigarra fetch is in flight is never
+overwritten. An empty Sigarra answer is recorded as the initialized empty
+schedule (no rows written): a student with no classes is not refetched on every
+visit, and the manual refresh can resync later. Only script-issued reads trigger
+it: cross-site/top-level document navigations do not write. A sync failure or
+unmatched catalog class is logged and leaves the student uninitialized, so the
+next visit retries. Students already initialized are served from the database
+without calling Sigarra.
 
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so

@@ -27,8 +27,20 @@ export type AdminEnrollmentRequestDecision =
   | { kind: 'not-pending' }
   | { kind: 'occurrence-has-no-classes' }
 
+export type AdminEnrollmentAcceptanceTarget =
+  | { kind: 'ok'; userId: string }
+  | { kind: 'not-found' }
+  | { kind: 'forbidden' }
+  | { kind: 'not-pending' }
+
 export type AdminEnrollmentRequestRepository = {
   findForAdmin(adminUserId: string, filters: AdminEnrollmentRequestFilters): Promise<AdminEnrollmentRequestPage>
+  /**
+   * Validates scope and decidability and returns the student whose schedule
+   * the acceptance touches, so the caller can ensure their schedule is
+   * initialized from Sigarra before applying the local change.
+   */
+  resolveAcceptanceTarget(adminUserId: string, id: string): Promise<AdminEnrollmentAcceptanceTarget>
   acceptForAdmin(adminUserId: string, id: string): Promise<AdminEnrollmentRequestDecision>
   rejectForAdmin(adminUserId: string, id: string): Promise<AdminEnrollmentRequestDecision>
 }

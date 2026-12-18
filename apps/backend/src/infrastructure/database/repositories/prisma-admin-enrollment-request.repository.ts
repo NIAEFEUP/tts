@@ -1,5 +1,6 @@
 import { Temporal } from 'temporal-polyfill'
 import type {
+  AdminEnrollmentAcceptanceTarget,
   AdminEnrollmentRequest,
   AdminEnrollmentRequestDecision,
   AdminEnrollmentRequestFilters,
@@ -120,6 +121,31 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
       }
     },
 
+    async resolveAcceptanceTarget(adminUserId, id): Promise<AdminEnrollmentAcceptanceTarget> {
+      const row = await db.orm.public.EnrollmentRequest.where({ id })
+        .select(...REQUEST_COLUMNS)
+        .first()
+      if (!row) return { kind: 'not-found' }
+
+      const options = await db.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
+      const adminLinks = await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
+      if (
+        options.length === 0 ||
+        options.some(
+          (option) =>
+            !adminLinks.some(
+              (link) => link.occurrenceId === option.occurrenceId && link.occurrenceYear === option.occurrenceYear,
+            ),
+        )
+      )
+        return { kind: 'forbidden' }
+
+      // Scope first, so an admin outside the scope cannot learn the state of the request.
+      if (!isDecidable(row)) return { kind: 'not-pending' }
+
+      return { kind: 'ok', userId: row.userId }
+    },
+
     async acceptForAdmin(adminUserId, id): Promise<AdminEnrollmentRequestDecision> {
       return db.transaction(async (tx) => {
         const row = await tx.orm.public.EnrollmentRequest.where({ id })
@@ -148,7 +174,10 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         // read below) makes either writer observe the other's committed rows,
         // so an enrolling acceptance cannot add a second class to an
         // occurrence that a concurrent backfill just filled.
-        const user = await tx.orm.public.User.where({ id: row.userId }).forNoKeyUpdate().select('id').first()
+        const user = await tx.orm.public.User.where({ id: row.userId })
+          .forNoKeyUpdate()
+          .select('id', 'enrollmentsSyncedAt')
+          .first()
         if (!user) throw new Error(`User ${row.userId} not found`)
 
         // Load the classes of each occurrence once and reuse them below.
@@ -192,9 +221,13 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         }
 
         // The accepted decision owns the student's local enrollment state now,
-        // even when it leaves zero rows (a drop). Stamp the first-visit marker
-        // so a routine schedule read does not re-import the dropped class.
-        await tx.orm.public.User.where({ id: row.userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+        // even when it leaves zero rows (a drop). Only stamp when the schedule
+        // was already initialized (the acceptance use case syncs it first when
+        // needed): stamping a never-loaded student would make their first
+        // schedule page skip Sigarra and show only this one change.
+        if (user.enrollmentsSyncedAt !== null) {
+          await tx.orm.public.User.where({ id: row.userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+        }
 
         const updated = await tx.orm.public.EnrollmentRequest.where({ id })
           .select(...REQUEST_COLUMNS)

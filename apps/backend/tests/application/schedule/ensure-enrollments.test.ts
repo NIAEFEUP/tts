@@ -91,15 +91,15 @@ describe('ensure enrollments use case', () => {
     expect(warnings[0]).toContain('Sigarra is down')
   })
 
-  it('does not write when Sigarra returns no assignments', async () => {
-    let fills = 0
+  it('records an empty Sigarra answer as an initialized empty schedule without writing rows', async () => {
+    const filled: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
 
     const ensure = createEnsureEnrollments({
       sync: { fetchEnrollments: async () => [] },
       enrollments: {
         hasSyncedEnrollments: async () => false,
-        fillForUserIfEmpty: async () => {
-          fills++
+        fillForUserIfEmpty: async (userId, enrollments) => {
+          filled.push({ userId, enrollments })
           return { kind: 'filled', written: 0 }
         },
       },
@@ -108,7 +108,7 @@ describe('ensure enrollments use case', () => {
 
     await ensure('202012345')
 
-    expect(fills).toBe(0)
+    expect(filled).toEqual([{ userId: '202012345', enrollments: [] }])
   })
 
   it('does nothing when the student became initialized while the fetch was in flight', async () => {
