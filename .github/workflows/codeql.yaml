@@ -5,12 +5,20 @@ on:
     branches: [develop, main]
   pull_request:
     branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - 'docs/**'
+      - 'apps/backend/docs/**'
+      - '*.md'
+      - '**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
   schedule:
     - cron: '0 6 * * 1' # Every Monday at 6am UTC
 
 jobs:
   analyze:
-    name: Analyze (JavaScript/TypeScript)
+    name: Analyze
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     permissions:
       security-events: write

@@ -1,0 +1,31 @@
+name: Setup backend
+description: Install dependencies with Bun and emit the Prisma contract.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.1
+
+    - name: Cache dependencies
+      uses: actions/cache@v4
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-bun-
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+
+    # The Prisma contract (contract.json + contract.d.ts) is git-ignored and
+    # generated, so it must be emitted before anything that imports the client.
+    # `bun run typecheck` also does this, but making the step explicit keeps CI
+    # honest: the typecheck below always runs against the current contract.
+    - name: Emit Prisma contract
+      shell: bash
+      working-directory: apps/backend
+      run: bun run contract:emit
