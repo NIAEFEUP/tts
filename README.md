@@ -205,6 +205,21 @@ the demo fixtures and asks for a reset, append `-- --reseed` (it truncates every
 database with no marker yet, `db:sync` prints the one-time `db:init` + `db:seed:demo` steps and
 skips `--reseed`.
 
+### Migrations on deploy
+
+Staging and production apply pending migrations automatically: the backend deployment runs
+`bun run db:deploy` from the same `tts-be` image in an init container, before the new app container
+starts. A failing migration leaves the old pod serving and the rollout pending. Two rules follow:
+
+- **Migrations must be additive** — the previous pod keeps serving against the migrated database
+  during the rollout, so rename or drop columns only after the code that used them is gone.
+- **Catalog data still needs a manual run** — after a deploy that touches catalog data, run
+  `bun run catalog:sync-years` against that database.
+
+CI replays every migration on an empty database and fails if `contract.prisma` changed without a
+planned migration. Details in
+[`apps/backend/docs/database.md`](./apps/backend/docs/database.md#migrations-on-deploy).
+
 ### Seeding
 
 Both seed scripts **truncate every table first** and produce deterministic ids, so they are safe to

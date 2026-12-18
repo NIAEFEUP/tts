@@ -86,6 +86,36 @@ bun run migration:show -- 20261001T1200_add_users_table   # one package
 bun run migrate:show                                      # full ordered plan (no writes)
 ```
 
+## Migrations on deploy
+
+The `backend-prod` image ships `migrations/`
+and `scripts/migrate.ts`, and the Kubernetes deployment (Pulumi, `TTSBackend` in
+`NIAEFEUP/niployments`) runs it as a `migrate` init container before the app container starts:
+
+```bash
+bun run db:deploy   # needs DATABASE_URL (from the backend env secret) and the emitted contract.json
+```
+
+`db:deploy` applies the pending migrations up to the contract baked into the image, each in its own
+transaction, so a re-run resumes after a failure. It runs without `varlock` and without the Prisma
+CLI, which stays a devDependency: the script uses the migration engine that `@prisma/orm-postgres`
+already ships. If a migration fails, the init container fails, the new pod never starts, and the
+old pod keeps serving until the migration is fixed and redeployed.
+
+**Migrations must be additive (backwards-compatible).** During the rollout the previous pod still
+serves traffic against the already-migrated database. Add columns and tables freely; to rename or
+drop something, first deploy code that no longer uses it, then remove it in a later migration.
+
+**Catalog data is not migrated.** Deploys that touch catalog data still need a manual
+`bun run catalog:sync-years` against that database afterwards (see
+[Backfills whose source is outside Postgres](#backfills-whose-source-is-outside-postgres)).
+Seeding never runs on deploy: `db:seed` / `db:seed:demo` truncate every table.
+
+CI (the `Database` job in `.github/workflows/codeanalysis.yaml`) replays the whole committed
+chain with `db:deploy` on an empty Postgres, runs `db:verify -- --strict`, and fails when the emitted contract's
+storage hash is not the `to` of any `migrations/app/*/migration.json`, that is, when
+`contract.prisma` changed but no migration was planned for it.
+
 ## Data transforms (backfills)
 
 When you add a `NOT NULL` column with no default, the planner cannot know how to backfill existing
