@@ -19,15 +19,13 @@ updates:
       github-actions:
         patterns:
           - '*'
-    exclude-paths:
-      - 'apps/backend/legacy/**'
 
   # Ignore all legacy Django/fetcher pip updates (version and security PRs).
   - package-ecosystem: 'pip'
-    directory: '/'
+    directories:
+      - '/apps/backend/legacy/*'
     schedule:
       interval: 'monthly'
-    exclude-paths:
-      - 'apps/backend/legacy/**'
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: '*'
