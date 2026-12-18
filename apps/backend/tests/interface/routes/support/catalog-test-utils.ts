@@ -16,6 +16,7 @@ import type {
 } from '@/domain/ports/exchange-period.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { ScheduleSlotDetails, SlotRepository } from '@/domain/ports/slot.repository'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 import { createFakeSessions } from './auth-test-utils'
@@ -74,11 +75,25 @@ export const FACULTIES: Faculty[] = [
   { acronym: 'FEUP', name: 'Faculdade de Engenharia' },
 ]
 
-export const CLASSES: ClassWithSlots[] = [
-  {
-    id: 501,
+/**
+ * Builds a `ClassWithSlots` with the fields a roster test does not care about
+ * already filled in. Mirrors `withCourseUnit` for occurrences, so custom class
+ * fixtures stay short and cannot drift from the row shape.
+ */
+export function makeClass(overrides: Pick<ClassWithSlots, 'id' | 'name'> & Partial<ClassWithSlots>): ClassWithSlots {
+  return {
     occurrenceId: 587177,
     occurrenceYear: 2025,
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [],
+    ...overrides,
+  }
+}
+
+export const CLASSES: ClassWithSlots[] = [
+  makeClass({
+    id: 501,
     name: '1LEIC01',
     vacancies: 25,
     filteredTeachers: [123, 124, 123],
@@ -105,27 +120,11 @@ export const CLASSES: ClassWithSlots[] = [
         professors: [{ id: 123, acronym: 'AS', name: 'Ana Silva' }],
       },
     ],
-  },
-  {
-    id: 502,
-    occurrenceId: 587179,
-    occurrenceYear: 2025,
-    name: '2LEIC01',
-    vacancies: null,
-    filteredTeachers: [],
-    slots: [],
-  },
-  {
-    // Same occurrence id as 501, but a different academic year — Sigarra reuses
-    // occurrence ids across years, so classes are keyed by (occurrenceId, year).
-    id: 503,
-    occurrenceId: 587177,
-    occurrenceYear: 2024,
-    name: '1LEIC01',
-    vacancies: 20,
-    filteredTeachers: [],
-    slots: [],
-  },
+  }),
+  makeClass({ id: 502, occurrenceId: 587179, name: '2LEIC01' }),
+  // Same occurrence id as 501, but a different academic year — Sigarra reuses
+  // occurrence ids across years, so classes are keyed by (occurrenceId, year).
+  makeClass({ id: 503, occurrenceYear: 2024, name: '1LEIC01', vacancies: 20 }),
 ]
 
 export const CLASS_STUDENTS: Record<number, EnrolledStudent[]> = {
@@ -143,9 +142,9 @@ export const CLASS_STUDENTS: Record<number, EnrolledStudent[]> = {
  * Course 22201 deliberately offers no units, and unit 44 has no occurrence.
  */
 export const COURSE_UNITS: CourseUnit[] = [
-  { id: 42, courseId: 22841, acronym: 'BD', name: 'Bases de Dados', semester: 1, courseUnitYear: 2 },
-  { id: 43, courseId: 22841, acronym: 'COMP', name: 'Computação', semester: 2, courseUnitYear: 1 },
-  { id: 44, courseId: 22990, acronym: 'BD', name: 'Bases de Dados', semester: 1, courseUnitYear: 3 },
+  { id: 42, courseId: 22841, acronym: 'BD', name: 'Bases de Dados', courseUnitYear: 2 },
+  { id: 43, courseId: 22841, acronym: 'COMP', name: 'Computação', courseUnitYear: 1 },
+  { id: 44, courseId: 22990, acronym: 'BD', name: 'Bases de Dados', courseUnitYear: 3 },
 ]
 
 /** Concrete occurrences: unit 42 is taught in two courses across two years. */
@@ -155,6 +154,7 @@ export const OCCURRENCES: Occurrence[] = [
     courseUnitId: 42,
     courseId: 22841,
     year: 2025,
+    semester: 1,
     ects: 6,
     url: 'https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177',
     hash: 'hash-bd-2025',
@@ -164,6 +164,7 @@ export const OCCURRENCES: Occurrence[] = [
     courseUnitId: 42,
     courseId: 22990,
     year: 2024,
+    semester: 1,
     ects: 4,
     url: 'https://sigarra.up.pt/fcup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587178',
     hash: 'hash-bd-2024',
@@ -173,6 +174,7 @@ export const OCCURRENCES: Occurrence[] = [
     courseUnitId: 43,
     courseId: 22841,
     year: 2025,
+    semester: 2,
     ects: 6,
     url: 'https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587179',
     hash: 'hash-comp-2025',
@@ -490,16 +492,12 @@ export function createFakeOccurrenceRepository({
 
     async findByCourse(courseId, filter = {}) {
       // `filter` returns a fresh array, so sorting never mutates the fixture.
-      // Semester lives on `CourseUnit`, so filtering by it requires a lookup
-      // — the same join the Prisma implementation does via a relation traversal.
+      // Both year and semester live on the occurrence, so filtering is direct.
       return occurrences
         .filter((occurrence) => {
           if (occurrence.courseId !== courseId) return false
           if (filter.year !== undefined && occurrence.year !== filter.year) return false
-          if (filter.semester !== undefined) {
-            const unit = courseUnits.find((u) => u.id === occurrence.courseUnitId && u.courseId === courseId)
-            if (!unit || unit.semester !== filter.semester) return false
-          }
+          if (filter.semester !== undefined && occurrence.semester !== filter.semester) return false
           return true
         })
         .sort((a, b) => b.year - a.year || a.id - b.id)
@@ -543,10 +541,44 @@ export function createFakeClassRepository({
       if (!classes.some((classRow) => classRow.id === classId)) return null
       return classStudents[classId] ?? []
     },
+
+    async findStudentsByOccurrence(occurrenceId, occurrenceYear, options) {
+      const excludeUserId = options?.excludeUserId
+
+      const students = classes
+        .filter((classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear)
+        .flatMap((classRow) =>
+          (classStudents[classRow.id] ?? []).map((student) => ({
+            id: student.id,
+            name: student.name,
+            classId: classRow.id,
+            className: classRow.name,
+          })),
+        )
+        .filter((student) => student.id !== excludeUserId)
+        .sort(
+          (a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+        )
+
+      // A student can hold several classes in one occurrence (T + TP), but the
+      // picker lists people: keep the first class in the sorted order.
+      const byId = new Map<string, (typeof students)[number]>()
+      for (const student of students) {
+        if (!byId.has(student.id)) byId.set(student.id, student)
+      }
+
+      return [...byId.values()]
+    },
   }
 }
 
 export type OccurrenceKey = { id: number; year: number }
+
+/**
+ * Default route-test refresh: never touches Sigarra or Postgres even when the
+ * developer's `.env` has Sigarra credentials configured.
+ */
+const inertClassesRefresh: EnsureOccurrenceClasses = async () => ({ status: 'missing' })
 
 export type AdminScopeFixtures = {
   /** `AdminCourse` rows: user id → course ids. */
@@ -654,6 +686,10 @@ export type CatalogRepositories = CatalogFixtures &
     sessionRepository?: SessionRepository
     exchangePeriodsRepository?: ExchangePeriodsRepository
     adminRepository?: AdminRepository
+    /** Lazy class-refresh hook for `GET /v1/occurrences/:id/classes`. */
+    classesRefresh?: EnsureOccurrenceClasses
+    /** Optional cold-read deadline override for refresh tests. */
+    classesRefreshWaitMs?: number
     /** Signed-in user for this app. Defaults to `TEST_USER`; pass `ADMIN` for admin-only routes. */
     user?: AuthUser
   }
@@ -688,6 +724,8 @@ export function createCatalogApp({
   sessionRepository,
   exchangePeriodsRepository,
   adminRepository,
+  classesRefresh,
+  classesRefreshWaitMs,
   user,
 }: CatalogRepositories = {}) {
   const fixtures: CatalogFixtures = {
@@ -720,6 +758,8 @@ export function createCatalogApp({
           courseUnits: courseUnits ?? COURSE_UNITS,
         }),
     },
+    classesRefresh: classesRefresh ?? inertClassesRefresh,
+    classesRefreshWaitMs,
   })
 
   return { app, ...createRequester(app) }

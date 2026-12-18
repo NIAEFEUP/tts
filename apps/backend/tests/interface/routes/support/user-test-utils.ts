@@ -1,6 +1,11 @@
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { EligibleOccurrenceRepository } from '@/domain/ports/eligible-occurrence.repository'
-import type { EnrollmentRepository, ReplaceEnrollmentsResult } from '@/domain/ports/enrollment.repository'
+import type {
+  EnrollmentRepository,
+  FillEnrollmentsResult,
+  ReplaceEnrollmentsResult,
+  StudentEnrollment,
+} from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
 import { createApp } from '@/main'
 import type { App } from '@/main'
@@ -16,7 +21,7 @@ import type { ApiResponse, RequestOptions } from './http-test-utils'
 // no listener and no database. `student-test-utils` builds on `createGet`.
 // The request itself is built by `http-test-utils`.
 
-type GetOptions = Pick<RequestOptions, 'cookie'>
+type GetOptions = Pick<RequestOptions, 'cookie' | 'headers'>
 
 /** A `get(path)` bound to `app`, signed in as the test session unless told otherwise. */
 export function createGet(app: App) {
@@ -34,14 +39,20 @@ export function createUsersApp(
   eligibleOccurrenceRepository: Partial<EligibleOccurrenceRepository> = { findByUserId: async () => [] },
   exchangeRepository: Partial<ExchangeRepository> = {},
   sessionUser: AuthUser = TEST_USER,
+  // Defaults to an empty Sigarra answer so tests that do not care about the
+  // first-visit auto sync never log an "unconfigured" warning.
+  scheduleSync: ScheduleSync = { fetchEnrollments: async () => [] },
 ) {
   const app = createApp({
+    scheduleSync,
     repositories: {
       enrollmentRepository: {
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
         isEnrolledInClass: async () => false,
+        hasSyncedEnrollments: async () => true,
         replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+        fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
         ...enrollmentRepository,
       },
       eligibleOccurrenceRepository: {
@@ -69,6 +80,12 @@ export function createUsersApp(
         withdrawClaim: async () => {
           throw new Error('withdrawClaim is not implemented by this fake')
         },
+        updateMessage: async () => {
+          throw new Error('updateMessage is not implemented by this fake')
+        },
+        revalidateCycle: async () => {
+          throw new Error('revalidateCycle is not implemented by this fake')
+        },
         ...exchangeRepository,
       },
       sessionRepository: createFakeSessions(sessionUser),
@@ -91,6 +108,8 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
     replaceForUser: async (userId, enrollments) => {
       replacements.push({ userId, enrollments })
       return result
@@ -98,6 +117,45 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
   }
 
   return { repository, replacements }
+}
+
+/**
+ * A mutable enrollment repository for first-visit auto-sync route tests.
+ * `read` controls what `findByUserId` returns; `fillForUserIfEmpty` records
+ * every call and answers with `fillResult` (default: filled with the fetched
+ * row count), calling `onFill` before answering so a test can flip its `read`
+ * switch.
+ */
+export function createFakeEnrollmentSync({
+  read = () => [],
+  hasSynced = () => read().length > 0,
+  fillResult,
+  onFill,
+}: {
+  read?: () => StudentEnrollment[]
+  /** Defaults to "initialized once rows exist", mirroring the real marker. */
+  hasSynced?: () => boolean
+  fillResult?: FillEnrollmentsResult | ((userId: string, enrollments: ScheduleEnrollment[]) => FillEnrollmentsResult)
+  onFill?: (userId: string, enrollments: ScheduleEnrollment[]) => void
+} = {}) {
+  const fills: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
+
+  const repository: EnrollmentRepository = {
+    findByUserId: async () => read(),
+    sharesOccurrence: async () => false,
+    isEnrolledInOccurrence: async () => false,
+    isEnrolledInClass: async () => false,
+    hasSyncedEnrollments: async () => hasSynced(),
+    replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    fillForUserIfEmpty: async (userId, enrollments) => {
+      fills.push({ userId, enrollments })
+      onFill?.(userId, enrollments)
+      if (typeof fillResult === 'function') return fillResult(userId, enrollments)
+      return fillResult ?? { kind: 'filled', written: enrollments.length }
+    },
+  }
+
+  return { repository, fills }
 }
 
 /** The real app with a fake schedule source and a recording enrollment repository. */

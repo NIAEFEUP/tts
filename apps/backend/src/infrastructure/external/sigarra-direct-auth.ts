@@ -9,10 +9,12 @@ import { SIGARRA_USER_AGENT, sigarraLogin } from './sigarra-login'
 
 const SIGARRA_PROFILE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_fest_geral.perfil'
 
-async function fetchStudentName(nmec: string, cookieHeader: string): Promise<string | null> {
+type Fetch = typeof fetch
+
+async function fetchStudentName(fetchImpl: Fetch, nmec: string, cookieHeader: string): Promise<string | null> {
   try {
     const url = `${SIGARRA_PROFILE_ENDPOINT}?pv_codigo=${encodeURIComponent(nmec)}`
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       headers: { 'User-Agent': SIGARRA_USER_AGENT, Cookie: cookieHeader },
     })
     if (!response.ok) return null
@@ -25,13 +27,13 @@ async function fetchStudentName(nmec: string, cookieHeader: string): Promise<str
   }
 }
 
-export function createSigarraDirectAuth(): DevAuthenticator {
+export function createSigarraDirectAuth(fetchImpl: Fetch = fetch): DevAuthenticator {
   return {
     async authenticate(username, password): Promise<DevIdentity | null> {
-      const cookieHeader = await sigarraLogin({ username, password })
+      const cookieHeader = await sigarraLogin({ username, password, fetch: fetchImpl })
       if (!cookieHeader) return null
 
-      return { name: await fetchStudentName(username, cookieHeader) }
+      return { name: await fetchStudentName(fetchImpl, username, cookieHeader) }
     },
   }
 }

@@ -32,8 +32,9 @@ export function enrollmentIn(occurrenceId: number, year: number, classId: number
     occurrence: {
       id: occurrenceId,
       year,
+      semester: 1,
       url: `https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=${occurrenceId}`,
-      courseUnit: { id: occurrenceId, acronym: `UC${occurrenceId}`, name: `Unit ${occurrenceId}`, semester: 1 },
+      courseUnit: { id: occurrenceId, acronym: `UC${occurrenceId}`, name: `Unit ${occurrenceId}` },
     },
     class: { id: classId, name: `1LEIC0${classId}`, vacancies: null, slots: [] },
   }
@@ -60,6 +61,8 @@ export function createFakeEnrollments(byUser: Record<string, StudentEnrollment[]
     isEnrolledInClass: async (userId, classId) =>
       (byUser[userId] ?? []).some((enrollment) => enrollment.class.id === classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 
   return { repository, sharesOccurrenceCalls }

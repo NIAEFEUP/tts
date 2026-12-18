@@ -48,6 +48,7 @@ function makeCycle(overrides: Partial<ExchangeCycle> = {}): ExchangeCycle {
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin: 'MARKETPLACE',
+    lastValidatedAt: null,
     createdAt: NOW,
     updatedAt: NOW,
     items: [],
@@ -88,6 +89,8 @@ function createDeps({
     cancelOffer: fail,
     acceptCycle: fail,
     withdrawClaim: fail,
+    updateMessage: fail,
+    revalidateCycle: fail,
   }
 
   const enrollments: EnrollmentRepository = {
@@ -96,6 +99,8 @@ function createDeps({
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async (userId) => enrolledUserIds.includes(userId),
     replaceForUser: fail,
+    hasSyncedEnrollments: fail,
+    fillForUserIfEmpty: fail,
   }
 
   const users: UserRepository = {

@@ -56,7 +56,7 @@ describe('schedule refresh route', () => {
     ])
   })
 
-  it('answers 409 and writes nothing when Sigarra returns a class the catalog does not know', async () => {
+  it('answers 409 with the missing class when Sigarra returns one the catalog does not know', async () => {
     const { repository, replacements } = createFakeEnrollmentReplacer({
       kind: 'missing-classes',
       missing: latest,
@@ -71,6 +71,8 @@ describe('schedule refresh route', () => {
     expect(response.status).toBe(409)
     expect(response.body).toMatchObject({ code: 'schedule-classes-not-found' })
     expect((response.body as { error: string }).error).toContain('1LEIC01')
-    expect(replacements).toHaveLength(1)
+    // The repository owns the "leave the current rows untouched" guarantee;
+    // tests/integration/schedule-refresh.repository.test.ts proves it.
+    expect(replacements).toEqual([{ userId: TEST_USER.id, enrollments: latest }])
   })
 })
