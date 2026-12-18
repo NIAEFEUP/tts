@@ -10,8 +10,24 @@
           {
             "patterns": [
               {
-                "group": ["@/application/**", "@/infrastructure/**", "@/interface/**"],
-                "message": "Domain layer can only import from core/."
+                "regex": "^(@/|(?:\\.\\./)+)(application|interface|infrastructure|legacy)(/|$)",
+                "message": "Domain layer can only import from domain/ and core/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/core/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@/|(?:\\.\\./)+)(domain|application|interface|infrastructure|legacy)(/|$)",
+                "message": "Core layer must stay self-contained; it cannot import domain, application, interface, or infrastructure."
               }
             ]
           }
@@ -26,7 +42,7 @@
           {
             "patterns": [
               {
-                "group": ["@/infrastructure/**", "@/interface/**"],
+                "regex": "^(@/|(?:\\.\\./)+)(interface|infrastructure|legacy)(/|$)",
                 "message": "Application layer can only import from domain/ and core/."
               }
             ]
@@ -42,7 +58,11 @@
           {
             "patterns": [
               {
-                "group": ["@/application/**", "@/interface/**", "@/domain/entities/**", "@/domain/value-objects/**"],
+                "regex": "^(@/|(?:\\.\\./)+)(application|interface|legacy)(/|$)",
+                "message": "Infrastructure layer can only import from domain/ports/ and core/."
+              },
+              {
+                "regex": "^(@/|(?:\\.\\./)+)domain/(entities|value-objects)(/|$)",
                 "message": "Infrastructure layer can only import from domain/ports/ and core/."
               }
             ]
@@ -58,7 +78,7 @@
           {
             "patterns": [
               {
-                "group": ["@/infrastructure/**"],
+                "regex": "^(@/|(?:\\.\\./)+)(infrastructure|legacy)(/|$)",
                 "message": "Interface layer must not import infrastructure/ directly (use dependency injection)."
               }
             ]
@@ -75,6 +95,22 @@
             "object": "process",
             "property": "env",
             "message": "Read env through varlock's typed ENV (`import { ENV } from 'varlock/env'`); `.env.schema` is the single source of truth."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/*.ts", "src/scripts/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)legacy(/|$)",
+                "message": "Do not import the deprecated Django backend (apps/backend/legacy/)."
+              }
+            ]
           }
         ]
       }

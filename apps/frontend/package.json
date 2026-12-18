@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
+    "env:codegen": "varlock codegen",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint": "oxlint .",

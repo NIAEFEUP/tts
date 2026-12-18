@@ -1,9 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
+import { createAcceptAdminEnrollmentRequest } from '@/application/use-cases/enrollment-requests/accept-admin-enrollment-request'
+import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import { createGetSchedule } from '@/application/use-cases/schedule/get-schedule'
 import type { EnrollmentRequestAdminState, EnrollmentRequestStatus } from '@/domain/ports/enrollment-request.repository'
 import { db } from '@/infrastructure/database/prisma'
 import { createPrismaAdminEnrollmentRequestRepository } from '@/infrastructure/database/repositories/prisma-admin-enrollment-request.repository'
+import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
 
 import {
   createTestUsers,
@@ -28,6 +32,7 @@ type OptionInput = { occurrence: OccurrenceDetails; enrolling: boolean }
 
 describeDb('admin enrollment request repository against the database', () => {
   const adminRepository = createPrismaAdminEnrollmentRequestRepository({ db })
+  const enrollmentRepository = createEnrollmentRepository({ db })
   let scopeOccurrence: OccurrenceDetails
   let secondInScopeOccurrence: OccurrenceDetails
   let emptyOccurrence: OccurrenceDetails
@@ -163,6 +168,24 @@ describeDb('admin enrollment request repository against the database', () => {
       .select('classId')
       .orderBy((enrollment) => enrollment.classId.asc())
       .all()
+
+  const markerOf = async (userId: string) =>
+    (await db.orm.public.User.where({ id: userId }).select('enrollmentsSyncedAt').first())?.enrollmentsSyncedAt ?? null
+
+  const syncReturning = (classRows: ClassRow[]) => {
+    let fetches = 0
+    const sync = {
+      fetchEnrollments: async () => {
+        fetches++
+        return classRows.map((classRow) => ({
+          occurrenceId: classRow.occurrenceId,
+          occurrenceYear: classRow.occurrenceYear,
+          className: classRow.name,
+        }))
+      },
+    }
+    return { sync, fetches: () => fetches }
+  }
 
   const totalFor = async (filters: {
     activeStates?: EnrollmentRequestAdminState[]
@@ -334,6 +357,41 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
   })
 
+  it('loads a brand-new student schedule from Sigarra before accepting, so their first page shows the full timetable', async () => {
+    const syncedClass = outOfScopeClasses[0]!
+    const { sync, fetches } = syncReturning([syncedClass])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
+    })
+    await addRequest({ id: 'req-brand-new', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const decision = await accept(ADMIN_ID, 'req-brand-new')
+
+    expect(decision.kind).toBe('ok')
+    expect(fetches()).toBe(1)
+    const expected = [{ classId: syncedClass.id }, { classId: scopeClasses[0]!.id }].sort(
+      (a, b) => a.classId - b.classId,
+    )
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual(expected)
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    // Opening the schedule afterwards uses the initialized rows and the full
+    // timetable (synced classes plus the accepted request) is visible.
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    const schedule = await getSchedule(STUDENT_ID)
+    expect(schedule.map((entry) => entry.classId).sort((a, b) => a - b)).toEqual(expected.map((row) => row.classId))
+    expect(fetches()).toBe(1)
+  })
+
+  it('does not mark a never-loaded student as initialized when accepting directly without pre-sync', async () => {
+    await addRequest({ id: 'req-direct', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    expect((await adminRepository.acceptForAdmin(ADMIN_ID, 'req-direct')).kind).toBe('ok')
+    expect(await markerOf(STUDENT_ID)).toBeNull()
+  })
+
   it('accepts a request that is awaiting information', async () => {
     await addRequest({
       id: 'req-awaiting',
@@ -362,6 +420,9 @@ describeDb('admin enrollment request repository against the database', () => {
     await enroll(STUDENT_ID, scopeClasses[1]!.id)
     await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
     await enroll(OTHER_STUDENT_ID, scopeClasses[0]!.id)
+    await db.orm.public.User.where({ id: STUDENT_ID }).update({
+      enrollmentsSyncedAt: Temporal.Instant.from('2026-02-01T00:00:00Z'),
+    })
     await addRequest({ id: 'req-drop', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
 
     const decision = await adminRepository.acceptForAdmin(ADMIN_ID, 'req-drop')
@@ -369,6 +430,51 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(decision.kind).toBe('ok')
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
     expect(await enrollmentsOf(OTHER_STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    // The accepted drop owns the student's schedule locally: stamp the
+    // first-visit marker so a routine GET does not restore the dropped class.
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+  })
+
+  it('applies a drop for a brand-new student after loading their schedule, and their next visit keeps it dropped', async () => {
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
+    })
+    await addRequest({ id: 'req-drop-new', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+
+    expect((await accept(ADMIN_ID, 'req-drop-new')).kind).toBe('ok')
+    expect(fetches()).toBe(1)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    const schedule = await getSchedule(STUDENT_ID)
+    expect(schedule.map((entry) => entry.classId)).toEqual([outOfScopeClasses[0]!.id])
+    expect(fetches()).toBe(1)
+  })
+
+  it('stamps the marker for a student initialized only by existing rows before dropping their last class', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
+    })
+    await addRequest({ id: 'req-drop-rows', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+
+    expect((await accept(ADMIN_ID, 'req-drop-rows')).kind).toBe('ok')
+    // Existing rows already meant initialized, so ensure did not need Sigarra.
+    expect(fetches()).toBe(0)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    expect((await getSchedule(STUDENT_ID)).map((entry) => entry.classId)).toEqual([outOfScopeClasses[0]!.id])
+    expect(fetches()).toBe(0)
   })
 
   it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {

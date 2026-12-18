@@ -58,6 +58,14 @@ model User {
 
   createdAt DateTime @default(now())
 
+  // First-visit enrollment backfill marker, not a cache TTL: null means the
+  // student's schedule has never been initialized locally, so the next
+  // schedule/eligibility read may import it from Sigarra. Any authoritative
+  // local write (auto-fill, manual refresh, accepted admin request) stamps it,
+  // including when the write leaves zero rows, so a legitimately empty
+  // schedule is never mistaken for an uninitialized account and restored.
+  enrollmentsSyncedAt DateTime?
+
   enrollments            Enrollment[]
   exchangesCreated       ExchangeRequest[]     @relation("ExchangeCreator")
   exchangesTargeted      ExchangeRequest[]     @relation("ExchangeTarget")
@@ -567,14 +575,13 @@ model ExchangeItem {
 // The approved swap: at least two participants, each contributing their move.
 // Created when an offer is claimed or assigned, or by the two students of a
 // direct exchange; an unclaimed offer never gets one. Cycle-level fields that
-// used to live on the request: `adminState` (admin decision), `hash` (email
-// verification) and `lastValidatedAt` (revalidation).
+// used to live on the request: `adminState` (admin decision) and
+// `lastValidatedAt` (revalidation).
 model ExchangeCycle {
   id              String               @id @default(uuid())
   status          ExchangeCycleStatus  @default(PENDING)
   adminState      AdminValidationState @default(UNTREATED)
   origin          ExchangeCycleOrigin
-  hash            String?
   lastValidatedAt DateTime?
   createdAt       DateTime             @default(now())
   updatedAt       temporal.updatedAt()
@@ -586,7 +593,6 @@ model ExchangeCycle {
 
   @@index([status, createdAt])
   @@index([adminState, createdAt])
-  @@index([hash])
 }
 
 // One row per student in the swap. The moves themselves live on ExchangeItem,
@@ -602,6 +608,8 @@ model ExchangeParticipant {
   // timestamp is ExchangeItem.acceptedAt — this one must mirror it, never
   // diverge from it; #992 decides whether it is still needed.
   acceptedAt DateTime?
+  // The current email link's digest. Keep it after acceptance for repeat clicks.
+  verificationTokenHash String? @unique
 
   @@id([cycleId, userId])
   @@index([userId])

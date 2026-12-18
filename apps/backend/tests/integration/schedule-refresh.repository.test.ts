@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
+import { Temporal } from 'temporal-polyfill'
 
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
@@ -21,6 +22,8 @@ describeDb('enrollment repository replaceForUser', () => {
   let secondClass: ClassRow
 
   const enrollmentRows = () => db.orm.public.Enrollment.where({ userId: USER_ID }).select('classId').all()
+  const marker = async () =>
+    (await db.orm.public.User.where({ id: USER_ID }).select('enrollmentsSyncedAt').first())?.enrollmentsSyncedAt ?? null
 
   beforeAll(async () => {
     const classes = await db.orm.public.Class.select('id', 'occurrenceId', 'occurrenceYear', 'name').all()
@@ -80,11 +83,12 @@ describeDb('enrollment repository replaceForUser', () => {
     expect(await enrollmentRows()).toEqual([{ classId: secondClass.id }])
   })
 
-  it('clears the rows when the authoritative list is empty', async () => {
+  it('clears the rows when the authoritative list is empty and marks the student initialized', async () => {
     const result = await enrollments.replaceForUser(USER_ID, [])
 
     expect(result).toEqual({ kind: 'replaced', written: 0 })
     expect(await enrollmentRows()).toEqual([])
+    expect(await marker()).not.toBeNull()
   })
 
   it('serializes concurrent replacements instead of merging both class sets', async () => {
@@ -96,5 +100,50 @@ describeDb('enrollment repository replaceForUser', () => {
     const rows = await enrollmentRows()
     expect(rows).toHaveLength(1)
     expect([firstClass.id, secondClass.id]).toContain(rows[0]!.classId)
+  })
+
+  it('fills the rows when the student has none yet and marks the student initialized', async () => {
+    await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
+
+    const result = await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])
+
+    expect(result).toEqual({ kind: 'filled', written: 1 })
+    expect(await enrollmentRows()).toEqual([{ classId: firstClass.id }])
+    expect(await marker()).not.toBeNull()
+  })
+
+  it('leaves existing rows untouched instead of replacing them', async () => {
+    const result = await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])
+
+    expect(result).toEqual({ kind: 'skipped' })
+    expect(await enrollmentRows()).toEqual([{ classId: secondClass.id }])
+  })
+
+  it('skips a synced student whose schedule is legitimately empty', async () => {
+    await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
+    // An accepted drop/refresh to empty stamps the marker while leaving no rows.
+    await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+
+    expect(await enrollments.hasSyncedEnrollments(USER_ID)).toBe(true)
+    expect(await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])).toEqual({
+      kind: 'skipped',
+    })
+    expect(await enrollmentRows()).toEqual([])
+  })
+
+  it('reports an uninitialized student as unsynced', async () => {
+    await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
+
+    expect(await enrollments.hasSyncedEnrollments(USER_ID)).toBe(false)
+  })
+
+  it('leaves the rows untouched when a class is missing from the catalog', async () => {
+    await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
+    const missing = { ...scheduleEnrollment(firstClass), className: 'CLASS-NOT-IN-CATALOG' }
+
+    const result = await enrollments.fillForUserIfEmpty(USER_ID, [missing])
+
+    expect(result).toEqual({ kind: 'missing-classes', missing: [missing] })
+    expect(await enrollmentRows()).toEqual([])
   })
 })

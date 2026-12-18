@@ -139,6 +139,12 @@ export function createFakeAdminEnrollmentRequestRepository(
       }
     },
 
+    async resolveAcceptanceTarget(adminUserId, id) {
+      const checked = check(adminUserId, id)
+      if (checked.kind !== 'checked') return checked
+      return { kind: 'ok' as const, userId: checked.request.userId }
+    },
+
     async acceptForAdmin(adminUserId, id) {
       const checked = check(adminUserId, id)
       if (checked.kind !== 'checked') return checked

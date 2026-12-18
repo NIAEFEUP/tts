@@ -1,14 +1,17 @@
 import { Elysia, t } from 'elysia'
 
 import { createGetSchedule } from '@/application/use-cases/schedule/get-schedule'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import { scheduleEntrySchema } from './schemas'
 import { httpError } from '@/interface/errors/errors'
+import { allowsAutoSync } from '@/interface/middleware/auto-sync-guard'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 
 export type ScheduleRoutesDeps = {
   sessions: SessionRepository
+  ensureEnrollments: EnsureEnrollments
 }
 
 type ScheduleRoutesContext = {
@@ -18,15 +21,18 @@ type ScheduleRoutesContext = {
   resolve: {}
 }
 
-export const scheduleRoutes = ({ sessions }: ScheduleRoutesDeps) =>
+export const scheduleRoutes = ({ sessions, ensureEnrollments }: ScheduleRoutesDeps) =>
   new Elysia<'/v1/users/me', ScheduleRoutesContext>({ prefix: '/v1/users/me' })
     .model({ ApiError: t.Object({ error: t.String(), code: t.String() }) })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .get(
       '/schedule',
-      ({ user, repositories }) => {
+      ({ user, repositories, request }) => {
         if (!user) throw httpError.unauthorized()
-        const getSchedule = createGetSchedule({ enrollments: repositories.enrollmentRepository })
+        const getSchedule = createGetSchedule({
+          enrollments: repositories.enrollmentRepository,
+          ensureEnrollments: allowsAutoSync(request) ? ensureEnrollments : undefined,
+        })
         return getSchedule(user.id)
       },
       {
