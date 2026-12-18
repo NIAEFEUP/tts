@@ -59,11 +59,11 @@ if [ "$preflight_status" != "204" ]; then
   echo "::error::Expected 204 from CORS preflight, got $preflight_status" >&2
   exit 1
 fi
-if ! grep -iq "^access-control-allow-origin: $allowed_origin" "$preflight_headers"; then
+if ! tr -d '\r' < "$preflight_headers" | grep -iFxq "access-control-allow-origin: $allowed_origin"; then
   echo "::error::CORS preflight did not allow $allowed_origin" >&2
   exit 1
 fi
-if ! grep -iq '^access-control-allow-credentials: true' "$preflight_headers"; then
+if ! tr -d '\r' < "$preflight_headers" | grep -iFxq 'access-control-allow-credentials: true'; then
   echo "::error::CORS preflight did not allow credentials" >&2
   exit 1
 fi
@@ -74,7 +74,7 @@ curl -sS -o /dev/null -D "$blocked_headers" -X OPTIONS \
   -H 'Access-Control-Request-Method: GET' \
   "$base_url/v1/auth/me"
 
-if grep -iq '^access-control-allow-origin:' "$blocked_headers"; then
+if tr -d '\r' < "$blocked_headers" | grep -iEq '^access-control-allow-origin:'; then
   echo "::error::CORS allowed an unlisted origin ($blocked_origin)" >&2
   exit 1
 fi
