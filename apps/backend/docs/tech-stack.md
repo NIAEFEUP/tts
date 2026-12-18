@@ -439,7 +439,7 @@ describe('exchange withdraw-claim routes', () => {
 })
 ```
 
-`bun run test:regression` runs only the tagged tests and exits non-zero when no title matches (the tag is missing or misspelled). CI runs it in the `unit` job after the full suite so a missing or mistyped tag cannot slip through. Extra arguments are forwarded to `bun test`, so `bun run test:regression tests/foo.test.ts` narrows the run to a file.
+`bun run test:regression` runs only the tagged tests and exits non-zero when no tagged tests match (the run has no passing regression tests, e.g. if the filter is broken or every `regression #` tag is missing). CI runs it in the `unit` job after the full suite so the regression subset can never silently match nothing; it does not catch an individual test that lost its tag while other tagged tests still pass. Extra arguments are forwarded to `bun test`, so `bun run test:regression tests/foo.test.ts` narrows the run to a file.
 
 **Scripts:**
 
