@@ -54,12 +54,14 @@ export const CommonRequestCard = ({
       return
     }
 
-    // Restore only when this card was the one showing a preview. A card that
-    // mounts closed (e.g. its metadata resolved late) must not clear another
-    // open card's preview from the shared schedule.
+    // Restore only when this card was the one showing a preview and it still
+    // owns the chosen request. A card that mounts closed (late metadata) or
+    // closes after another card took over must not clear the new preview.
     if (wasOpenRef.current) {
       wasOpenRef.current = false
-      setExchangeSchedule(originalSchedule.schedule)
+      if (chosenRequest === null || chosenRequest.id === request.id) {
+        setExchangeSchedule(originalSchedule.schedule)
+      }
     }
   }, [open])
 
