@@ -1954,7 +1954,94 @@ Legacy mapping:
 
 ---
 
-## 13. WebSocket (collaborative planner sessions) — future reference
+## 13. Superuser user management
+
+Global role management for existing users (those who have signed in at least
+once). Only a `SUPERUSER` may call these endpoints: anonymous callers get `401
+unauthorized`, and `USER`/`ADMIN` get `403 forbidden`. Every successful role
+change updates `User.role` and appends a `UserRoleChange` audit row in the same
+transaction. Sessions resolve the role from the database on each request, so a
+change takes effect on the user's next request.
+
+| Method  | Path                            | Auth      | Purpose                              |
+| ------- | ------------------------------- | --------- | ------------------------------------ |
+| `GET`   | `/admin/users`                  | superuser | Paginated list of existing users     |
+| `PATCH` | `/admin/users/:id/role`         | superuser | Change a user's global role          |
+| `GET`   | `/admin/users/:id/role-changes` | superuser | Audit trail of a user's role changes |
+
+### `GET /admin/users` — query params and response
+
+- `page` (default `1`) and `page_size` (default `20`, maximum `100`)
+- `search` — case-insensitive match on NMEC (`id`), name or email.
+
+Ordered deterministically by name, then `id`.
+
+```json
+{
+  "users": [
+    {
+      "id": "202301234",
+      "name": "Ana Silva",
+      "email": "up202301234@up.pt",
+      "role": "USER",
+      "createdAt": "2026-12-19T10:00:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+### `PATCH /admin/users/:id/role` — body and response
+
+Body: `{ "role": "USER" | "ADMIN" | "SUPERUSER" }`. Any existing user can be
+set to any role (no need to pass through `ADMIN` to grant `SUPERUSER`).
+Response `200` is the updated user in the same shape as a list item.
+
+| Status | Code                     | When                                         |
+| ------ | ------------------------ | -------------------------------------------- |
+| `401`  | `unauthorized`           | No session                                   |
+| `403`  | `forbidden`              | Signed in, but not a `SUPERUSER`             |
+| `403`  | `cannot-change-own-role` | A `SUPERUSER` tries to change their own role |
+| `404`  | `user-not-found`         | Unknown user id                              |
+| `409`  | `role-unchanged`         | The target already has the requested role    |
+| `409`  | `last-superuser`         | Demoting the only remaining `SUPERUSER`      |
+| `422`  | `validation-error`       | Unknown role or malformed body               |
+
+The actor's `SUPERUSER` role, self-change, same-role and last-superuser checks
+run in the transaction that writes the role and audit row. Concurrent demotions
+of different superusers are serialized, so only one can succeed when two are
+left; the losing request answers `403 forbidden` if its actor was demoted.
+
+### `GET /admin/users/:id/role-changes` — query params and response
+
+Chronological audit trail, newest first. `page` (default `1`) and `page_size`
+(default `20`, maximum `100`) paginate the list. `404 user-not-found` if the
+user does not exist.
+
+```json
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "fromRole": "USER",
+      "toRole": "ADMIN",
+      "createdAt": "2026-12-19T10:05:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+---
+
+## 14. WebSocket (collaborative planner sessions) — future reference
 
 > **Not implemented in the first backend iteration.** The frontend still has Socket.IO code, but the legacy ASGI app never mounted the server, so the feature is currently unreachable. This section documents the events for a future implementation.
 
@@ -1973,7 +2060,7 @@ Legacy mapping: the legacy backend had `university/socket/` routes; a future imp
 
 ---
 
-## 14. Compatibility-only / legacy endpoints
+## 15. Compatibility-only / legacy endpoints
 
 These are called by the current frontend but should be removed once the frontend is migrated.
 
@@ -1986,7 +2073,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 15. Full legacy-to-new route map
+## 16. Full legacy-to-new route map
 
 | Legacy route                                                                    | New route                                              | Notes                                                         |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
@@ -2050,7 +2137,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 16. Suggested implementation order
+## 17. Suggested implementation order
 
 1. **Auth**: `GET /auth/login`, `GET /auth/callback`, `GET /auth/me`
 2. **Catalog read-only**: `GET /faculties`, `GET /courses`, `GET /courses/:id/occurrences`, `GET /occurrences/:id/classes`, `GET /occurrences/hashes`
@@ -2065,7 +2152,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 17. Final implementation set
+## 18. Final implementation set
 
 Based on the decisions made while reviewing this document:
 
