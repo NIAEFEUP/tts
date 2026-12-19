@@ -8,7 +8,12 @@ import type {
   AdminUserRepository,
   ChangeUserRoleInput,
   ChangeUserRoleOutcome,
-  UserRoleChangePage,
+  CourseScopeInput,
+  OccurrenceScopeInput,
+  UserAdminChange,
+  UserAdminChangeAction,
+  UserAdminChangePage,
+  UserScopeMutationOutcome,
 } from '@/domain/ports/admin-user.repository'
 import { evaluateUserRoleChange } from '@/domain/services/user-role-change'
 import type { Db } from '@/infrastructure/database/prisma'
@@ -25,6 +30,19 @@ type UserRow = {
   createdAt: InstantLike
 }
 
+type ChangeRow = {
+  id: string
+  kind: 'ROLE' | 'COURSE_SCOPE' | 'OCCURRENCE_SCOPE'
+  action: UserAdminChangeAction | null
+  fromRole: UserRole | null
+  toRole: UserRole | null
+  courseId: number | null
+  occurrenceId: number | null
+  occurrenceYear: number | null
+  createdAt: InstantLike
+  changedBy: { id: string; name: string } | null
+}
+
 const USER_COLUMNS = ['id', 'name', 'email', 'role', 'createdAt'] as const
 
 const toDate = (instant: InstantLike) => new Date(instant.epochMilliseconds)
@@ -36,6 +54,39 @@ function mapUser(row: UserRow): AdminUser {
     email: row.email,
     role: row.role,
     createdAt: toDate(row.createdAt),
+  }
+}
+
+function mapChange(row: ChangeRow): UserAdminChange {
+  if (!row.changedBy) throw new Error(`UserAdminChange ${row.id} has no actor row`)
+  const base = {
+    id: row.id,
+    changedBy: { id: row.changedBy.id, name: row.changedBy.name },
+    createdAt: toDate(row.createdAt),
+  }
+
+  switch (row.kind) {
+    case 'ROLE':
+      if (row.fromRole === null || row.toRole === null) {
+        throw new Error(`Role change ${row.id} is missing fromRole/toRole`)
+      }
+      return { ...base, kind: 'ROLE', fromRole: row.fromRole, toRole: row.toRole }
+    case 'COURSE_SCOPE':
+      if (row.action === null || row.courseId === null) {
+        throw new Error(`Course scope change ${row.id} is missing action/courseId`)
+      }
+      return { ...base, kind: 'COURSE_SCOPE', action: row.action, courseId: row.courseId }
+    case 'OCCURRENCE_SCOPE':
+      if (row.action === null || row.occurrenceId === null || row.occurrenceYear === null) {
+        throw new Error(`Occurrence scope change ${row.id} is missing action/occurrenceId/occurrenceYear`)
+      }
+      return {
+        ...base,
+        kind: 'OCCURRENCE_SCOPE',
+        action: row.action,
+        occurrenceId: row.occurrenceId,
+        occurrenceYear: row.occurrenceYear,
+      }
   }
 }
 
@@ -54,7 +105,108 @@ function usersForSearch(client: OrmClient, search: string | undefined) {
   )
 }
 
+type ScopeChangeInput =
+  | ({ kind: 'COURSE' } & CourseScopeInput & { grant: boolean })
+  | ({ kind: 'OCCURRENCE' } & OccurrenceScopeInput & { grant: boolean })
+
 export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRepository {
+  const databaseClock = () =>
+    db.raw.sql`SELECT clock_timestamp() AS "now"`.returnsRow({ now: 'pg/timestamptz-temporal@1' }).build()
+
+  async function applyScopeChange(input: ScopeChangeInput): Promise<UserScopeMutationOutcome> {
+    return db.transaction(async (tx): Promise<UserScopeMutationOutcome> => {
+      const actor = await tx.orm.public.User.where({ id: input.actorId }).select('role').first()
+      if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
+
+      const target = await tx.orm.public.User.where({ id: input.targetUserId })
+        .forNoKeyUpdate()
+        .select('id', 'role')
+        .first()
+      if (!target) return { kind: 'user-not-found' }
+      if (input.grant && target.role === 'USER') return { kind: 'user-not-admin' }
+
+      if (input.kind === 'COURSE') {
+        if (input.grant) {
+          const course = await tx.orm.public.Course.where({ id: input.courseId }).select('id').first()
+          if (!course) return { kind: 'course-not-found' }
+
+          const existing = await tx.orm.public.AdminCourse.where({
+            userId: input.targetUserId,
+            courseId: input.courseId,
+          })
+            .select('courseId')
+            .first()
+          if (existing) return { kind: 'ok' }
+
+          await tx.orm.public.AdminCourse.create({ userId: input.targetUserId, courseId: input.courseId })
+        } else {
+          const deleted = await tx.orm.public.AdminCourse.where({
+            userId: input.targetUserId,
+            courseId: input.courseId,
+          }).deleteAndCount()
+          if (deleted === 0) return { kind: 'ok' }
+        }
+
+        const [clock] = await tx.query(databaseClock())
+        if (!clock) throw new Error('Could not read the database clock')
+        await tx.orm.public.UserAdminChange.create({
+          userId: input.targetUserId,
+          changedById: input.actorId,
+          kind: 'COURSE_SCOPE',
+          action: input.grant ? 'GRANT' : 'REVOKE',
+          courseId: input.courseId,
+          createdAt: clock.now,
+        })
+        return { kind: 'ok' }
+      }
+
+      if (input.grant) {
+        const occurrence = await tx.orm.public.Occurrence.where({
+          id: input.occurrenceId,
+          year: input.occurrenceYear,
+        })
+          .select('id')
+          .first()
+        if (!occurrence) return { kind: 'occurrence-not-found' }
+
+        const existing = await tx.orm.public.AdminOccurrence.where({
+          userId: input.targetUserId,
+          occurrenceId: input.occurrenceId,
+          occurrenceYear: input.occurrenceYear,
+        })
+          .select('occurrenceId')
+          .first()
+        if (existing) return { kind: 'ok' }
+
+        await tx.orm.public.AdminOccurrence.create({
+          userId: input.targetUserId,
+          occurrenceId: input.occurrenceId,
+          occurrenceYear: input.occurrenceYear,
+        })
+      } else {
+        const deleted = await tx.orm.public.AdminOccurrence.where({
+          userId: input.targetUserId,
+          occurrenceId: input.occurrenceId,
+          occurrenceYear: input.occurrenceYear,
+        }).deleteAndCount()
+        if (deleted === 0) return { kind: 'ok' }
+      }
+
+      const [clock] = await tx.query(databaseClock())
+      if (!clock) throw new Error('Could not read the database clock')
+      await tx.orm.public.UserAdminChange.create({
+        userId: input.targetUserId,
+        changedById: input.actorId,
+        kind: 'OCCURRENCE_SCOPE',
+        action: input.grant ? 'GRANT' : 'REVOKE',
+        occurrenceId: input.occurrenceId,
+        occurrenceYear: input.occurrenceYear,
+        createdAt: clock.now,
+      })
+      return { kind: 'ok' }
+    })
+  }
+
   return {
     async list(filters: AdminUserFilters): Promise<AdminUserPage> {
       const { total } = await usersForSearch(db, filters.search).aggregate((aggregate) => ({
@@ -75,6 +227,11 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
         total,
         totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
       }
+    },
+
+    async exists(id) {
+      const user = await db.orm.public.User.where({ id }).select('id').first()
+      return user !== null
     },
 
     async changeRole(input: ChangeUserRoleInput): Promise<ChangeUserRoleOutcome> {
@@ -118,15 +275,13 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
         // request that waited on the locks above would otherwise be stamped
         // earlier than a change that committed while it waited. Read the clock
         // after acquiring the locks so history follows the actual change order.
-        const clockPlan = db.raw.sql`SELECT clock_timestamp() AS "now"`
-          .returnsRow({ now: 'pg/timestamptz-temporal@1' })
-          .build()
-        const [clock] = await tx.query(clockPlan)
+        const [clock] = await tx.query(databaseClock())
         if (!clock) throw new Error('Could not read the database clock')
 
-        await tx.orm.public.UserRoleChange.create({
+        await tx.orm.public.UserAdminChange.create({
           userId: targetUserId,
           changedById: actorId,
+          kind: 'ROLE',
           fromRole: target.role,
           toRole: role,
           createdAt: clock.now,
@@ -136,15 +291,15 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
       })
     },
 
-    async listRoleChanges(userId, filters): Promise<UserRoleChangePage | null> {
+    async listChanges(userId, filters): Promise<UserAdminChangePage | null> {
       const user = await db.orm.public.User.where({ id: userId }).select('id').first()
       if (!user) return null
 
-      const { total } = await db.orm.public.UserRoleChange.where({ userId }).aggregate((aggregate) => ({
+      const { total } = await db.orm.public.UserAdminChange.where({ userId }).aggregate((aggregate) => ({
         total: aggregate.count(),
       }))
 
-      const rows = await db.orm.public.UserRoleChange.where({ userId })
+      const rows = await db.orm.public.UserAdminChange.where({ userId })
         .include('changedBy', (changedBy) => changedBy.select('id', 'name'))
         .orderBy([(change) => change.createdAt.desc(), (change) => change.id.desc()])
         .limit(filters.pageSize)
@@ -152,21 +307,30 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
         .all()
 
       return {
-        changes: rows.map((row) => {
-          if (!row.changedBy) throw new Error(`UserRoleChange ${row.id} has no actor row`)
-          return {
-            id: row.id,
-            changedBy: { id: row.changedBy.id, name: row.changedBy.name },
+        changes: rows.map((row) =>
+          mapChange({
+            ...row,
+            kind: row.kind,
+            action: row.action,
             fromRole: row.fromRole,
             toRole: row.toRole,
-            createdAt: toDate(row.createdAt),
-          }
-        }),
+            courseId: row.courseId,
+            occurrenceId: row.occurrenceId,
+            occurrenceYear: row.occurrenceYear,
+            createdAt: row.createdAt,
+            changedBy: row.changedBy,
+          }),
+        ),
         page: filters.page,
         pageSize: filters.pageSize,
         total,
         totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
       }
     },
+
+    grantCourseScope: (input) => applyScopeChange({ ...input, kind: 'COURSE', grant: true }),
+    revokeCourseScope: (input) => applyScopeChange({ ...input, kind: 'COURSE', grant: false }),
+    grantOccurrenceScope: (input) => applyScopeChange({ ...input, kind: 'OCCURRENCE', grant: true }),
+    revokeOccurrenceScope: (input) => applyScopeChange({ ...input, kind: 'OCCURRENCE', grant: false }),
   }
 }

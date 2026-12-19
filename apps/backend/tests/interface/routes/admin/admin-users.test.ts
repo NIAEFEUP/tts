@@ -2,11 +2,20 @@ import { describe, expect, it } from 'bun:test'
 
 import type { AdminUser, AdminUserRepository } from '@/domain/ports/admin-user.repository'
 import { FORBIDDEN_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY } from '../support/http-test-utils'
-import { createAdminUsersApp, createFakeAdminUserRepository, type FakeRoleChange } from '../support/admin-test-utils'
+import {
+  createAdminUsersApp,
+  createFakeAdminRepository,
+  createFakeAdminUserRepository,
+  type FakeAdminChange,
+} from '../support/admin-test-utils'
 
 const LIST = '/v1/admin/users'
 const rolePath = (id: string) => `${LIST}/${id}/role`
-const roleChangesPath = (id: string) => `${LIST}/${id}/role-changes`
+const changesPath = (id: string) => `${LIST}/${id}/changes`
+const scopesPath = (id: string) => `${LIST}/${id}/scopes`
+const courseScopePath = (id: string, courseId: number) => `${LIST}/${id}/courses/${courseId}`
+const occurrenceScopePath = (id: string, occurrenceId: number, occurrenceYear: number) =>
+  `${LIST}/${id}/occurrences/${occurrenceId}/${occurrenceYear}`
 
 const createdAt = (day: number) => new Date(`2026-01-${String(day).padStart(2, '0')}T12:00:00.000Z`)
 
@@ -33,6 +42,10 @@ function fixtureUsers(): AdminUser[] {
   ]
 }
 
+function fixtureUsersWithAdminTarget(): AdminUser[] {
+  return fixtureUsers().map((user) => (user.id === '202300001' ? { ...user, role: 'ADMIN' } : user))
+}
+
 function errorCode(body: unknown): string {
   return (body as { code: string }).code
 }
@@ -42,10 +55,25 @@ const unreachable: AdminUserRepository = {
   async list() {
     throw new Error('the repository must not be called')
   },
+  async exists() {
+    throw new Error('the repository must not be called')
+  },
   async changeRole() {
     throw new Error('the repository must not be called')
   },
-  async listRoleChanges() {
+  async listChanges() {
+    throw new Error('the repository must not be called')
+  },
+  async grantCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async revokeCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async grantOccurrenceScope() {
+    throw new Error('the repository must not be called')
+  },
+  async revokeOccurrenceScope() {
     throw new Error('the repository must not be called')
   },
 }
@@ -55,7 +83,12 @@ describe('admin user routes', () => {
     const endpoints = [
       ['list', 'GET', LIST],
       ['change role', 'PATCH', rolePath('202300001')],
-      ['role changes', 'GET', roleChangesPath('202300001')],
+      ['list changes', 'GET', changesPath('202300001')],
+      ['list scopes', 'GET', scopesPath('202300001')],
+      ['grant course scope', 'PUT', courseScopePath('202300001', 22841)],
+      ['revoke course scope', 'DELETE', courseScopePath('202300001', 22841)],
+      ['grant occurrence scope', 'PUT', occurrenceScopePath('202300001', 587177, 2025)],
+      ['revoke occurrence scope', 'DELETE', occurrenceScopePath('202300001', 587177, 2025)],
     ] as const
 
     for (const [name, method, path] of endpoints) {
@@ -87,12 +120,15 @@ describe('admin user routes', () => {
 
     it('answers 403 before validation to non-superusers sending invalid input', async () => {
       for (const role of ['USER', 'ADMIN'] as const) {
-        const { get, patch } = createAdminUsersApp({ role, adminUserRepository: unreachable })
+        const { get, patch, put, del } = createAdminUsersApp({ role, adminUserRepository: unreachable })
 
         for (const result of [
           await get(`${LIST}?page=0`),
           await patch(rolePath('202300001'), { body: { role: 'OWNER' } }),
-          await get(`${roleChangesPath('202300001')}?page=0`),
+          await get(`${changesPath('202300001')}?page=0`),
+          await get(scopesPath('missing')),
+          await put(courseScopePath('202300001', 0)),
+          await del(occurrenceScopePath('202300001', 0, 0)),
         ]) {
           expect(result.status).toBe(403)
           expect(result.body).toEqual(FORBIDDEN_BODY)
@@ -101,12 +137,14 @@ describe('admin user routes', () => {
     })
 
     it('answers 401 before validation to anonymous callers sending invalid input', async () => {
-      const { get, request } = createAdminUsersApp({ adminUserRepository: unreachable })
+      const { get, request, put } = createAdminUsersApp({ adminUserRepository: unreachable })
 
       for (const result of [
         await request(`${LIST}?page=0`, { cookie: null }),
         await request(rolePath('202300001'), { method: 'PATCH', cookie: null, body: { role: 'OWNER' } }),
-        await get(`${roleChangesPath('202300001')}?page=0`, { cookie: null }),
+        await get(`${changesPath('202300001')}?page=0`, { cookie: null }),
+        await request(scopesPath('missing'), { cookie: null }),
+        await put(courseScopePath('202300001', 0), { cookie: null }),
       ]) {
         expect(result.status).toBe(401)
         expect(result.body).toEqual(UNAUTHORIZED_BODY)
@@ -174,10 +212,11 @@ describe('admin user routes', () => {
         createdAt: createdAt(1).toISOString(),
       })
       expect(store.users.find((user) => user.id === '202300001')?.role).toBe('ADMIN')
-      expect(store.roleChanges).toHaveLength(1)
-      expect(store.roleChanges[0]).toMatchObject({
+      expect(store.changes).toHaveLength(1)
+      expect(store.changes[0]).toMatchObject({
         userId: '202300001',
         changedById: ACTOR_ID,
+        kind: 'ROLE',
         fromRole: 'USER',
         toRole: 'ADMIN',
       })
@@ -192,8 +231,9 @@ describe('admin user routes', () => {
 
       expect(result.status).toBe(200)
       expect((result.body as { role: string }).role).toBe('USER')
-      expect(store.roleChanges[0]).toMatchObject({
+      expect(store.changes[0]).toMatchObject({
         userId: '202300004',
+        kind: 'ROLE',
         fromRole: 'SUPERUSER',
         toRole: 'USER',
       })
@@ -225,7 +265,7 @@ describe('admin user routes', () => {
       expect(result.status).toBe(403)
       expect(errorCode(result.body)).toBe('cannot-change-own-role')
       expect(store.users.find((user) => user.id === ACTOR_ID)?.role).toBe('SUPERUSER')
-      expect(store.roleChanges).toHaveLength(0)
+      expect(store.changes).toHaveLength(0)
     })
 
     it('rejects setting a role the user already has with 409', async () => {
@@ -235,12 +275,17 @@ describe('admin user routes', () => {
 
       expect(result.status).toBe(409)
       expect(errorCode(result.body)).toBe('role-unchanged')
-      expect(store.roleChanges).toHaveLength(0)
+      expect(store.changes).toHaveLength(0)
     })
 
     it('rejects demoting the last superuser with 409', async () => {
       const repository: AdminUserRepository = {
-        ...createFakeAdminUserRepository({ users: [], roleChanges: [] }),
+        ...createFakeAdminUserRepository({
+          users: [],
+          changes: [],
+          courseScopes: [],
+          occurrenceScopes: [],
+        }),
         changeRole: async () => ({ kind: 'last-superuser' }),
       }
       const { patch } = createAdminUsersApp({ adminUserRepository: repository })
@@ -252,51 +297,75 @@ describe('admin user routes', () => {
     })
   })
 
-  describe('GET /v1/admin/users/:id/role-changes', () => {
-    it('lists the user role changes newest first with actor and roles', async () => {
-      const roleChanges: FakeRoleChange[] = [
+  describe('GET /v1/admin/users/:id/changes', () => {
+    it('lists role and scope changes newest first with actor and payload', async () => {
+      const changes: FakeAdminChange[] = [
         {
           id: 'change-old',
           userId: '202300001',
           changedById: ACTOR_ID,
+          kind: 'ROLE',
           fromRole: 'USER',
           toRole: 'ADMIN',
           createdAt: createdAt(2),
         },
         {
-          id: 'change-new',
+          id: 'change-course',
           userId: '202300001',
           changedById: ACTOR_ID,
-          fromRole: 'ADMIN',
-          toRole: 'SUPERUSER',
+          kind: 'COURSE_SCOPE',
+          action: 'GRANT',
+          courseId: 22841,
           createdAt: createdAt(3),
+        },
+        {
+          id: 'change-occurrence',
+          userId: '202300001',
+          changedById: ACTOR_ID,
+          kind: 'OCCURRENCE_SCOPE',
+          action: 'REVOKE',
+          occurrenceId: 587177,
+          occurrenceYear: 2025,
+          createdAt: createdAt(4),
         },
         {
           id: 'change-other',
           userId: '202300002',
           changedById: ACTOR_ID,
+          kind: 'ROLE',
           fromRole: 'USER',
           toRole: 'ADMIN',
-          createdAt: createdAt(4),
+          createdAt: createdAt(5),
         },
       ]
-      const { get } = createAdminUsersApp({ users: fixtureUsers(), roleChanges })
+      const { get } = createAdminUsersApp({ users: fixtureUsers(), changes })
 
-      const result = await get(roleChangesPath('202300001'))
+      const result = await get(changesPath('202300001'))
 
       expect(result.status).toBe(200)
       expect(result.body).toEqual({
         changes: [
           {
-            id: 'change-new',
+            id: 'change-occurrence',
             changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
-            fromRole: 'ADMIN',
-            toRole: 'SUPERUSER',
+            kind: 'OCCURRENCE_SCOPE',
+            action: 'REVOKE',
+            occurrenceId: 587177,
+            occurrenceYear: 2025,
+            createdAt: createdAt(4).toISOString(),
+          },
+          {
+            id: 'change-course',
+            changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
+            kind: 'COURSE_SCOPE',
+            action: 'GRANT',
+            courseId: 22841,
             createdAt: createdAt(3).toISOString(),
           },
           {
             id: 'change-old',
             changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
+            kind: 'ROLE',
             fromRole: 'USER',
             toRole: 'ADMIN',
             createdAt: createdAt(2).toISOString(),
@@ -304,17 +373,18 @@ describe('admin user routes', () => {
         ],
         page: 1,
         pageSize: 20,
-        total: 2,
+        total: 3,
         totalPages: 1,
       })
     })
 
-    it('paginates role changes and rejects invalid pagination parameters', async () => {
-      const roleChanges: FakeRoleChange[] = [
+    it('paginates changes and rejects invalid pagination parameters', async () => {
+      const changes: FakeAdminChange[] = [
         {
           id: 'change-old',
           userId: '202300001',
           changedById: ACTOR_ID,
+          kind: 'ROLE',
           fromRole: 'USER',
           toRole: 'ADMIN',
           createdAt: createdAt(2),
@@ -323,14 +393,15 @@ describe('admin user routes', () => {
           id: 'change-new',
           userId: '202300001',
           changedById: ACTOR_ID,
+          kind: 'ROLE',
           fromRole: 'ADMIN',
           toRole: 'SUPERUSER',
           createdAt: createdAt(3),
         },
       ]
-      const { get } = createAdminUsersApp({ users: fixtureUsers(), roleChanges })
+      const { get } = createAdminUsersApp({ users: fixtureUsers(), changes })
 
-      const second = await get(`${roleChangesPath('202300001')}?page=2&page_size=1`)
+      const second = await get(`${changesPath('202300001')}?page=2&page_size=1`)
       expect(second.status).toBe(200)
       expect(second.body).toMatchObject({
         changes: [{ id: 'change-old' }],
@@ -340,7 +411,7 @@ describe('admin user routes', () => {
         totalPages: 2,
       })
 
-      const invalid = await get(`${roleChangesPath('202300001')}?page_size=101`)
+      const invalid = await get(`${changesPath('202300001')}?page_size=101`)
       expect(invalid.status).toBe(422)
       expect(invalid.body).toEqual(VALIDATION_ERROR_BODY)
     })
@@ -348,10 +419,129 @@ describe('admin user routes', () => {
     it('answers 404 for an unknown user', async () => {
       const { get } = createAdminUsersApp({ users: fixtureUsers() })
 
-      const result = await get(roleChangesPath('missing'))
+      const result = await get(changesPath('missing'))
 
       expect(result.status).toBe(404)
       expect(result.body).toEqual({ error: 'User missing not found', code: 'user-not-found' })
+    })
+  })
+
+  describe('user scopes', () => {
+    it('lists the courses and occurrences scoped to a user', async () => {
+      const adminRepository = createFakeAdminRepository({
+        courseScopes: { '202300001': [22841] },
+        occurrenceScopes: { '202300001': [{ id: 587177, year: 2025 }] },
+      })
+      const { get } = createAdminUsersApp({
+        users: fixtureUsersWithAdminTarget(),
+        adminRepository,
+      })
+
+      const result = await get(scopesPath('202300001'))
+
+      expect(result.status).toBe(200)
+      expect(result.body).toMatchObject({
+        courses: [{ id: 22841, acronym: 'L.EIC' }],
+        occurrences: [{ id: 587177, year: 2025, acronym: 'BD', name: 'Bases de Dados' }],
+      })
+    })
+
+    it('answers 404 for scopes of an unknown user', async () => {
+      const { get } = createAdminUsersApp({ users: fixtureUsers() })
+
+      const result = await get(scopesPath('missing'))
+
+      expect(result.status).toBe(404)
+      expect(result.body).toEqual({ error: 'User missing not found', code: 'user-not-found' })
+    })
+
+    it('grants and revokes a course scope, recording each change', async () => {
+      const { put, del, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
+
+      const granted = await put(courseScopePath('202300001', 22841))
+      expect(granted.status).toBe(204)
+      expect(store.courseScopes).toEqual([{ userId: '202300001', courseId: 22841 }])
+      expect(store.changes[0]).toMatchObject({
+        userId: '202300001',
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: 22841,
+      })
+
+      const revoked = await del(courseScopePath('202300001', 22841))
+      expect(revoked.status).toBe(204)
+      expect(store.courseScopes).toEqual([])
+      expect(store.changes[1]).toMatchObject({
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: 22841,
+      })
+    })
+
+    it('grants and revokes an occurrence scope, recording each change', async () => {
+      const { put, del, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
+
+      const granted = await put(occurrenceScopePath('202300001', 587177, 2025))
+      expect(granted.status).toBe(204)
+      expect(store.occurrenceScopes).toEqual([{ userId: '202300001', occurrenceId: 587177, occurrenceYear: 2025 }])
+      expect(store.changes[0]).toMatchObject({
+        userId: '202300001',
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 587177,
+        occurrenceYear: 2025,
+      })
+
+      const revoked = await del(occurrenceScopePath('202300001', 587177, 2025))
+      expect(revoked.status).toBe(204)
+      expect(store.occurrenceScopes).toEqual([])
+      expect(store.changes[1]).toMatchObject({
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: 587177,
+        occurrenceYear: 2025,
+      })
+    })
+
+    it('rejects granting a scope to a USER with 409', async () => {
+      const { put, store } = createAdminUsersApp({ users: fixtureUsers() })
+
+      const course = await put(courseScopePath('202300001', 22841))
+      expect(course.status).toBe(409)
+      expect(errorCode(course.body)).toBe('user-not-admin')
+
+      const occurrence = await put(occurrenceScopePath('202300001', 587177, 2025))
+      expect(occurrence.status).toBe(409)
+      expect(errorCode(occurrence.body)).toBe('user-not-admin')
+      expect(store.changes).toHaveLength(0)
+    })
+
+    it('maps unknown course and occurrence scope targets to 404', async () => {
+      const base = createFakeAdminUserRepository({
+        users: [],
+        changes: [],
+        courseScopes: [],
+        occurrenceScopes: [],
+      })
+      const repository: AdminUserRepository = {
+        ...base,
+        grantCourseScope: async () => ({ kind: 'course-not-found' }),
+        grantOccurrenceScope: async () => ({ kind: 'occurrence-not-found' }),
+      }
+      const { put } = createAdminUsersApp({ adminUserRepository: repository })
+
+      const course = await put(courseScopePath('202300001', 22841))
+      expect(course.status).toBe(404)
+      expect(errorCode(course.body)).toBe('course-not-found')
+
+      const occurrence = await put(occurrenceScopePath('202300001', 587177, 2025))
+      expect(occurrence.status).toBe(404)
+      expect(occurrence.body).toEqual({
+        error: 'Occurrence 587177/2025 not found',
+        code: 'occurrence-not-found',
+      })
     })
   })
 })

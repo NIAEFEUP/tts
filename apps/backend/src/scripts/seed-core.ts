@@ -106,7 +106,7 @@ async function reset(tx: Tx): Promise<void> {
       "ExchangeItem", "ExchangeParticipant", "ExchangePeriod",
       "ExchangeRequest", "Faculty", "FacultyCourse", "Occurrence",
       "PlannerState", "Professor", "ScheduleSlot", "Session", "SlotClass",
-      "SlotProfessor", "StudentCourseMetadata", "User", "UserRoleChange"
+      "SlotProfessor", "StudentCourseMetadata", "User", "UserAdminChange"
     RESTART IDENTITY CASCADE
   `
     .affectedCount()

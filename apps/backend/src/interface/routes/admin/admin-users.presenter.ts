@@ -1,20 +1,33 @@
-import type { AdminUser, UserRoleChange } from '@/domain/ports/admin-user.repository'
+import type { UserRole } from '@/core/auth/user'
+import type { AdminUser, UserAdminChange, UserAdminChangeAction } from '@/domain/ports/admin-user.repository'
 
 export type AdminUserResponse = {
   id: string
   name: string
   email: string | null
-  role: AdminUser['role']
+  role: UserRole
   createdAt: string
 }
 
-export type UserRoleChangeResponse = {
+type UserAdminChangeResponseBase = {
   id: string
   changedBy: { id: string; name: string }
-  fromRole: UserRoleChange['fromRole']
-  toRole: UserRoleChange['toRole']
   createdAt: string
 }
+
+export type UserAdminChangeResponse =
+  | (UserAdminChangeResponseBase & { kind: 'ROLE'; fromRole: UserRole; toRole: UserRole })
+  | (UserAdminChangeResponseBase & {
+      kind: 'COURSE_SCOPE'
+      action: UserAdminChangeAction
+      courseId: number
+    })
+  | (UserAdminChangeResponseBase & {
+      kind: 'OCCURRENCE_SCOPE'
+      action: UserAdminChangeAction
+      occurrenceId: number
+      occurrenceYear: number
+    })
 
 export function toAdminUserResponse(user: AdminUser): AdminUserResponse {
   return {
@@ -26,12 +39,25 @@ export function toAdminUserResponse(user: AdminUser): AdminUserResponse {
   }
 }
 
-export function toUserRoleChangeResponse(change: UserRoleChange): UserRoleChangeResponse {
-  return {
+export function toUserAdminChangeResponse(change: UserAdminChange): UserAdminChangeResponse {
+  const base = {
     id: change.id,
     changedBy: change.changedBy,
-    fromRole: change.fromRole,
-    toRole: change.toRole,
     createdAt: change.createdAt.toISOString(),
+  }
+
+  switch (change.kind) {
+    case 'ROLE':
+      return { ...base, kind: 'ROLE', fromRole: change.fromRole, toRole: change.toRole }
+    case 'COURSE_SCOPE':
+      return { ...base, kind: 'COURSE_SCOPE', action: change.action, courseId: change.courseId }
+    case 'OCCURRENCE_SCOPE':
+      return {
+        ...base,
+        kind: 'OCCURRENCE_SCOPE',
+        action: change.action,
+        occurrenceId: change.occurrenceId,
+        occurrenceYear: change.occurrenceYear,
+      }
   }
 }

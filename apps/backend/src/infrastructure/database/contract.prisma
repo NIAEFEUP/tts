@@ -73,8 +73,8 @@ model User {
   exchangeParticipations ExchangeParticipant[]
   enrollmentRequests     EnrollmentRequest[]
   sessions               Session[]
-  roleChangesReceived    UserRoleChange[]     @relation("UserRoleChangesReceived")
-  roleChangesMade        UserRoleChange[]     @relation("UserRoleChangesMade")
+  adminChangesReceived   UserAdminChange[]     @relation("UserAdminChangesReceived")
+  adminChangesMade       UserAdminChange[]     @relation("UserAdminChangesMade")
   adminCourses           AdminCourse[]
   adminOccurrences       AdminOccurrence[]
   courseMetadata         StudentCourseMetadata[]
@@ -82,20 +82,41 @@ model User {
   exchangeCycleAdminActions ExchangeCycleAdminAction[]
 }
 
-// Append-only audit trail for global role changes (PATCH
-// /v1/admin/users/:id/role). Every successful `User.role` update writes one
-// immutable row in the same transaction. Rows are never updated or deleted;
-// both FKs are Restrict so an audit row cannot silently lose its actor
-// (`changedById`) or subject (`userId`). Reads order by (createdAt, id).
-model UserRoleChange {
-  id          String   @id @default(uuid())
-  userId      String
-  user        User     @relation("UserRoleChangesReceived", fields: [userId], references: [id], onDelete: Restrict)
-  changedById String
-  changedBy   User     @relation("UserRoleChangesMade", fields: [changedById], references: [id], onDelete: Restrict)
-  fromRole    UserRole
-  toRole      UserRole
-  createdAt   DateTime @default(now())
+// Append-only audit trail for superuser user administration: global role
+// changes and course/occurrence admin-scope grants/revocations. Every
+// successful mutation writes one immutable row in the same transaction as the
+// role/scope write. Rows are never updated or deleted; both FKs are Restrict so
+// an audit row cannot silently lose its actor (`changedById`) or subject
+// (`userId`). `kind` selects which nullable columns carry the payload:
+//   ROLE             fromRole -> toRole (action, course/occurrence null)
+//   COURSE_SCOPE     action GRANT/REVOKE, courseId
+//   OCCURRENCE_SCOPE action GRANT/REVOKE, occurrenceId + occurrenceYear
+// Reads order by (createdAt, id).
+enum UserAdminChangeKind {
+  ROLE
+  COURSE_SCOPE
+  OCCURRENCE_SCOPE
+}
+
+enum UserAdminChangeAction {
+  GRANT
+  REVOKE
+}
+
+model UserAdminChange {
+  id             String                 @id @default(uuid())
+  userId         String
+  user           User                   @relation("UserAdminChangesReceived", fields: [userId], references: [id], onDelete: Restrict)
+  changedById    String
+  changedBy      User                   @relation("UserAdminChangesMade", fields: [changedById], references: [id], onDelete: Restrict)
+  kind           UserAdminChangeKind
+  action         UserAdminChangeAction?
+  fromRole       UserRole?
+  toRole         UserRole?
+  courseId       Int?
+  occurrenceId   Int?
+  occurrenceYear Int?
+  createdAt      DateTime               @default(now())
 
   @@index([userId, createdAt])
   @@index([changedById, createdAt])

@@ -1,6 +1,12 @@
 import type { AuthUser, UserRole } from '@/core/auth/user'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
-import type { AdminUser, AdminUserRepository, UserRoleChangePage } from '@/domain/ports/admin-user.repository'
+import type {
+  AdminUser,
+  AdminUserRepository,
+  UserAdminChange,
+  UserAdminChangeAction,
+  UserAdminChangePage,
+} from '@/domain/ports/admin-user.repository'
 import type {
   AdminEnrollmentRequest,
   AdminEnrollmentRequestRepository,
@@ -218,30 +224,78 @@ export function createAdminApp({ role = 'ADMIN', adminRepository, ...fixtures }:
   return { app, get: createGet(app) }
 }
 
-/** One `UserRoleChange` row in the fake store. */
-export type FakeRoleChange = {
-  id: string
-  userId: string
-  changedById: string
-  fromRole: UserRole
-  toRole: UserRole
-  createdAt: Date
-}
+/** One `UserAdminChange` row in the fake store, before resolving the actor name. */
+export type FakeAdminChange =
+  | {
+      id: string
+      userId: string
+      changedById: string
+      kind: 'ROLE'
+      fromRole: UserRole
+      toRole: UserRole
+      createdAt: Date
+    }
+  | {
+      id: string
+      userId: string
+      changedById: string
+      kind: 'COURSE_SCOPE'
+      action: UserAdminChangeAction
+      courseId: number
+      createdAt: Date
+    }
+  | {
+      id: string
+      userId: string
+      changedById: string
+      kind: 'OCCURRENCE_SCOPE'
+      action: UserAdminChangeAction
+      occurrenceId: number
+      occurrenceYear: number
+      createdAt: Date
+    }
 
 export type FakeAdminUserStore = {
   users: AdminUser[]
-  roleChanges: FakeRoleChange[]
+  changes: FakeAdminChange[]
+  courseScopes: Array<{ userId: string; courseId: number }>
+  occurrenceScopes: Array<{ userId: string; occurrenceId: number; occurrenceYear: number }>
 }
 
 /**
  * Fake of the admin-user repository with the same observable rules as the
  * Prisma one: users are ordered by name then id, search is a case-insensitive
- * substring over id, name and email, and a role change updates the user and
- * appends an audit row. The transactional/concurrency guarantees are covered
+ * substring over id, name and email, and role/scope changes update the state
+ * and append an audit row. The transactional/concurrency guarantees are covered
  * against real PostgreSQL in `tests/integration/admin-user.repository.test.ts`.
  */
 export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminUserRepository {
   const cloneUser = (user: AdminUser): AdminUser => ({ ...user, createdAt: new Date(user.createdAt) })
+  const nextChangeId = () => `change-${store.changes.length + 1}`
+
+  const toDomainChange = (change: FakeAdminChange): UserAdminChange => {
+    const actor = store.users.find((user) => user.id === change.changedById)
+    if (!actor) throw new Error(`User ${change.changedById} not found`)
+    const base = {
+      id: change.id,
+      changedBy: { id: actor.id, name: actor.name },
+      createdAt: new Date(change.createdAt),
+    }
+    switch (change.kind) {
+      case 'ROLE':
+        return { ...base, kind: 'ROLE', fromRole: change.fromRole, toRole: change.toRole }
+      case 'COURSE_SCOPE':
+        return { ...base, kind: 'COURSE_SCOPE', action: change.action, courseId: change.courseId }
+      case 'OCCURRENCE_SCOPE':
+        return {
+          ...base,
+          kind: 'OCCURRENCE_SCOPE',
+          action: change.action,
+          occurrenceId: change.occurrenceId,
+          occurrenceYear: change.occurrenceYear,
+        }
+    }
+  }
 
   return {
     async list({ page, pageSize, search }) {
@@ -265,6 +319,10 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       }
     },
 
+    async exists(id) {
+      return store.users.some((user) => user.id === id)
+    },
+
     async changeRole({ actorId, targetUserId, role }) {
       const target = store.users.find((user) => user.id === targetUserId)
       if (!target) return { kind: 'user-not-found' }
@@ -284,10 +342,11 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
 
       const fromRole = target.role
       target.role = role
-      store.roleChanges.push({
-        id: `change-${store.roleChanges.length + 1}`,
+      store.changes.push({
+        id: nextChangeId(),
         userId: targetUserId,
         changedById: actorId,
+        kind: 'ROLE',
         fromRole,
         toRole: role,
         createdAt: new Date(),
@@ -295,31 +354,119 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       return { kind: 'ok', user: cloneUser(target) }
     },
 
-    async listRoleChanges(userId, { page, pageSize }): Promise<UserRoleChangePage | null> {
+    async listChanges(userId, { page, pageSize }): Promise<UserAdminChangePage | null> {
       if (!store.users.some((user) => user.id === userId)) return null
 
-      const matching = store.roleChanges
+      const matching = store.changes
         .filter((change) => change.userId === userId)
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
       const offset = (page - 1) * pageSize
 
       return {
-        changes: matching.slice(offset, offset + pageSize).map((change) => {
-          const actor = store.users.find((user) => user.id === change.changedById)
-          if (!actor) throw new Error(`User ${change.changedById} not found`)
-          return {
-            id: change.id,
-            changedBy: { id: actor.id, name: actor.name },
-            fromRole: change.fromRole,
-            toRole: change.toRole,
-            createdAt: new Date(change.createdAt),
-          }
-        }),
+        changes: matching.slice(offset, offset + pageSize).map(toDomainChange),
         page,
         pageSize,
         total: matching.length,
         totalPages: matching.length === 0 ? 0 : Math.ceil(matching.length / pageSize),
       }
+    },
+
+    async grantCourseScope({ actorId, targetUserId, courseId }) {
+      const actor = store.users.find((user) => user.id === actorId)
+      if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
+      const target = store.users.find((user) => user.id === targetUserId)
+      if (!target) return { kind: 'user-not-found' }
+      if (target.role === 'USER') return { kind: 'user-not-admin' }
+      if (store.courseScopes.some((scope) => scope.userId === targetUserId && scope.courseId === courseId)) {
+        return { kind: 'ok' }
+      }
+      store.courseScopes.push({ userId: targetUserId, courseId })
+      store.changes.push({
+        id: nextChangeId(),
+        userId: targetUserId,
+        changedById: actorId,
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId,
+        createdAt: new Date(),
+      })
+      return { kind: 'ok' }
+    },
+
+    async revokeCourseScope({ actorId, targetUserId, courseId }) {
+      const actor = store.users.find((user) => user.id === actorId)
+      if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
+      if (!store.users.some((user) => user.id === targetUserId)) return { kind: 'user-not-found' }
+      const index = store.courseScopes.findIndex(
+        (scope) => scope.userId === targetUserId && scope.courseId === courseId,
+      )
+      if (index === -1) return { kind: 'ok' }
+      store.courseScopes.splice(index, 1)
+      store.changes.push({
+        id: nextChangeId(),
+        userId: targetUserId,
+        changedById: actorId,
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId,
+        createdAt: new Date(),
+      })
+      return { kind: 'ok' }
+    },
+
+    async grantOccurrenceScope({ actorId, targetUserId, occurrenceId, occurrenceYear }) {
+      const actor = store.users.find((user) => user.id === actorId)
+      if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
+      const target = store.users.find((user) => user.id === targetUserId)
+      if (!target) return { kind: 'user-not-found' }
+      if (target.role === 'USER') return { kind: 'user-not-admin' }
+      if (
+        store.occurrenceScopes.some(
+          (scope) =>
+            scope.userId === targetUserId &&
+            scope.occurrenceId === occurrenceId &&
+            scope.occurrenceYear === occurrenceYear,
+        )
+      ) {
+        return { kind: 'ok' }
+      }
+      store.occurrenceScopes.push({ userId: targetUserId, occurrenceId, occurrenceYear })
+      store.changes.push({
+        id: nextChangeId(),
+        userId: targetUserId,
+        changedById: actorId,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId,
+        occurrenceYear,
+        createdAt: new Date(),
+      })
+      return { kind: 'ok' }
+    },
+
+    async revokeOccurrenceScope({ actorId, targetUserId, occurrenceId, occurrenceYear }) {
+      const actor = store.users.find((user) => user.id === actorId)
+      if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
+      if (!store.users.some((user) => user.id === targetUserId)) return { kind: 'user-not-found' }
+      const index = store.occurrenceScopes.findIndex(
+        (scope) =>
+          scope.userId === targetUserId &&
+          scope.occurrenceId === occurrenceId &&
+          scope.occurrenceYear === occurrenceYear,
+      )
+      if (index === -1) return { kind: 'ok' }
+      store.occurrenceScopes.splice(index, 1)
+      store.changes.push({
+        id: nextChangeId(),
+        userId: targetUserId,
+        changedById: actorId,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId,
+        occurrenceYear,
+        createdAt: new Date(),
+      })
+      return { kind: 'ok' }
     },
   }
 }
@@ -328,21 +475,28 @@ type AdminUsersAppOptions = {
   /** Role of the signed-in session. Defaults to `SUPERUSER`. */
   role?: UserRole
   users?: AdminUser[]
-  roleChanges?: FakeRoleChange[]
+  changes?: FakeAdminChange[]
+  courseScopes?: FakeAdminUserStore['courseScopes']
+  occurrenceScopes?: FakeAdminUserStore['occurrenceScopes']
   adminUserRepository?: AdminUserRepository
+  adminRepository?: AdminRepository
 }
 
 /** The app with a fake admin-user repository and a signed-in session of `role`. */
 export function createAdminUsersApp({
   role = 'SUPERUSER',
   users = [],
-  roleChanges = [],
+  changes = [],
+  courseScopes = [],
+  occurrenceScopes = [],
   adminUserRepository,
+  adminRepository,
 }: AdminUsersAppOptions = {}) {
-  const store: FakeAdminUserStore = { users, roleChanges }
+  const store: FakeAdminUserStore = { users, changes, courseScopes, occurrenceScopes }
   const app = createApp({
     repositories: {
       adminUserRepository: adminUserRepository ?? createFakeAdminUserRepository(store),
+      adminRepository: adminRepository ?? createFakeAdminRepository({}),
       sessionRepository: createFakeSessions(role === 'SUPERUSER' ? { ...ADMIN, role } : { ...TEST_USER, role }),
     },
   })

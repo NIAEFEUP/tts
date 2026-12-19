@@ -1,21 +1,27 @@
-import { Elysia, t } from 'elysia'
+import { Elysia, status, t } from 'elysia'
 
 import { createChangeUserRole } from '@/application/use-cases/admin/change-user-role'
-import { createListRoleChanges } from '@/application/use-cases/admin/list-role-changes'
+import { createGrantCourseScope, createRevokeCourseScope } from '@/application/use-cases/admin/course-scope'
+import { createGetUserScopes } from '@/application/use-cases/admin/get-user-scopes'
+import { createListUserChanges } from '@/application/use-cases/admin/list-user-changes'
 import { createListUsers } from '@/application/use-cases/admin/list-users'
+import { createGrantOccurrenceScope, createRevokeOccurrenceScope } from '@/application/use-cases/admin/occurrence-scope'
 import { isSuperuser } from '@/core/auth/user'
-import type { AdminUserRepository } from '@/domain/ports/admin-user.repository'
+import type { AdminUserRepository, UserScopeMutationOutcome } from '@/domain/ports/admin-user.repository'
+import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
 import { role } from '@/interface/routes/session/session.schemas'
-import { toAdminUserResponse, toUserRoleChangeResponse } from '@/interface/routes/admin/admin-users.presenter'
+import { courseSchema, occurrenceWithUnitSchema } from '@/interface/routes/catalog.schemas'
+import { toAdminUserResponse, toUserAdminChangeResponse } from '@/interface/routes/admin/admin-users.presenter'
 
 type AdminUsersDependencies = {
   decorator: {
     repositories: {
       adminUserRepository: AdminUserRepository
+      adminRepository: AdminRepository
     }
   }
   store: {}
@@ -43,12 +49,47 @@ const adminUserPageSchema = t.Object({
   totalPages: t.Integer(),
 })
 
-const userRoleChangeSchema = t.Object({
+const adminChangesBaseProperties = {
   id: t.String(),
   changedBy: t.Object({ id: t.String(), name: t.String() }),
-  fromRole: role,
-  toRole: role,
   createdAt: t.String({ format: 'date-time' }),
+}
+
+const scopeActionSchema = t.Union([t.Literal('GRANT'), t.Literal('REVOKE')])
+
+const userAdminChangeSchema = t.Union([
+  t.Object({
+    ...adminChangesBaseProperties,
+    kind: t.Literal('ROLE'),
+    fromRole: role,
+    toRole: role,
+  }),
+  t.Object({
+    ...adminChangesBaseProperties,
+    kind: t.Literal('COURSE_SCOPE'),
+    action: scopeActionSchema,
+    courseId: t.Integer(),
+  }),
+  t.Object({
+    ...adminChangesBaseProperties,
+    kind: t.Literal('OCCURRENCE_SCOPE'),
+    action: scopeActionSchema,
+    occurrenceId: t.Integer(),
+    occurrenceYear: t.Integer(),
+  }),
+])
+
+const userAdminChangePageSchema = t.Object({
+  changes: t.Array(userAdminChangeSchema),
+  page: t.Integer(),
+  pageSize: t.Integer(),
+  total: t.Integer(),
+  totalPages: t.Integer(),
+})
+
+const userScopesSchema = t.Object({
+  courses: t.Array(courseSchema),
+  occurrences: t.Array(occurrenceWithUnitSchema),
 })
 
 const adminUsersQuerySchema = t.Object({
@@ -57,26 +98,49 @@ const adminUsersQuerySchema = t.Object({
   search: t.Optional(t.String()),
 })
 
-const roleChangesQuerySchema = t.Object({
+const userChangesQuerySchema = t.Object({
   page: t.Optional(t.Integer({ minimum: 1, default: 1 })),
   page_size: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 20 })),
-})
-
-const userRoleChangePageSchema = t.Object({
-  changes: t.Array(userRoleChangeSchema),
-  page: t.Integer(),
-  pageSize: t.Integer(),
-  total: t.Integer(),
-  totalPages: t.Integer(),
 })
 
 const adminUserParamsSchema = t.Object({
   id: t.String({ minLength: 1 }),
 })
 
+const courseScopeParamsSchema = t.Object({
+  id: t.String({ minLength: 1 }),
+  courseId: t.Integer(),
+})
+
+const occurrenceScopeParamsSchema = t.Object({
+  id: t.String({ minLength: 1 }),
+  occurrenceId: t.Integer(),
+  occurrenceYear: t.Integer(),
+})
+
 const changeUserRoleBodySchema = t.Object({
   role,
 })
+
+function throwIfScopeFailed(
+  result: UserScopeMutationOutcome,
+  ids: { userId: string; courseId?: number; occurrenceId?: number; occurrenceYear?: number },
+): void {
+  switch (result.kind) {
+    case 'ok':
+      return
+    case 'actor-not-superuser':
+      throw httpError.forbidden()
+    case 'user-not-found':
+      throw new HttpError('user-not-found', `User ${ids.userId} not found`, 404)
+    case 'user-not-admin':
+      throw new HttpError('user-not-admin', `User ${ids.userId} is not an admin`, 409)
+    case 'course-not-found':
+      throw new HttpError('course-not-found', `Course ${ids.courseId} not found`, 404)
+    case 'occurrence-not-found':
+      throw new HttpError('occurrence-not-found', `Occurrence ${ids.occurrenceId}/${ids.occurrenceYear} not found`, 404)
+  }
+}
 
 export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
   new Elysia<'/v1/admin/users', AdminUsersDependencies>({ prefix: '/v1/admin/users' })
@@ -155,13 +219,13 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
       },
     )
     .get(
-      '/:id/role-changes',
+      '/:id/changes',
       async ({ repositories, user, params, query }) => {
         if (!user) throw httpError.unauthorized()
         if (!isSuperuser(user)) throw httpError.forbidden()
 
-        const listRoleChanges = createListRoleChanges({ users: repositories.adminUserRepository })
-        const page = await listRoleChanges(params.id, {
+        const listChanges = createListUserChanges({ users: repositories.adminUserRepository })
+        const page = await listChanges(params.id, {
           page: query.page ?? 1,
           pageSize: query.page_size ?? 20,
         })
@@ -169,19 +233,168 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
 
         return {
           ...page,
-          changes: page.changes.map(toUserRoleChangeResponse),
+          changes: page.changes.map(toUserAdminChangeResponse),
         }
       },
       {
         params: adminUserParamsSchema,
-        query: roleChangesQuerySchema,
+        query: userChangesQuerySchema,
         response: {
-          200: userRoleChangePageSchema,
+          200: userAdminChangePageSchema,
           401: 'ApiError',
           403: 'ApiError',
           404: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List a user role changes' },
+        detail: { tags: ['admin'], summary: 'List a user admin changes' },
+      },
+    )
+    .get(
+      '/:id/scopes',
+      async ({ repositories, user, params }) => {
+        if (!user) throw httpError.unauthorized()
+        if (!isSuperuser(user)) throw httpError.forbidden()
+
+        const getUserScopes = createGetUserScopes({
+          users: repositories.adminUserRepository,
+          admins: repositories.adminRepository,
+        })
+        const scopes = await getUserScopes(params.id)
+        if (scopes === null) throw new HttpError('user-not-found', `User ${params.id} not found`, 404)
+
+        return scopes
+      },
+      {
+        params: adminUserParamsSchema,
+        response: {
+          200: userScopesSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['admin'], summary: 'List a user course and occurrence scopes' },
+      },
+    )
+    .put(
+      '/:id/courses/:courseId',
+      async ({ repositories, user, params }) => {
+        if (!user) throw httpError.unauthorized()
+        if (!isSuperuser(user)) throw httpError.forbidden()
+
+        const grantCourseScope = createGrantCourseScope({ users: repositories.adminUserRepository })
+        const result = await grantCourseScope({
+          actorId: user.id,
+          targetUserId: params.id,
+          courseId: params.courseId,
+        })
+        throwIfScopeFailed(result, { userId: params.id, courseId: params.courseId })
+        return status(204)
+      },
+      {
+        params: courseScopeParamsSchema,
+        response: {
+          204: t.Void(),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['admin'], summary: 'Grant a user admin scope over a course' },
+      },
+    )
+    .delete(
+      '/:id/courses/:courseId',
+      async ({ repositories, user, params }) => {
+        if (!user) throw httpError.unauthorized()
+        if (!isSuperuser(user)) throw httpError.forbidden()
+
+        const revokeCourseScope = createRevokeCourseScope({ users: repositories.adminUserRepository })
+        const result = await revokeCourseScope({
+          actorId: user.id,
+          targetUserId: params.id,
+          courseId: params.courseId,
+        })
+        throwIfScopeFailed(result, { userId: params.id, courseId: params.courseId })
+        return status(204)
+      },
+      {
+        params: courseScopeParamsSchema,
+        response: {
+          204: t.Void(),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['admin'], summary: 'Revoke a user admin scope over a course' },
+      },
+    )
+    .put(
+      '/:id/occurrences/:occurrenceId/:occurrenceYear',
+      async ({ repositories, user, params }) => {
+        if (!user) throw httpError.unauthorized()
+        if (!isSuperuser(user)) throw httpError.forbidden()
+
+        const grantOccurrenceScope = createGrantOccurrenceScope({ users: repositories.adminUserRepository })
+        const result = await grantOccurrenceScope({
+          actorId: user.id,
+          targetUserId: params.id,
+          occurrenceId: params.occurrenceId,
+          occurrenceYear: params.occurrenceYear,
+        })
+        throwIfScopeFailed(result, {
+          userId: params.id,
+          occurrenceId: params.occurrenceId,
+          occurrenceYear: params.occurrenceYear,
+        })
+        return status(204)
+      },
+      {
+        params: occurrenceScopeParamsSchema,
+        response: {
+          204: t.Void(),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['admin'], summary: 'Grant a user admin scope over an occurrence' },
+      },
+    )
+    .delete(
+      '/:id/occurrences/:occurrenceId/:occurrenceYear',
+      async ({ repositories, user, params }) => {
+        if (!user) throw httpError.unauthorized()
+        if (!isSuperuser(user)) throw httpError.forbidden()
+
+        const revokeOccurrenceScope = createRevokeOccurrenceScope({ users: repositories.adminUserRepository })
+        const result = await revokeOccurrenceScope({
+          actorId: user.id,
+          targetUserId: params.id,
+          occurrenceId: params.occurrenceId,
+          occurrenceYear: params.occurrenceYear,
+        })
+        throwIfScopeFailed(result, {
+          userId: params.id,
+          occurrenceId: params.occurrenceId,
+          occurrenceYear: params.occurrenceYear,
+        })
+        return status(204)
+      },
+      {
+        params: occurrenceScopeParamsSchema,
+        response: {
+          204: t.Void(),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+          422: 'ApiError',
+        },
+        detail: { tags: ['admin'], summary: 'Revoke a user admin scope over an occurrence' },
       },
     )
