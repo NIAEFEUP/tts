@@ -1,4 +1,4 @@
-import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
+import { Dispatch, SetStateAction, useContext, useEffect, useRef, useState } from 'react'
 import { ClassDescriptor } from '../../../../../@types'
 import ExchangeRequestCommonContext, {
   CommonExchangeRequest,
@@ -34,6 +34,7 @@ export const CommonRequestCard = ({
   const [requestStatus, setRequestStatus] = useState<StudentRequestCardStatus | undefined>(undefined)
   const [currRequest, setCurrRequest] = useState<CommonExchangeRequest | null>(request)
   const originalSchedule = useSchedule()
+  const wasOpenRef = useRef(false)
 
   const hide = () => {
     const newHidden = new Set(hiddenRequests)
@@ -47,9 +48,17 @@ export const CommonRequestCard = ({
 
   useEffect(() => {
     if (open) {
+      wasOpenRef.current = true
       setChosenRequest(request)
       togglePreview(selectedOptions)
-    } else {
+      return
+    }
+
+    // Restore only when this card was the one showing a preview. A card that
+    // mounts closed (e.g. its metadata resolved late) must not clear another
+    // open card's preview from the shared schedule.
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false
       setExchangeSchedule(originalSchedule.schedule)
     }
   }, [open])
