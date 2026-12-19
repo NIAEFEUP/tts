@@ -982,8 +982,9 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
 > admin decision (`adminState`). Browse (#865), create and detail (#866),
-> claim, cancel and accept (#868) are implemented; the remaining routes are
-> finalised by #867 and #869–#874.
+> claim, cancel and accept (#868), and related offers and email verification
+> (#870) are implemented. The remaining routes are finalised by #867, #869
+> and #871–#874.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
@@ -991,19 +992,19 @@ All paths in this section are relative to `/v1`. In production the service is
 mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 `/api/v1/exchanges`; locally it is `/v1/exchanges`.
 
-| Method   | Path                        | Auth   | Purpose                                        |
-| -------- | --------------------------- | ------ | ---------------------------------------------- |
-| `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
-| `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
-| `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
-| `DELETE` | `/exchanges/:id`            | `?`    | Cancel the whole offer                         |
-| `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
-| `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a claimed exchange           |
-| `POST`   | `/exchanges/:id/claim`      | `?`    | Claim a marketplace offer                      |
-| `DELETE` | `/exchanges/:id/claim`      | `?`    | Withdraw the claim, reopening the offer        |
-| `POST`   | `/exchanges/:id/revalidate` | `?`    | Revalidate request against current enrollments |
-| `GET`    | `/exchanges/:id/related`    | `?`    | Related conflicts or compatible offers         |
-| `POST`   | `/exchanges/verify/:token`  | public | Verify a request from an email link            |
+| Method   | Path                        | Auth    | Purpose                                        |
+| -------- | --------------------------- | ------- | ---------------------------------------------- |
+| `GET`    | `/exchanges`                | `?`     | List exchange requests                         |
+| `POST`   | `/exchanges`                | `?`     | Create a marketplace or URGENT offer           |
+| `GET`    | `/exchanges/:id`            | `?`     | Single exchange offer                          |
+| `DELETE` | `/exchanges/:id`            | `?`     | Cancel the whole offer                         |
+| `PUT`    | `/exchanges/:id/message`    | `?`     | Update the message of my URGENT request        |
+| `POST`   | `/exchanges/:id/accept`     | `?`     | Accept my side of a claimed exchange           |
+| `POST`   | `/exchanges/:id/claim`      | `?`     | Claim a marketplace offer                      |
+| `DELETE` | `/exchanges/:id/claim`      | `?`     | Withdraw the claim, reopening the offer        |
+| `POST`   | `/exchanges/:id/revalidate` | `?`     | Revalidate request against current enrollments |
+| `GET`    | `/exchanges/:id/related`    | session | Related conflicts or compatible offers         |
+| `POST`   | `/exchanges/verify`         | public  | Confirm participation from an email link       |
 
 ### `GET /exchanges` — query params
 
@@ -1394,6 +1395,57 @@ of two participants accepts:
 | `404`  | `not-found`                                                                 |
 | `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
 
+### `GET /exchanges/:id/related`
+
+Lists visible `OPEN` offers in the same occurrence and academic year that share
+at least one of the reference offer's classes. The reference offer itself is
+excluded. A move in the exact opposite direction has `relation: "compatible"`.
+Any other move that shares a class has `relation: "conflicting"`.
+
+The caller can use their own offers, offers addressed to them, or marketplace
+offers whose destination class they are enrolled in. The same visibility rules
+apply to results. Admins can read all offer types. The cards omit justifications
+and cycle details.
+
+The response uses the marketplace `{ page, data }` shape and adds `type` and
+`relation` to each card. Results are ordered newest first by `createdAt` and
+`id`. Query parameters are `page` (default `1`) and `limit` (default `10`,
+maximum `100`).
+
+| Status | Code               |
+| ------ | ------------------ |
+| `401`  | `unauthorized`     |
+| `403`  | `forbidden`        |
+| `404`  | `not-found`        |
+| `422`  | `validation-error` |
+
+### `POST /exchanges/verify`
+
+Confirms the email recipient's participation in the cycle. The link token is
+the credential. Send it as JSON `{ "token": "…" }`. The route is public. A successful
+confirmation returns `200 { "verified": true }` and sets the recipient's
+pending items to `ACCEPTED` with the same timestamp as their participant row.
+The cycle becomes `ACCEPTED` when every item has been accepted.
+
+The link issuer generates a token for the recipient and deadline and stores
+its digest on `ExchangeParticipant.verificationTokenHash` before delivery. Each
+participant has one current link per cycle. A resend replaces only that
+participant’s link, and the replaced link returns `404 verification-token-not-found`.
+The verification page can read the credential from the email URL fragment and
+post it in the body. Issuance and delivery are separate from redemption.
+
+A current link returns `409 verification-token-used` if its recipient already
+accepted, including through their session, even after expiry or cancellation.
+A replay leaves timestamps and statuses unchanged.
+
+| Status | Code                             |
+| ------ | -------------------------------- |
+| `404`  | `verification-token-not-found`   |
+| `409`  | `verification-token-used`        |
+| `409`  | `verification-cycle-unavailable` |
+| `410`  | `verification-token-expired`     |
+| `422`  | `validation-error`               |
+
 ### `POST /exchanges/:id/revalidate`
 
 Re-checks the swap that a claimed offer (or an admin assignment) materialised
@@ -1582,7 +1634,7 @@ Legacy mapping:
 - `PUT /exchange/direct/<int:id>` → `POST /exchanges/:id/accept`
 - `PUT /exchange/<str:request_type>/<int:id>/cancel/` → `DELETE /exchanges/:id`
 - `POST /exchange/related/` → `GET /exchanges/:id/related`
-- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify/:token`
+- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify`
 - `POST /exchange/<int:exchange_id>/revalidate/` → `POST /exchanges/:id/revalidate`
 - `GET /exchange/direct/validate/<int:id>` → `POST /exchanges/:id/revalidate`
 
@@ -1954,7 +2006,7 @@ These are called by the current frontend but should be removed once the frontend
 | `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                               |
 | `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug                   |
 | `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         | Proxies photo bytes via Sigarra account; no User row required |
-| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify/:token`                     |                                                               |
+| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify`                            |                                                               |
 | `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter             |
 | `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                               |
 | `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                                      |
@@ -1995,7 +2047,6 @@ These are called by the current frontend but should be removed once the frontend
 | `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                             |
 | `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                               |
 | `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                                      |
-
 ---
 
 ## 16. Suggested implementation order
