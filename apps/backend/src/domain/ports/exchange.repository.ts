@@ -255,7 +255,8 @@ export type ExchangeVerificationCredential = {
 export type VerifyExchangeOutcome =
   | { kind: 'verified' }
   | { kind: 'token-not-found' }
-  | { kind: 'token-expired' }
+  /** Carries the offer behind the cycle, so the recipient can revalidate the swap. */
+  | { kind: 'token-expired'; exchangeId: string }
   | { kind: 'token-used' }
   | { kind: 'cycle-unavailable' }
 /**

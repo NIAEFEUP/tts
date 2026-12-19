@@ -154,7 +154,7 @@ const App = () => {
               />
             ))}
             <Route
-              path="/exchange/verify/:token"
+              path="/exchange/verify"
               key="exchange-verify-page"
               element={
                 <Layout location="Exchange" title="Exchange" liquid={true}>

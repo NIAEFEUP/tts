@@ -844,7 +844,7 @@ describeDb('exchange repository against the database', () => {
     const otherRecipient = Buffer.from(TEST_USER_ID, 'utf8').toString('base64url')
     expect(await verify(`${secret}.${otherRecipient}.${expiry}`)).toEqual({ kind: 'token-not-found' })
     expect(await verify(`${secret}.${recipient}.4102444800000`)).toEqual({ kind: 'token-not-found' })
-    expect(await verify(expiredToken)).toEqual({ kind: 'token-expired' })
+    expect(await verify(expiredToken)).toEqual({ kind: 'token-expired', exchangeId: offer.id })
     expect(await itemRows(cycle.id)).toEqual(before)
 
     const token = await registerVerification(cycle.id, SECOND_USER_ID)

@@ -1431,12 +1431,24 @@ The link issuer generates a token for the recipient and deadline and stores
 its digest on `ExchangeParticipant.verificationTokenHash` before delivery. Each
 participant has one current link per cycle. A resend replaces only that
 participant’s link, and the replaced link returns `404 verification-token-not-found`.
-The verification page can read the credential from the email URL fragment and
-post it in the body. Issuance and delivery are separate from redemption.
+The verification page reads the credential from the email URL fragment
+(`/exchange/verify#<token>`) and posts it in the body. Issuance and delivery are separate from redemption.
 
 A current link returns `409 verification-token-used` if its recipient already
 accepted, including through their session, even after expiry or cancellation.
 A replay leaves timestamps and statuses unchanged.
+
+An expired link also returns `exchangeId`, the offer behind the cycle, for
+[`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate), which requires
+a session. No other error includes it:
+
+```json
+{
+  "error": "The exchange verification token has expired",
+  "code": "verification-token-expired",
+  "exchangeId": "975d5855-723d-4b8d-bd07-9c3975b35ef2"
+}
+```
 
 | Status | Code                             |
 | ------ | -------------------------------- |

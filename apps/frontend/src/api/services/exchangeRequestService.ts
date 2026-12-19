@@ -177,32 +177,35 @@ const adminMarkRequestAsAwaitingInformation = async (requestType: AdminRequestTy
   })
 }
 
-const verifyExchangeRequest = async (token: string): Promise<boolean> => {
-  token = atob(token)
-  return fetch(`${api.BACKEND_URL}/exchange/verify/${token}`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-    .then(async (res) => {
-      if (res.ok) {
-        const json = await res.json()
-        return json
-      } else {
-        return false
-      }
-    })
-    .catch((e) => {
-      console.error(e)
-      return false
-    })
-}
-
 const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
   throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
+}
+
+export type VerifyResult = {
+  verified: boolean
+  expired: boolean
+  /** The offer to revalidate. Only an expired link has one. */
+  exchange_id?: string
+}
+
+/** Confirms the recipient's side of a swap with the token of their email link. Works without a session. */
+const verifyToken = async (token: string): Promise<VerifyResult> => {
+  const { error } = await client.v1.exchanges.verify.post({ token })
+  if (!error) return { verified: true, expired: false }
+
+  if (error.status === 410) return { verified: false, expired: true, exchange_id: error.value.exchangeId }
+
+  switch (readEdenError(error)?.code) {
+    // The recipient had already confirmed, e.g. by opening the link twice.
+    case 'verification-token-used':
+      return { verified: true, expired: false }
+    case 'verification-token-not-found':
+    case 'verification-cycle-unavailable':
+      return { verified: false, expired: false }
+    default:
+      throw new Error('Não foi possível verificar a troca.')
+  }
 }
 
 /** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
@@ -233,7 +236,7 @@ const claimOffer = async (id: string) => {
   return data
 }
 
-const revalidateExchangeRequest = async (exchangeRequestId: number) => {
+const revalidateExchangeRequest = async (exchangeRequestId: string) => {
   return fetch(`${api.BACKEND_URL}/exchange/${exchangeRequestId}/revalidate/`, {
     method: 'POST',
     credentials: 'include',
@@ -251,7 +254,7 @@ const exchangeRequestService = {
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
-  verifyExchangeRequest,
+  verifyToken,
   cancelOffer,
   withdrawClaim,
   acceptExchange,

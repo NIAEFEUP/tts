@@ -7,7 +7,7 @@ import { toast } from '../../ui/new/toaster'
 type Props = {
   verified: boolean
   expired: boolean
-  exchange_id: number
+  exchange_id?: string
 }
 
 /**
@@ -40,7 +40,7 @@ export const ExchangeVerifyStatus = ({ verified, expired, exchange_id }: Props) 
                             foram invalidadas entretanto por outros pedidos feitos por ti ou pelas\
                             outras pessoas envolvidas no pedido!'}
             </p>
-            {expired && (
+            {expired && exchange_id && (
               <Button
                 size="md"
                 variant="primary"

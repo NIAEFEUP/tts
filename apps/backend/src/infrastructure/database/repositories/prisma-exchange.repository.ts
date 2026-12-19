@@ -542,7 +542,14 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (participant.acceptedAt !== null) return { kind: 'token-used' }
 
         const now = Temporal.Now.instant()
-        if (now.epochMilliseconds >= credential.expiresAt) return { kind: 'token-expired' }
+        if (now.epochMilliseconds >= credential.expiresAt) {
+          const source = await tx.orm.public.ExchangeCycleSource.where({ cycleId: cycle.id })
+            .select('requestId')
+            .first()
+          if (!source) throw new Error(`Exchange cycle ${cycle.id} has no source offer`)
+
+          return { kind: 'token-expired', exchangeId: source.requestId }
+        }
         if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })
