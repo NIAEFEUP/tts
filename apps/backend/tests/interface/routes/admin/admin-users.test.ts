@@ -84,6 +84,34 @@ describe('admin user routes', () => {
         })
       }
     }
+
+    it('answers 403 before validation to non-superusers sending invalid input', async () => {
+      for (const role of ['USER', 'ADMIN'] as const) {
+        const { get, patch } = createAdminUsersApp({ role, adminUserRepository: unreachable })
+
+        for (const result of [
+          await get(`${LIST}?page=0`),
+          await patch(rolePath('202300001'), { body: { role: 'OWNER' } }),
+          await get(`${roleChangesPath('202300001')}?page=0`),
+        ]) {
+          expect(result.status).toBe(403)
+          expect(result.body).toEqual(FORBIDDEN_BODY)
+        }
+      }
+    })
+
+    it('answers 401 before validation to anonymous callers sending invalid input', async () => {
+      const { get, request } = createAdminUsersApp({ adminUserRepository: unreachable })
+
+      for (const result of [
+        await request(`${LIST}?page=0`, { cookie: null }),
+        await request(rolePath('202300001'), { method: 'PATCH', cookie: null, body: { role: 'OWNER' } }),
+        await get(`${roleChangesPath('202300001')}?page=0`, { cookie: null }),
+      ]) {
+        expect(result.status).toBe(401)
+        expect(result.body).toEqual(UNAUTHORIZED_BODY)
+      }
+    })
   })
 
   describe('GET /v1/admin/users', () => {
