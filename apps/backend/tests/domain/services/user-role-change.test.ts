@@ -4,6 +4,7 @@ import { evaluateUserRoleChange } from '@/domain/services/user-role-change'
 
 const base = {
   actorId: 'super-1',
+  actorRole: 'SUPERUSER',
   targetUserId: 'user-1',
   fromRole: 'USER',
   toRole: 'ADMIN',
@@ -11,6 +12,13 @@ const base = {
 } as const
 
 describe('evaluateUserRoleChange', () => {
+  it('rejects an actor that is no longer a superuser', () => {
+    expect(evaluateUserRoleChange({ ...base, actorRole: 'ADMIN' })).toEqual({
+      kind: 'rejected',
+      reason: 'actor-not-superuser',
+    })
+  })
+
   it('rejects changing the actor own role before any other rule', () => {
     expect(
       evaluateUserRoleChange({ ...base, targetUserId: 'super-1', fromRole: 'SUPERUSER', toRole: 'SUPERUSER' }),

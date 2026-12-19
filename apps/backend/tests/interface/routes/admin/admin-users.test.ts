@@ -257,22 +257,64 @@ describe('admin user routes', () => {
       const result = await get(roleChangesPath('202300001'))
 
       expect(result.status).toBe(200)
-      expect(result.body).toEqual([
-        {
-          id: 'change-new',
-          changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
-          fromRole: 'ADMIN',
-          toRole: 'SUPERUSER',
-          createdAt: createdAt(3).toISOString(),
-        },
+      expect(result.body).toEqual({
+        changes: [
+          {
+            id: 'change-new',
+            changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
+            fromRole: 'ADMIN',
+            toRole: 'SUPERUSER',
+            createdAt: createdAt(3).toISOString(),
+          },
+          {
+            id: 'change-old',
+            changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
+            fromRole: 'USER',
+            toRole: 'ADMIN',
+            createdAt: createdAt(2).toISOString(),
+          },
+        ],
+        page: 1,
+        pageSize: 20,
+        total: 2,
+        totalPages: 1,
+      })
+    })
+
+    it('paginates role changes and rejects invalid pagination parameters', async () => {
+      const roleChanges: FakeRoleChange[] = [
         {
           id: 'change-old',
-          changedBy: { id: ACTOR_ID, name: 'Ana Silva' },
+          userId: '202300001',
+          changedById: ACTOR_ID,
           fromRole: 'USER',
           toRole: 'ADMIN',
-          createdAt: createdAt(2).toISOString(),
+          createdAt: createdAt(2),
         },
-      ])
+        {
+          id: 'change-new',
+          userId: '202300001',
+          changedById: ACTOR_ID,
+          fromRole: 'ADMIN',
+          toRole: 'SUPERUSER',
+          createdAt: createdAt(3),
+        },
+      ]
+      const { get } = createAdminUsersApp({ users: fixtureUsers(), roleChanges })
+
+      const second = await get(`${roleChangesPath('202300001')}?page=2&page_size=1`)
+      expect(second.status).toBe(200)
+      expect(second.body).toMatchObject({
+        changes: [{ id: 'change-old' }],
+        page: 2,
+        pageSize: 1,
+        total: 2,
+        totalPages: 2,
+      })
+
+      const invalid = await get(`${roleChangesPath('202300001')}?page_size=101`)
+      expect(invalid.status).toBe(422)
+      expect(invalid.body).toEqual(VALIDATION_ERROR_BODY)
     })
 
     it('answers 404 for an unknown user', async () => {

@@ -57,6 +57,19 @@ const adminUsersQuerySchema = t.Object({
   search: t.Optional(t.String()),
 })
 
+const roleChangesQuerySchema = t.Object({
+  page: t.Optional(t.Integer({ minimum: 1, default: 1 })),
+  page_size: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 20 })),
+})
+
+const userRoleChangePageSchema = t.Object({
+  changes: t.Array(userRoleChangeSchema),
+  page: t.Integer(),
+  pageSize: t.Integer(),
+  total: t.Integer(),
+  totalPages: t.Integer(),
+})
+
 const adminUserParamsSchema = t.Object({
   id: t.String({ minLength: 1 }),
 })
@@ -111,6 +124,8 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
             return toAdminUserResponse(result.user)
           case 'user-not-found':
             throw new HttpError('user-not-found', `User ${params.id} not found`, 404)
+          case 'actor-not-superuser':
+            throw httpError.forbidden()
           case 'self-role-change':
             throw new HttpError('cannot-change-own-role', 'You cannot change your own role', 403)
           case 'same-role':
@@ -135,20 +150,27 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
     )
     .get(
       '/:id/role-changes',
-      async ({ repositories, user, params }) => {
+      async ({ repositories, user, params, query }) => {
         if (!user) throw httpError.unauthorized()
         if (!isSuperuser(user)) throw httpError.forbidden()
 
         const listRoleChanges = createListRoleChanges({ users: repositories.adminUserRepository })
-        const changes = await listRoleChanges(params.id)
-        if (changes === null) throw new HttpError('user-not-found', `User ${params.id} not found`, 404)
+        const page = await listRoleChanges(params.id, {
+          page: query.page ?? 1,
+          pageSize: query.page_size ?? 20,
+        })
+        if (page === null) throw new HttpError('user-not-found', `User ${params.id} not found`, 404)
 
-        return changes.map(toUserRoleChangeResponse)
+        return {
+          ...page,
+          changes: page.changes.map(toUserRoleChangeResponse),
+        }
       },
       {
         params: adminUserParamsSchema,
+        query: roleChangesQuerySchema,
         response: {
-          200: t.Array(userRoleChangeSchema),
+          200: userRoleChangePageSchema,
           401: 'ApiError',
           403: 'ApiError',
           404: 'ApiError',

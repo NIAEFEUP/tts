@@ -1,7 +1,11 @@
-import type { AdminUserRepository, UserRoleChange } from '@/domain/ports/admin-user.repository'
+import type {
+  AdminUserRepository,
+  UserRoleChangeFilters,
+  UserRoleChangePage,
+} from '@/domain/ports/admin-user.repository'
 
-export type ListRoleChanges = (userId: string) => Promise<UserRoleChange[] | null>
+export type ListRoleChanges = (userId: string, filters: UserRoleChangeFilters) => Promise<UserRoleChangePage | null>
 
 export function createListRoleChanges(deps: { users: Pick<AdminUserRepository, 'listRoleChanges'> }): ListRoleChanges {
-  return (userId) => deps.users.listRoleChanges(userId)
+  return (userId, filters) => deps.users.listRoleChanges(userId, filters)
 }

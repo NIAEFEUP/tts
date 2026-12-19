@@ -33,6 +33,19 @@ export type UserRoleChange = {
   createdAt: Date
 }
 
+export type UserRoleChangeFilters = {
+  page: number
+  pageSize: number
+}
+
+export type UserRoleChangePage = {
+  changes: UserRoleChange[]
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
 export type ChangeUserRoleInput = {
   actorId: string
   targetUserId: string
@@ -42,6 +55,7 @@ export type ChangeUserRoleInput = {
 export type ChangeUserRoleOutcome =
   | { kind: 'ok'; user: AdminUser }
   | { kind: 'user-not-found' }
+  | { kind: 'actor-not-superuser' }
   | { kind: 'self-role-change' }
   | { kind: 'same-role' }
   | { kind: 'last-superuser' }
@@ -56,6 +70,6 @@ export type AdminUserRepository = {
    */
   changeRole(input: ChangeUserRoleInput): Promise<ChangeUserRoleOutcome>
 
-  /** Chronological audit trail, newest first. `null` when the user does not exist. */
-  listRoleChanges(userId: string): Promise<UserRoleChange[] | null>
+  /** Paginated audit trail, newest first. `null` when the user does not exist. */
+  listRoleChanges(userId: string, filters: UserRoleChangeFilters): Promise<UserRoleChangePage | null>
 }
