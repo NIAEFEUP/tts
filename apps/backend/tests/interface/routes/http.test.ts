@@ -66,11 +66,24 @@ describe('http test helpers', () => {
   it('reads a 204 as a null body instead of throwing', async () => {
     const { app, seen } = createStub(() => new Response(null, { status: 204 }))
 
-    const { status, body } = await request(app, '/v1/things/1', { method: 'DELETE' })
+    const { status, body, bytes } = await request(app, '/v1/things/1', { method: 'DELETE' })
 
     expect(seen[0].method).toBe('DELETE')
     expect(status).toBe(204)
     expect(body).toBeNull()
+    expect(bytes).toBeNull()
+  })
+
+  it('exposes raw bytes for binary responses', async () => {
+    const image = new Uint8Array([0xff, 0xd8, 0xff])
+    const { app } = createStub(() => new Response(image, { status: 200, headers: { 'content-type': 'image/jpeg' } }))
+
+    const { status, contentType, body, bytes } = await request(app, '/v1/students/202012345/photo')
+
+    expect(status).toBe(200)
+    expect(contentType).toBe('image/jpeg')
+    expect(body).toBeNull()
+    expect(bytes && Array.from(bytes)).toEqual(Array.from(image))
   })
 
   it('reads a non-JSON error page as a null body instead of throwing', async () => {
