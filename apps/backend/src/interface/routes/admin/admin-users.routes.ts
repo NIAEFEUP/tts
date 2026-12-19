@@ -81,6 +81,12 @@ const changeUserRoleBodySchema = t.Object({
 export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
   new Elysia<'/v1/admin/users', AdminUsersDependencies>({ prefix: '/v1/admin/users' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
+    // Refuse signed-in non-superusers before Elysia validates the query/body,
+    // so `USER`/`ADMIN` get the documented 403 even with invalid input. The
+    // required-auth guard already answered anonymous requests with 401.
+    .onTransform({ as: 'scoped' }, ({ user }) => {
+      if (user && !isSuperuser(user)) throw httpError.forbidden()
+    })
     .model({ ApiError: apiError })
     .get(
       '/',
