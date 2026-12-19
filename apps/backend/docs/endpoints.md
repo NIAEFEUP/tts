@@ -2047,6 +2047,7 @@ These are called by the current frontend but should be removed once the frontend
 | `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                             |
 | `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                               |
 | `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                                      |
+
 ---
 
 ## 16. Suggested implementation order
