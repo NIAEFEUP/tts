@@ -17,7 +17,13 @@ export default (occurrenceId?: number, year?: number, options?: Options) => {
   const resolvedYear = year ?? getAcademicYear()
   const includeStudents = options?.includeStudents ?? false
 
-  const { data: metadata, isLoading } = useSWR(
+  const {
+    data: metadata,
+    error: metadataError,
+    isLoading,
+    isValidating,
+    mutate,
+  } = useSWR(
     occurrenceId ? (['v1/occurrences', occurrenceId, 'exchange-metadata', resolvedYear] as const) : null,
     ([, id, , requestYear]) => exchangeRequestService.getExchangeMetadata(id, requestYear),
   )
@@ -42,5 +48,8 @@ export default (occurrenceId?: number, year?: number, options?: Options) => {
   return {
     data,
     isLoading: isLoading || (includeStudents && isLoadingStudents),
+    isValidating,
+    error: metadataError,
+    refresh: mutate,
   }
 }

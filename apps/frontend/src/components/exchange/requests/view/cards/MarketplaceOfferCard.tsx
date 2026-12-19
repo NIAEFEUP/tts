@@ -4,6 +4,7 @@ import { ClassInfo, V1MarketplaceRequest } from '../../../../../@types'
 import { ExchangeMetadata, MarketplaceOffer } from '../../../../../api/services/exchangeRequestService'
 import { CommonExchangeRequest } from '../../../../../contexts/ExchangeRequestCommonContext'
 import useRequestCardCourseMetadata from '../../../../../hooks/useRequestCardCourseMetadata'
+import { Button } from '../../../../ui/new/button'
 import { Skeleton } from '../../../../ui/skeleton'
 import { CommonRequestCard } from './CommonRequestCard'
 import { RequestCard } from './RequestCard'
@@ -56,11 +57,42 @@ export const MarketplaceOfferCard = ({
   setChosenRequest,
   mutate,
 }: Props) => {
-  const { data: metadata, isLoading } = useRequestCardCourseMetadata(offer.occurrenceId, offer.occurrenceYear)
+  const {
+    data: metadata,
+    isLoading,
+    error,
+    refresh,
+  } = useRequestCardCourseMetadata(offer.occurrenceId, offer.occurrenceYear)
 
   const request = useMemo(() => (metadata ? toMarketplaceRequest(offer, metadata) : null), [offer, metadata])
 
-  if (isLoading && !request) {
+  if (request) {
+    return (
+      <CommonRequestCard
+        request={request}
+        hiddenRequests={hiddenRequests}
+        setHiddenRequests={setHiddenRequests}
+        chosenRequest={chosenRequest}
+        setChosenRequest={setChosenRequest}
+        type={request.type}
+      >
+        <RequestCard mutate={mutate} />
+      </CommonRequestCard>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-row w-full items-center justify-between gap-4 p-4 border rounded-xl">
+        <p className="text-sm text-muted-foreground">Não foi possível carregar este pedido.</p>
+        <Button variant="outline" size="sm" onClick={() => refresh()}>
+          Tentar novamente
+        </Button>
+      </div>
+    )
+  }
+
+  if (isLoading) {
     return (
       <div className="flex flex-row w-full space-x-4 items-center p-4 border rounded-xl">
         <Skeleton className="h-10 w-10 rounded-full" />
@@ -72,18 +104,5 @@ export const MarketplaceOfferCard = ({
     )
   }
 
-  if (!request) return null
-
-  return (
-    <CommonRequestCard
-      request={request}
-      hiddenRequests={hiddenRequests}
-      setHiddenRequests={setHiddenRequests}
-      chosenRequest={chosenRequest}
-      setChosenRequest={setChosenRequest}
-      type={request.type}
-    >
-      <RequestCard mutate={mutate} />
-    </CommonRequestCard>
-  )
+  return null
 }
