@@ -105,6 +105,17 @@ describe('admin user routes', () => {
       })
     })
 
+    it('answers 422 for invalid pagination parameters', async () => {
+      const { get } = createAdminUsersApp({ users: fixtureUsers() })
+
+      for (const query of ['page=0', 'page=abc', 'page_size=0', 'page_size=101', 'page_size=1.5']) {
+        const result = await get(`${LIST}?${query}`)
+
+        expect(result.status).toBe(422)
+        expect(result.body).toEqual(VALIDATION_ERROR_BODY)
+      }
+    })
+
     it('forwards the search term and pagination to the second page', async () => {
       const { get } = createAdminUsersApp({ users: fixtureUsers() })
 
