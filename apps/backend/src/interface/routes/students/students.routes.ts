@@ -90,7 +90,7 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
         },
         {
           params: t.Object({ nmec: t.String() }),
-          response: { 401: 'ApiError', 404: 'ApiError', 502: 'ApiError' },
+response: { 200: t.Any(), 401: 'ApiError', 404: 'ApiError', 502: 'ApiError' },
           detail: { tags: ['students'], summary: 'Get a student photo' },
         },
       )
