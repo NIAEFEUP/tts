@@ -23,8 +23,11 @@ describeDb('admin user repository against the database', () => {
   const adminUsers = createPrismaAdminUserRepository({ db })
   // A valid `.env` can seed a non-test SUPERUSER (ADMIN_ROLE=SUPERUSER). Park
   // those rows off the superuser set so the last-superuser and concurrency
-  // tests have an exact count, then restore them in `afterAll`.
+  // tests have an exact count, then restore them in `afterAll`. Also restore
+  // on setup failure and on SIGINT/SIGTERM so an interrupted run does not
+  // leave the seeded superusers demoted.
   let baselineSuperuserIds: string[] = []
+  let interrupted = false
 
   async function removeTestRoleChanges() {
     await db.orm.public.UserRoleChange.where((change) => change.userId.in(TEST_IDS)).deleteAll()
@@ -36,21 +39,52 @@ describeDb('admin user repository against the database', () => {
     await deleteTestUsers(TEST_IDS)
   }
 
+  async function restoreBaselineSuperusers() {
+    if (baselineSuperuserIds.length === 0) return
+    const ids = baselineSuperuserIds
+    baselineSuperuserIds = []
+    await db.orm.public.User.where((user) => user.id.in(ids)).updateAndCount({ role: 'SUPERUSER' })
+  }
+
+  async function restoreAndExit(signal: 'SIGINT' | 'SIGTERM') {
+    if (interrupted) return
+    interrupted = true
+    try {
+      await restoreBaselineSuperusers()
+    } catch (error) {
+      console.error('Failed to restore baseline superusers', error)
+    }
+    process.exit(signal === 'SIGINT' ? 130 : 143)
+  }
+
+  const onSigint = () => void restoreAndExit('SIGINT')
+  const onSigterm = () => void restoreAndExit('SIGTERM')
+
   beforeAll(async () => {
     const existingSuperusers = await db.orm.public.User.where({ role: 'SUPERUSER' }).select('id').all()
     baselineSuperuserIds = existingSuperusers.map((user) => user.id).filter((id) => !TEST_IDS.includes(id))
-    await removeTestData()
-    if (baselineSuperuserIds.length > 0) {
-      await db.orm.public.User.where((user) => user.id.in(baselineSuperuserIds)).updateAndCount({ role: 'ADMIN' })
+    process.once('SIGINT', onSigint)
+    process.once('SIGTERM', onSigterm)
+
+    try {
+      await removeTestData()
+      if (baselineSuperuserIds.length > 0) {
+        await db.orm.public.User.where((user) => user.id.in(baselineSuperuserIds)).updateAndCount({ role: 'ADMIN' })
+      }
+      await db.orm.public.User.createAll([
+        { id: ACTOR_ID, name: 'DB Role Actor', email: 'db-role-actor@up.pt', role: 'SUPERUSER' },
+        { id: TARGET_ID, name: 'DB Role Target', email: 'db-role-target@up.pt' },
+        { id: OTHER_TARGET_ID, name: 'DB Role Other', email: 'db-role-other@up.pt' },
+        { id: SEARCH_ALPHA_ID, name: 'Qzx Search Alpha', email: 'qzx-alpha@role-test.test' },
+        { id: SEARCH_BETA_ID, name: 'Qzx Search Beta', email: 'qzx-beta@role-test.test' },
+        { id: SEARCH_GAMMA_ID, name: 'Qzx Search Gamma', email: 'qzx-gamma@role-test.test' },
+      ])
+    } catch (error) {
+      process.off('SIGINT', onSigint)
+      process.off('SIGTERM', onSigterm)
+      await restoreBaselineSuperusers()
+      throw error
     }
-    await db.orm.public.User.createAll([
-      { id: ACTOR_ID, name: 'DB Role Actor', email: 'db-role-actor@up.pt', role: 'SUPERUSER' },
-      { id: TARGET_ID, name: 'DB Role Target', email: 'db-role-target@up.pt' },
-      { id: OTHER_TARGET_ID, name: 'DB Role Other', email: 'db-role-other@up.pt' },
-      { id: SEARCH_ALPHA_ID, name: 'Qzx Search Alpha', email: 'qzx-alpha@role-test.test' },
-      { id: SEARCH_BETA_ID, name: 'Qzx Search Beta', email: 'qzx-beta@role-test.test' },
-      { id: SEARCH_GAMMA_ID, name: 'Qzx Search Gamma', email: 'qzx-gamma@role-test.test' },
-    ])
   })
 
   beforeEach(async () => {
@@ -60,11 +94,12 @@ describeDb('admin user repository against the database', () => {
   })
 
   afterAll(async () => {
-    await removeTestData()
-    if (baselineSuperuserIds.length > 0) {
-      await db.orm.public.User.where((user) => user.id.in(baselineSuperuserIds)).updateAndCount({
-        role: 'SUPERUSER',
-      })
+    process.off('SIGINT', onSigint)
+    process.off('SIGTERM', onSigterm)
+    try {
+      await removeTestData()
+    } finally {
+      await restoreBaselineSuperusers()
     }
   })
 

@@ -85,9 +85,11 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
         // a deterministic order so two demotions cannot deadlock. Two
         // concurrent demotions of different superusers then run one after the
         // other, and the second re-reads the remaining superuser count.
+        // FOR NO KEY UPDATE still conflicts with another role change's lock,
+        // but not with the FOR KEY SHARE taken by FK checks on these users.
         const superusers = await tx.orm.public.User.where({ role: 'SUPERUSER' })
           .orderBy((user) => user.id.asc())
-          .forUpdate()
+          .forNoKeyUpdate()
           .select('id')
           .all()
 
