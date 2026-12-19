@@ -283,8 +283,8 @@ describe('admin user routes', () => {
         ...createFakeAdminUserRepository({
           users: [],
           changes: [],
-          courseScopes: [],
-          occurrenceScopes: [],
+          courseScopes: {},
+          occurrenceScopes: {},
         }),
         changeRole: async () => ({ kind: 'last-superuser' }),
       }
@@ -455,12 +455,12 @@ describe('admin user routes', () => {
       expect(result.body).toEqual({ error: 'User missing not found', code: 'user-not-found' })
     })
 
-    it('grants and revokes a course scope, recording each change', async () => {
-      const { put, del, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
+    it('grants, reads and revokes a course scope, recording each change', async () => {
+      const { get, put, del, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
 
       const granted = await put(courseScopePath('202300001', 22841))
       expect(granted.status).toBe(204)
-      expect(store.courseScopes).toEqual([{ userId: '202300001', courseId: 22841 }])
+      expect(store.courseScopes).toEqual({ '202300001': [22841] })
       expect(store.changes[0]).toMatchObject({
         userId: '202300001',
         changedById: ACTOR_ID,
@@ -468,23 +468,25 @@ describe('admin user routes', () => {
         action: 'GRANT',
         courseId: 22841,
       })
+      expect((await get(scopesPath('202300001'))).body).toMatchObject({ courses: [{ id: 22841 }], occurrences: [] })
 
       const revoked = await del(courseScopePath('202300001', 22841))
       expect(revoked.status).toBe(204)
-      expect(store.courseScopes).toEqual([])
+      expect(store.courseScopes).toEqual({})
       expect(store.changes[1]).toMatchObject({
         kind: 'COURSE_SCOPE',
         action: 'REVOKE',
         courseId: 22841,
       })
+      expect((await get(scopesPath('202300001'))).body).toMatchObject({ courses: [], occurrences: [] })
     })
 
-    it('grants and revokes an occurrence scope, recording each change', async () => {
-      const { put, del, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
+    it('grants, reads and revokes an occurrence scope, recording each change', async () => {
+      const { get, put, del, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
 
       const granted = await put(occurrenceScopePath('202300001', 587177, 2025))
       expect(granted.status).toBe(204)
-      expect(store.occurrenceScopes).toEqual([{ userId: '202300001', occurrenceId: 587177, occurrenceYear: 2025 }])
+      expect(store.occurrenceScopes).toEqual({ '202300001': [{ id: 587177, year: 2025 }] })
       expect(store.changes[0]).toMatchObject({
         userId: '202300001',
         changedById: ACTOR_ID,
@@ -492,17 +494,22 @@ describe('admin user routes', () => {
         action: 'GRANT',
         occurrenceId: 587177,
         occurrenceYear: 2025,
+      })
+      expect((await get(scopesPath('202300001'))).body).toMatchObject({
+        courses: [],
+        occurrences: [{ id: 587177, year: 2025 }],
       })
 
       const revoked = await del(occurrenceScopePath('202300001', 587177, 2025))
       expect(revoked.status).toBe(204)
-      expect(store.occurrenceScopes).toEqual([])
+      expect(store.occurrenceScopes).toEqual({})
       expect(store.changes[1]).toMatchObject({
         kind: 'OCCURRENCE_SCOPE',
         action: 'REVOKE',
         occurrenceId: 587177,
         occurrenceYear: 2025,
       })
+      expect((await get(scopesPath('202300001'))).body).toMatchObject({ courses: [], occurrences: [] })
     })
 
     it('rejects granting a scope to a USER with 409', async () => {
@@ -522,8 +529,8 @@ describe('admin user routes', () => {
       const base = createFakeAdminUserRepository({
         users: [],
         changes: [],
-        courseScopes: [],
-        occurrenceScopes: [],
+        courseScopes: {},
+        occurrenceScopes: {},
       })
       const repository: AdminUserRepository = {
         ...base,

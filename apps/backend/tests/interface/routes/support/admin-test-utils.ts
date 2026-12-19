@@ -258,8 +258,9 @@ export type FakeAdminChange =
 export type FakeAdminUserStore = {
   users: AdminUser[]
   changes: FakeAdminChange[]
-  courseScopes: Array<{ userId: string; courseId: number }>
-  occurrenceScopes: Array<{ userId: string; occurrenceId: number; occurrenceYear: number }>
+  /** Same live scope maps the default `AdminRepository` reads. */
+  courseScopes: Record<string, number[]>
+  occurrenceScopes: Record<string, OccurrenceKey[]>
 }
 
 /**
@@ -377,10 +378,9 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const target = store.users.find((user) => user.id === targetUserId)
       if (!target) return { kind: 'user-not-found' }
       if (target.role === 'USER') return { kind: 'user-not-admin' }
-      if (store.courseScopes.some((scope) => scope.userId === targetUserId && scope.courseId === courseId)) {
-        return { kind: 'ok' }
-      }
-      store.courseScopes.push({ userId: targetUserId, courseId })
+      const scopes = (store.courseScopes[targetUserId] ??= [])
+      if (scopes.includes(courseId)) return { kind: 'ok' }
+      scopes.push(courseId)
       store.changes.push({
         id: nextChangeId(),
         userId: targetUserId,
@@ -397,11 +397,11 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const actor = store.users.find((user) => user.id === actorId)
       if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
       if (!store.users.some((user) => user.id === targetUserId)) return { kind: 'user-not-found' }
-      const index = store.courseScopes.findIndex(
-        (scope) => scope.userId === targetUserId && scope.courseId === courseId,
-      )
+      const scopes = store.courseScopes[targetUserId] ?? []
+      const index = scopes.indexOf(courseId)
       if (index === -1) return { kind: 'ok' }
-      store.courseScopes.splice(index, 1)
+      scopes.splice(index, 1)
+      if (scopes.length === 0) delete store.courseScopes[targetUserId]
       store.changes.push({
         id: nextChangeId(),
         userId: targetUserId,
@@ -420,17 +420,9 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const target = store.users.find((user) => user.id === targetUserId)
       if (!target) return { kind: 'user-not-found' }
       if (target.role === 'USER') return { kind: 'user-not-admin' }
-      if (
-        store.occurrenceScopes.some(
-          (scope) =>
-            scope.userId === targetUserId &&
-            scope.occurrenceId === occurrenceId &&
-            scope.occurrenceYear === occurrenceYear,
-        )
-      ) {
-        return { kind: 'ok' }
-      }
-      store.occurrenceScopes.push({ userId: targetUserId, occurrenceId, occurrenceYear })
+      const scopes = (store.occurrenceScopes[targetUserId] ??= [])
+      if (scopes.some((scope) => scope.id === occurrenceId && scope.year === occurrenceYear)) return { kind: 'ok' }
+      scopes.push({ id: occurrenceId, year: occurrenceYear })
       store.changes.push({
         id: nextChangeId(),
         userId: targetUserId,
@@ -448,14 +440,11 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const actor = store.users.find((user) => user.id === actorId)
       if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
       if (!store.users.some((user) => user.id === targetUserId)) return { kind: 'user-not-found' }
-      const index = store.occurrenceScopes.findIndex(
-        (scope) =>
-          scope.userId === targetUserId &&
-          scope.occurrenceId === occurrenceId &&
-          scope.occurrenceYear === occurrenceYear,
-      )
+      const scopes = store.occurrenceScopes[targetUserId] ?? []
+      const index = scopes.findIndex((scope) => scope.id === occurrenceId && scope.year === occurrenceYear)
       if (index === -1) return { kind: 'ok' }
-      store.occurrenceScopes.splice(index, 1)
+      scopes.splice(index, 1)
+      if (scopes.length === 0) delete store.occurrenceScopes[targetUserId]
       store.changes.push({
         id: nextChangeId(),
         userId: targetUserId,
@@ -487,8 +476,8 @@ export function createAdminUsersApp({
   role = 'SUPERUSER',
   users = [],
   changes = [],
-  courseScopes = [],
-  occurrenceScopes = [],
+  courseScopes = {},
+  occurrenceScopes = {},
   adminUserRepository,
   adminRepository,
 }: AdminUsersAppOptions = {}) {
@@ -496,7 +485,9 @@ export function createAdminUsersApp({
   const app = createApp({
     repositories: {
       adminUserRepository: adminUserRepository ?? createFakeAdminUserRepository(store),
-      adminRepository: adminRepository ?? createFakeAdminRepository({}),
+      // The live scope maps make defaults reflect scope mutations just like the
+      // Prisma repositories do; overrides still replace the reader outright.
+      adminRepository: adminRepository ?? createFakeAdminRepository({ courseScopes, occurrenceScopes }),
       sessionRepository: createFakeSessions(role === 'SUPERUSER' ? { ...ADMIN, role } : { ...TEST_USER, role }),
     },
   })
