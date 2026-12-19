@@ -31,15 +31,16 @@ function buildApp(
   {
     provider = createFakeIdentityProvider(ADMIN_USER),
     devAuthenticator = createFakeDevAuthenticator(),
-  }: { provider?: IdentityProvider; devAuthenticator?: DevAuthenticator } = {},
+    user = ADMIN_USER,
+  }: { provider?: IdentityProvider; devAuthenticator?: DevAuthenticator; user?: typeof ADMIN_USER } = {},
 ) {
   // Mirror `main.ts`: the global error handler turns a thrown `HttpError` into
   // the `{ error, code }` body the frontend (and these tests) expect.
   return new Elysia().use(errorHandler).use(
     authRoutes({
       provider,
-      users: createFakeUsers(ADMIN_USER),
-      sessions: createFakeSessions(ADMIN_USER),
+      users: createFakeUsers(user),
+      sessions: createFakeSessions(user),
       sigarraDirect: devAuthenticator,
       config,
     }),
@@ -254,6 +255,28 @@ describe('auth routes', () => {
     expect(session).toContain('HttpOnly')
     expect(session).toContain('SameSite=Lax')
     expect(session).toContain('Path=/')
+  })
+
+  it('refuses the configured dev-login fallback for a SUPERUSER but allows explicit credentials', async () => {
+    const superuser = { ...ADMIN_USER, role: 'SUPERUSER' as const }
+    const config = createTestAuthConfig({
+      devLoginEnabled: true,
+      devAccount: { username: 'up1', password: 'pw' },
+    })
+
+    const fallback = await createRequester(buildApp(config, { user: superuser })).post('/v1/auth/dev-login')
+    expect(fallback.status).toBe(401)
+    expect(fallback.body).toEqual({
+      error: 'Invalid Sigarra credentials',
+      code: 'invalid-credentials',
+    })
+    expect(getCookie(fallback, 'session')).toBeNull()
+
+    const explicit = await createRequester(buildApp(config, { user: superuser })).post('/v1/auth/dev-login', {
+      body: { username: 'up1', password: 'pw' },
+    })
+    expect(explicit.status).toBe(200)
+    expect(explicit.body).toMatchObject({ signed: true, role: 'SUPERUSER' })
   })
 
   it('hides dev-login when disabled', async () => {
