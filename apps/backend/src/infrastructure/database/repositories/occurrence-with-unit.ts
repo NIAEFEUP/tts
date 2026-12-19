@@ -1,7 +1,7 @@
 import type { CourseUnit } from '@/domain/ports/course-unit.repository'
 import type { OccurrenceWithUnit } from '@/domain/ports/occurrence.repository'
 
-import { toCourseUnitYear } from './course-unit-mapper'
+import { toCourseUnitSemester, toCourseUnitYear } from './course-unit-mapper'
 
 /**
  * The `CourseUnit` columns every enriched occurrence read projects. One source
@@ -24,6 +24,7 @@ export type OccurrenceWithUnitRow = {
   courseUnitId: number
   courseId: number
   year: number
+  semester: number
   ects: number
   url: string
   hash: string
@@ -50,6 +51,7 @@ export function toOccurrenceWithUnit(row: OccurrenceWithUnitRow): OccurrenceWith
     courseUnitId: row.courseUnitId,
     courseId: row.courseId,
     year: row.year,
+    semester: toCourseUnitSemester(row.semester),
     ects: row.ects,
     url: row.url,
     hash: row.hash,

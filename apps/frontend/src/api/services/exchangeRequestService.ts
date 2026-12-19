@@ -1,6 +1,9 @@
 import { Key } from 'swr'
 import { AdminRequestType, CreateRequestData, MarketplaceRequest } from '../../@types'
 import api from '../backend'
+import { client } from '../client'
+import { readEdenError } from '../errors'
+import { exchangeErrorToText } from '../../utils/error'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   for (const request of requests) {
@@ -37,9 +40,6 @@ const submitExchangeRequest = async (
   for (const request of requests.values()) {
     formData.append('exchangeChoices[]', JSON.stringify(request))
   }
-
-  if (!isDirectExchange(requests.values()) && requests.values()[0]?.marketplace_id)
-    formData.append('marketplace_id', requests.values()[0]?.marketplace_id)
 
   if (urgentMessage !== '') formData.append('urgentMessage', urgentMessage)
 
@@ -141,24 +141,37 @@ const verifyExchangeRequest = async (token: string): Promise<boolean> => {
     })
 }
 
-const acceptDirectExchangeRequest = async (id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/direct/${id}`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
+const throwExchangeError = (error: unknown): never => {
+  const body = readEdenError(error)
+  throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
 }
 
-const cancelMarketplaceRequest = async (id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/marketplace/${id}/cancel/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
+/** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
+const cancelOffer = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).delete()
+  if (error) throwExchangeError(error)
+  return data
+}
+
+/** Withdraws the claim on an offer, which reopens it. The claimer backs out, or the creator rejects the claim. */
+const withdrawClaim = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).claim.delete()
+  if (error) throwExchangeError(error)
+  return data
+}
+
+/** Accepts the session user's side of the swap the offer produced. */
+const acceptExchange = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).accept.post()
+  if (error) throwExchangeError(error)
+  return data
+}
+
+/** Claims a marketplace offer for the session user. */
+const claimOffer = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).claim.post()
+  if (error) throwExchangeError(error)
+  return data
 }
 
 const revalidateExchangeRequest = async (exchangeRequestId: number) => {
@@ -179,8 +192,10 @@ const exchangeRequestService = {
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
   verifyExchangeRequest,
-  acceptDirectExchangeRequest,
-  cancelMarketplaceRequest,
+  cancelOffer,
+  withdrawClaim,
+  acceptExchange,
+  claimOffer,
   isDirectExchange,
   revalidateExchangeRequest,
   getRelatedExchanges,

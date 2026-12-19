@@ -1,0 +1,104 @@
+[
+  {
+    "id": "column.public.Occurrence.classesSyncAttemptedAt",
+    "label": "Add column \"classesSyncAttemptedAt\" to \"Occurrence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "classesSyncAttemptedAt",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"classesSyncAttemptedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "classesSyncAttemptedAt"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"classesSyncAttemptedAt\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" ADD COLUMN \"classesSyncAttemptedAt\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"classesSyncAttemptedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "classesSyncAttemptedAt"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.Occurrence.classesSyncLockedUntil",
+    "label": "Add column \"classesSyncLockedUntil\" to \"Occurrence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "classesSyncLockedUntil",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"classesSyncLockedUntil\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "classesSyncLockedUntil"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"classesSyncLockedUntil\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" ADD COLUMN \"classesSyncLockedUntil\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"classesSyncLockedUntil\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "classesSyncLockedUntil"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.Occurrence.classesSyncedAt",
+    "label": "Add column \"classesSyncedAt\" to \"Occurrence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "classesSyncedAt",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"classesSyncedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "classesSyncedAt"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"classesSyncedAt\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" ADD COLUMN \"classesSyncedAt\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"classesSyncedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "Occurrence", "classesSyncedAt"]
+      }
+    ]
+  }
+]

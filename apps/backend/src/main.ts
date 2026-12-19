@@ -11,8 +11,20 @@ import { createRepositories } from '@/infrastructure/database/repositories'
 import { db } from '@/infrastructure/database/prisma'
 import { createSigarraOidcProvider } from '@/infrastructure/external/sigarra-oidc.provider'
 import { createSigarraDirectAuth } from '@/infrastructure/external/sigarra-direct-auth'
+import {
+  createSigarraScheduleSync,
+  createUnconfiguredScheduleSync,
+} from '@/infrastructure/external/sigarra-schedule-sync'
+import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
+import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
+import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
+import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
 
 /**
  * Dependencies the interface layer receives from the composition root. Every
@@ -24,6 +36,54 @@ export type AppDependencies = {
   auth: Partial<{
     config: AuthConfig
   }>
+  scheduleSync?: ScheduleSync
+  classesRefresh?: EnsureOccurrenceClasses
+  classesRefreshWaitMs?: number
+  studentPhotos?: StudentPhotoSource
+}
+
+/**
+ * Chooses the schedule-sync implementation from the configured Sigarra
+ * credentials. Extracted from `createApp` so the selection (real sync in dev
+ * included) can be tested without starting the server or reaching Sigarra.
+ *
+ * Both credentials must be present; when either is missing the route keeps its
+ * unconfigured stub, which fails without touching enrollments.
+ */
+export function createScheduleSync(
+  credentials: { username: string; password: string },
+  override?: ScheduleSync,
+  createReal: (credentials: { username: string; password: string }) => ScheduleSync = createSigarraScheduleSync,
+  createUnconfigured: () => ScheduleSync = createUnconfiguredScheduleSync,
+): ScheduleSync {
+  if (override) return override
+
+  return credentials.username && credentials.password ? createReal(credentials) : createUnconfigured()
+}
+
+/**
+ * Builds the lazy class-refresh use case when a Sigarra service account is
+ * configured. Without credentials the route keeps serving the database only —
+ * the same behaviour as before #1069. Extracted like `createScheduleSync` so
+ * the credential selection is testable without Sigarra or a database.
+ */
+export function createClassesRefresh(
+  credentials: { username: string; password: string },
+  override?: EnsureOccurrenceClasses,
+  createReal: (credentials: { username: string; password: string }) => EnsureOccurrenceClasses = (creds) => {
+    const source = createSigarraCalendarClassSync(creds)
+    const store = createCatalogClassStore({ db })
+    return createEnsureOccurrenceClasses({
+      source,
+      store,
+      ttlMinutes: ENV.CLASSES_SYNC_TTL_MINUTES,
+      retryMinutes: ENV.CLASSES_SYNC_RETRY_MINUTES,
+    })
+  },
+): EnsureOccurrenceClasses | undefined {
+  if (override) return override
+  if (!credentials.username || !credentials.password) return undefined
+  return createReal(credentials)
 }
 
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
@@ -45,6 +105,19 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
+  // The same Sigarra account backs the dev login, schedule refresh, lazy class refresh and photos.
+  const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
+  const ensureEnrollments = createEnsureEnrollments({
+    sync: scheduleSync,
+    enrollments: repositories.enrollmentRepository,
+  })
+  const classesRefresh = createClassesRefresh(config.devAccount, dependencies.classesRefresh)
+  const studentPhotos =
+    dependencies.studentPhotos ??
+    createSigarraStudentPhotoSource({
+      username: config.devAccount.username,
+      password: config.devAccount.password,
+    })
 
   const app = new Elysia({ adapter: 'Bun' in globalThis ? undefined : node() })
     // Composition root: the interface layer gets its dependencies from the
@@ -70,6 +143,11 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         sessions: repositories.sessionRepository,
         sigarraDirect,
         config,
+        scheduleSync,
+        ensureEnrollments,
+        classesRefresh,
+        classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
+        studentPhotos,
       }),
     )
     .get('/', () => ({ message: 'Hello from tts-be!' }))

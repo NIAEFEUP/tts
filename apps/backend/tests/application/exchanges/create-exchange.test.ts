@@ -17,6 +17,7 @@ const OCCURRENCE: OccurrenceWithUnit = {
   courseUnitId: 42,
   courseId: 22841,
   year: 2025,
+  semester: 1,
   ects: 6,
   url: 'https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177',
   hash: 'hash-bd-2025',
@@ -82,12 +83,19 @@ function createDeps({
   const exchanges: ExchangeRepository = {
     findForUser: fail,
     findMarketplace: fail,
+    findRelated: fail,
+    verifyCycleParticipant: fail,
     findById: fail,
     createOffer: async (input) => {
       writes.push(input)
       return createOffer(input)
     },
     materialiseCycle: fail,
+    cancelOffer: fail,
+    acceptCycle: fail,
+    withdrawClaim: fail,
+    updateMessage: fail,
+    revalidateCycle: fail,
   }
 
   const enrollments: EnrollmentRepository = {
@@ -95,12 +103,16 @@ function createDeps({
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async () => enrolledInClass,
+    replaceForUser: fail,
+    hasSyncedEnrollments: fail,
+    fillForUserIfEmpty: fail,
   }
 
   const occurrences: OccurrenceRepository = {
     findByCourseUnit: fail,
     findByCourse: fail,
     findById: async () => occurrence,
+    findHashesByIds: fail,
   }
 
   const periodRepository: ExchangePeriodsRepository = {

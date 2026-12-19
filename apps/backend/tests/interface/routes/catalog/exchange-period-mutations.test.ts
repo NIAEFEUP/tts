@@ -103,6 +103,28 @@ describe('exchange period mutations', () => {
     expect(body).toEqual({ error: 'startsAt must be before endsAt', code: 'invalid-period-range' })
   })
 
+  it('rejects an invalid range when updating a period', async () => {
+    const { put } = scopedApp()
+
+    const { status, body } = await put(PERIOD_PATH, {
+      body: { startsAt: NEW_RANGE.endsAt, endsAt: NEW_RANGE.startsAt },
+    })
+
+    expect(status).toBe(400)
+    expect(body).toEqual({ error: 'startsAt must be before endsAt', code: 'invalid-period-range' })
+  })
+
+  it('rejects a zero-length range when opening a course period', async () => {
+    const { post } = scopedApp()
+
+    const { status, body } = await post(COURSE_PATH, {
+      body: { startsAt: NEW_RANGE.startsAt, endsAt: NEW_RANGE.startsAt },
+    })
+
+    expect(status).toBe(400)
+    expect(body).toEqual({ error: 'startsAt must be before endsAt', code: 'invalid-period-range' })
+  })
+
   it('rejects an overlapping period', async () => {
     const { post } = scopedApp()
 

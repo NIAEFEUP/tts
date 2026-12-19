@@ -59,9 +59,9 @@ Every failing response is `{ error, code }`: `error` is written for the caller, 
 ## Schema summary (as it affects the API)
 
 - **`Faculty` ↔ `Course`** is many-to-many via `FacultyCourse`.
-- **`CourseUnit`** is abstract/year-agnostic (e.g. _“BD”_). It does **not** own classes, periods, or enrollments.
-- **`Occurrence`** is the concrete per-course, per-year instance (e.g. _“BD in LEIC, 2025/26”_). It owns `Class`, `ExchangePeriod`, exchange offers and items, `EnrollmentRequestOption`, `AdminOccurrence`.
-- `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years.
+- **`CourseUnit`** is abstract/year-agnostic (e.g. _“BD”_). It does **not** own classes, periods, semesters, or enrollments.
+- **`Occurrence`** is the concrete per-course, per-year, per-semester instance (e.g. _“BD in LEIC, 2025/26, 1st semester”_). It owns `Class`, `ExchangePeriod`, exchange offers and items, `EnrollmentRequestOption`, `AdminOccurrence`.
+- `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years. Uniqueness is per `(courseUnitId, year, courseId, semester)`: a unit taught in both semesters has one occurrence per semester, so two occurrences for one unit/year are legal, but not two in the same semester.
 - **`PlannerState`** stores the user’s planner choices and timetable drafts per academic year.
 
 ---
@@ -199,7 +199,6 @@ The abstract course units the course offers, ordered by acronym. An unknown cour
     "courseId": 22841,
     "acronym": "BD",
     "name": "Bases de Dados",
-    "semester": 1,
     "courseUnitYear": 2
   }
 ]
@@ -223,6 +222,7 @@ Every occurrence of the course, enriched with its course unit's `acronym`, `name
     "courseUnitId": 42,
     "courseId": 22841,
     "year": 2025,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
     "hash": "abc...",
@@ -233,7 +233,7 @@ Every occurrence of the course, enriched with its course unit's `acronym`, `name
 ]
 ```
 
-`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`. `year` is the academic year; `courseUnitYear` is the unit's position in the course plan.
+`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`. `year` is the academic year; `semester` belongs to the occurrence (a unit taught in both semesters has two occurrence rows); `courseUnitYear` is the unit's position in the course plan.
 
 Legacy mapping:
 
@@ -315,12 +315,11 @@ Requires an admin role and an `AdminCourse` row for the course. An anonymous cal
   "courseId": 22841,
   "acronym": "BD",
   "name": "Bases de Dados",
-  "semester": 1,
   "courseUnitYear": 2
 }
 ```
 
-An unknown id answers `404 course-unit-not-found`.
+An unknown id answers `404 course-unit-not-found`. Semester is not a unit-level fact: see the occurrence examples below.
 
 ### `GET /course-units/:id/occurrences` — response
 
@@ -333,6 +332,7 @@ Every concrete occurrence of the unit, across the courses and academic years it 
     "courseUnitId": 42,
     "courseId": 22841,
     "year": 2025,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
     "hash": "abc..."
@@ -340,7 +340,7 @@ Every concrete occurrence of the unit, across the courses and academic years it 
 ]
 ```
 
-`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`.
+`id` is the Sigarra occurrence id and is only unique per academic year — the row's real key is `(id, year)`. A unit taught in both semesters appears twice for the same year, with different occurrence ids and semesters.
 
 ---
 
@@ -353,6 +353,7 @@ Occurrence is the concrete instance that carries classes, schedule, periods, and
 | `GET`    | `/occurrences`                       | `?`   | List occurrences                                             |
 | `GET`    | `/occurrences/:id`                   | `?`   | Single occurrence                                            |
 | `GET`    | `/occurrences/:id/classes`           | `?`   | Classes for this occurrence                                  |
+| `GET`    | `/occurrences/:id/students`          | `?`   | Students enrolled in this occurrence (`year` required)       |
 | `GET`    | `/occurrences/:id/slots`             | `?`   | Schedule slots for this occurrence                           |
 | `GET`    | `/occurrences/:id/periods`           | `?`   | Exchange periods for this occurrence (`year` required)       |
 | `POST`   | `/occurrences/:id/periods`           | admin | Create exchange period for this occurrence (`year` required) |
@@ -367,6 +368,27 @@ Occurrence is the concrete instance that carries classes, schedule, periods, and
 - `year` — academic year
 - `semester` — `1` or `2`
 - `courseUnit` — course unit id
+
+### `GET /occurrences/hashes` — query and response
+
+Pass comma-separated occurrence IDs in the required `ids` query parameter, for example
+`GET /v1/occurrences/hashes?ids=587177,587179`. IDs must be non-negative integers
+within the PostgreSQL integer range. A missing or malformed parameter returns
+`422 validation-error`.
+
+The response contains the same stored hashes as the full occurrence responses.
+It includes one entry per matching `(occurrenceId, year)`, ordered by occurrence
+ID and then newest year first. Unknown IDs are omitted and repeated IDs yield
+each matching entry once. An empty `ids=` or a list with no matches returns `[]`.
+Compare cached entries by both occurrence ID and academic year. For IDs included
+in the request, a missing pair means that occurrence is unavailable for that year.
+
+```json
+[
+  { "occurrenceId": 587177, "year": 2025, "hash": "hash-bd-2025" },
+  { "occurrenceId": 587179, "year": 2025, "hash": "hash-comp-2025" }
+]
+```
 
 ### `GET /occurrences/:id/periods` — query params
 
@@ -447,7 +469,34 @@ Applies to `POST`, `PUT`, and `DELETE` above:
 | `409`  | `exchange-period-has-pending-requests` | PUT: the new window would leave a pending request outside it; DELETE: pending requests depend on the period. |
 | `422`  | `validation-error`                     | Invalid path params, missing/invalid `year` on POST, missing/invalid body, or dates that are not ISO 8601.   |
 
-### `GET /occurrences/:id/classes` — response shape
+### `GET /occurrences/:id/classes` — query params, freshness and response shape
+
+`year` is required (the occurrence key is `(id, year)`); an unknown pair answers `404 occurrence-not-found`.
+
+The read path may refresh the occurrence's classes from Sigarra lazily using the
+`Occurrence.classesSyncedAt` / `classesSyncAttemptedAt` / `classesSyncLockedUntil` timestamps:
+
+- Within `CLASSES_SYNC_TTL_MINUTES` (default `360` = 6h) of the last successful sync, the endpoint serves
+  Postgres only and never contacts Sigarra.
+- Stale (older than the TTL, or never synced) **with classes in the database**: the cached classes are
+  returned immediately and one refresh runs in the background. Callers never wait on Sigarra.
+- Stale **with no classes**: the request waits up to a 10s cold-read deadline (including time in the
+  refresh queue and joining an active refresh held by another instance) for one refresh, then
+  re-reads the occurrence and classes; if the deadline expires, the cached/empty rows are returned
+  while the refresh continues in the background. An upstream failure still answers `200` with
+  whatever is cached (empty when nothing is stored).
+- Failed or empty Sigarra answers stamp `classesSyncAttemptedAt` and back off for
+  `CLASSES_SYNC_RETRY_MINUTES` (default `5`), so a not-yet-published timetable is negative-cached without
+  wiping existing rows or changing the schedule hash.
+- Concurrent requests and instances collapse into one fetch per occurrence per TTL through an in-process
+  single-flight and a DB lease; upstream failures never become a 5xx. When `SIGARRA_USERNAME` /
+  `SIGARRA_PASSWORD` are not configured the endpoint serves the database without refreshing.
+
+The response shape is unchanged; a warm-but-stale response can therefore be older than the TTL while
+the background refresh runs, and upstream failures keep serving the last cached rows until a later
+refresh succeeds. The refreshed timetable appears on a later request or after a planner reload.
+`GET /v1/occurrences/hashes` exposes the schedule hash that changes when the refreshed classes/slots
+differ.
 
 Matches the frontend’s `CourseInfo` with embedded `ClassInfo`. The `id` here is the occurrence id, and `year` is the academic year.
 
@@ -523,6 +572,7 @@ uses `classes` to name an offer's `fromClassId` / `toClassId`. An unknown
   "courseUnitId": 42,
   "courseId": 22841,
   "year": 2025,
+  "semester": 1,
   "ects": 6,
   "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177",
   "hash": "…",
@@ -541,14 +591,49 @@ uses `classes` to name an offer's `fromClassId` / `toClassId`. An unknown
 ```
 
 Legacy returned the unit's students and each student's class, scraped from
-Sigarra; the card no longer needs them, so they are not part of this route.
+Sigarra. The card no longer needs them here; the roster now lives in
+[`GET /occurrences/:id/students`](#get-occurrencesidstudents--response), sourced
+from `Enrollment` rather than Sigarra scraping.
 
 Legacy mapping:
 
 - `GET /class/<int:course_unit_id>/` → `GET /occurrences/:id/classes`
 - `GET /course_unit/<int:course_unit_id>/` → `GET /occurrences/:id` (or `GET /course-units/:id` for the abstract template)
 - `GET /course_unit/<int:course_unit_id>/exchange/metadata` → `GET /occurrences/:id/exchange-metadata`
+- `GET /course_unit/<int:course_unit_id>/exchange/metadata` (the `students` field) → `GET /occurrences/:id/students`
 - `GET /course_unit/hash?ids=...` → `GET /occurrences/hashes?ids=...`
+
+### `GET /occurrences/:id/students` — response
+
+`year` is **required**, like the other occurrence routes, because the
+occurrence key is `(id, year)`. Returns the students enrolled in any class of
+the occurrence: the roster the direct-exchange picker lists. Each entry names
+the class the student is in, so the card can join it with the full class data
+from [`GET /occurrences/:id/exchange-metadata`](#get-occurrencesidexchange-metadata--response).
+
+The source is `Enrollment`: only students with local enrollment rows are
+listed, which is exactly what direct-exchange creation validates. Until
+enrollment sync covers Sigarra's full class listing, the roster may be smaller
+than the class list on Sigarra's page.
+
+The session user is excluded, so a student cannot exchange with themselves.
+Ordering is deterministic: class name, then student name, then NMEC. A student
+who holds several classes in the occurrence (T + TP) appears once, with the
+first class in that order.
+
+```json
+[
+  { "id": "202012345", "name": "Ana Silva", "classId": 501, "className": "1LEIC01" },
+  { "id": "202054321", "name": "Bruno Costa", "classId": 501, "className": "1LEIC01" }
+]
+```
+
+`id` is the student's NMEC as a string, consistent with `User.id` and the
+`/students/:nmec` routes. Any signed-in user may read the roster, matching the
+legacy `is_authenticated` scope; an existing occurrence with no enrollments
+answers `[]`. An unknown `(id, year)` answers `404 occurrence-not-found`; a
+missing or non-numeric `year`, or a non-numeric `id`, answers
+`422 validation-error`.
 
 ---
 
@@ -565,6 +650,9 @@ Legacy mapping:
 classes linked to it. `GET /slots/:id/professors` returns only the assigned
 professor array. Both endpoints return `404 slot-not-found` for an unknown id.
 
+`GET /classes/:id/students` stays admin-only. The student-facing roster across
+an occurrence's classes is `GET /occurrences/:id/students` (§5).
+
 ---
 
 ## 7. Users / students
@@ -579,7 +667,7 @@ professor array. Both endpoints return `404 slot-not-found` for an unknown id.
 | `GET`  | `/users/me/eligible-occurrences`             | `?`                 | Occurrences I am eligible to take / exchange                   |
 | `GET`  | `/students/:nmec`                            | `?`                 | Public student profile (name only)                             |
 | `GET`  | `/students/:nmec/schedule`                   | admin / participant | Another student’s schedule                                     |
-| `GET`  | `/students/:nmec/photo`                      | `?`                 | Redirect to the student photo                                  |
+| `GET`  | `/students/:nmec/photo`                      | `?`                 | Proxy the student photo                                        |
 | `GET`  | `/students/:nmec/courses/:courseId/metadata` | admin               | `fest_id` metadata for a student in a course                   |
 
 ### `GET /users/me` — response
@@ -590,7 +678,7 @@ semantics (see the Auth section above).
 ### `GET /users/me/enrollments` — response
 
 Returns an array containing one item per class enrollment. Each item includes
-the occurrence year, its Sigarra page (`url`) and course-unit details (including semester), plus the
+the occurrence year and semester, its Sigarra page (`url`) and course-unit details, plus the
 class, schedule slots, and each slot's professors. A missing or invalid session
 returns `401 unauthorized`.
 
@@ -600,12 +688,12 @@ returns `401 unauthorized`.
     "occurrence": {
       "id": 12345,
       "year": 2025,
+      "semester": 1,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=12345",
       "courseUnit": {
         "id": 42,
         "acronym": "BD",
-        "name": "Bases de Dados",
-        "semester": 1
+        "name": "Bases de Dados"
       }
     },
     "class": {
@@ -631,9 +719,26 @@ returns `401 unauthorized`.
 ### `GET /users/me/schedule` — response
 
 Returns the authenticated student's class schedule, derived from their
-enrollments: one item per enrolled class, with the occurrence year, its Sigarra
+enrollments: one item per enrolled class, with the occurrence year and semester, its Sigarra
 page (`url`), the course-unit details and the class's schedule slots (each with its professors).
 A missing or invalid session returns `401 unauthorized`.
+
+On a student's first visit (their `User.enrollmentsSyncedAt` marker is unset and
+they have no stored enrollments), the route syncs their class assignments from
+Sigarra and saves them before answering, so the schedule is populated without a
+manual refresh. The marker is stamped by every authoritative local write
+(auto-fill, manual refresh — even when it leaves zero rows — and admin-accepted
+enrollment requests, which initialize the student before applying the request),
+so a legitimately empty schedule is never re-imported. The auto-fill is also
+conditional on the marker/no-rows state being unchanged, so an explicit refresh
+or admin decision landing while the Sigarra fetch is in flight is never
+overwritten. An empty Sigarra answer is recorded as the initialized empty
+schedule (no rows written): a student with no classes is not refetched on every
+visit, and the manual refresh can resync later. Only script-issued reads trigger
+it: cross-site/top-level document navigations do not write. A sync failure or
+unmatched catalog class is logged and leaves the student uninitialized, so the
+next visit retries. Students already initialized are served from the database
+without calling Sigarra.
 
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so
@@ -648,12 +753,12 @@ the client can render them without sorting. `dayOfWeek` is `0` for Sunday;
     "occurrence": {
       "id": 12345,
       "year": 2025,
+      "semester": 1,
       "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=12345",
       "courseUnit": {
         "id": 42,
         "acronym": "BD",
-        "name": "Bases de Dados",
-        "semester": 1
+        "name": "Bases de Dados"
       }
     },
     "slots": [
@@ -671,11 +776,42 @@ the client can render them without sorting. `dayOfWeek` is `0` for Sunday;
 ]
 ```
 
+### `PUT /users/me/schedule/refresh` — response
+
+Resyncs the authenticated student's enrollments from Sigarra. The backend reads
+the current semester's timetable as the Sigarra service account. It first reads
+the whole-semester calendar (the student schedule page plus the events URL it
+embeds); if that page or payload is out of contract it falls back to the weekly
+walk, which calls the endpoint once per week of the semester. Both paths keep
+only the TP/PL class assignments and replace the student's `Enrollment` rows in
+one transaction. The replacement is serialized per student, so two concurrent
+refreshes cannot merge into a mixed class set; when they overlap, the
+replacement that commits last wins.
+
+The response reports the rows actually written, not the assignments fetched:
+
+```json
+{ "refreshed": true, "enrollmentCount": 5 }
+```
+
+A missing or invalid session returns `401 unauthorized`. If Sigarra returns a
+class that is not in the local catalog, nothing is written and the route answers
+`409 schedule-classes-not-found`; the message names the missing classes, so the
+catalog can be synced and the refresh retried. A Sigarra failure (network, login
+or an out-of-contract response) returns `500 internal-error` and leaves the
+enrollments untouched.
+
+When either `SIGARRA_USERNAME` or `SIGARRA_PASSWORD` is missing the sync is
+not configured: the route fails instead of replacing rows with a mock or an
+empty set. Tests inject a fake `ScheduleSync`.
+
 ### `GET /users/me/eligible-occurrences` — response
 
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
 academic year (newest first), then occurrence id. A missing or invalid session
-returns `401 unauthorized`.
+returns `401 unauthorized`. Like the schedule route, an uninitialized student is
+synced from Sigarra first (unless the request is a cross-site/document
+navigation); a concurrent schedule request shares that same fetch.
 
 ```json
 [
@@ -684,6 +820,7 @@ returns `401 unauthorized`.
     "courseUnitId": 42,
     "courseId": 22841,
     "year": 2025,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=12345",
     "hash": "occurrence-hash",
@@ -697,9 +834,11 @@ returns `401 unauthorized`.
 ### `/students/:nmec/*` — student lookup
 
 All four routes require a session (`401 unauthorized` otherwise). `:nmec` accepts
-both `202012345` and `up202012345`. Checks run in this order: `401`, then
-`404 student-not-found` (no such student), then `403 forbidden`. Errors use the
-usual `{ "error", "code" }` body.
+both `202012345` and `up202012345`. For profile, schedule and metadata, checks run
+in this order: `401`, then `404 student-not-found` (no such student), then
+`403 forbidden`. The photo route is `401`-only: it does not look up a `User` row
+and proxies any NMEC (legacy parity). Errors use the usual `{ "error", "code" }`
+body.
 
 #### `GET /students/:nmec` — any signed-in user
 
@@ -709,9 +848,13 @@ usual `{ "error", "code" }` body.
 
 #### `GET /students/:nmec/photo` — any signed-in user
 
-`302` to `https://sigarra.up.pt/feup/pt/fotografias_service.foto?pct_cod=<nmec>`,
-no body. Sigarra answers with a placeholder image unless the browser has its own
-Sigarra session.
+Returns the photo bytes with `200 image/jpeg` and
+`Cache-Control: private, max-age=3600`. The backend fetches the photo from
+Sigarra using its service-account session (legacy parity) — no `User` row is
+required, so legacy exchange participants without an account still get a photo
+(Sigarra's placeholder for unknown ids). `404 student-not-found` when Sigarra
+answers 404; `502 student-photo-unavailable` when Sigarra is unavailable or the
+service account is not configured.
 
 #### `GET /students/:nmec/schedule` — admin, the student, or a classmate
 
@@ -802,7 +945,7 @@ Legacy mapping:
 - `GET /student/exchange/received/` → `GET /users/me/exchanges?role=received`
 - `GET /student/course_units/eligible` → `GET /users/me/eligible-occurrences`
 - `GET /student/exchange/eligible` → `GET /users/me/exchange-eligible-occurrences`
-- `GET /student/<str:nmec>/photo` → `GET /students/:nmec/photo`
+- `GET /student/<str:nmec>/photo` → `GET /students/:nmec/photo` (proxied bytes, no `User` lookup)
 - `GET /student/<str:nmec>/<int:course_id>/metadata` → `GET /students/:nmec/courses/:courseId/metadata`
 
 ---
@@ -838,8 +981,10 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > A `ExchangeCycle` is created only when the offer is claimed or assigned
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
-> admin decision (`adminState`). Browse (#865), create and detail (#866) are
-> implemented; the remaining routes are finalised by #867–#874.
+> admin decision (`adminState`). Browse (#865), create and detail (#866),
+> claim, cancel and accept (#868), and related offers and email verification
+> (#870) are implemented. The remaining routes are finalised by #867, #869
+> and #871–#874.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
@@ -847,18 +992,19 @@ All paths in this section are relative to `/v1`. In production the service is
 mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 `/api/v1/exchanges`; locally it is `/v1/exchanges`.
 
-| Method   | Path                        | Auth   | Purpose                                        |
-| -------- | --------------------------- | ------ | ---------------------------------------------- |
-| `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
-| `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
-| `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
-| `DELETE` | `/exchanges/:id`            | `?`    | Cancel / withdraw the request                  |
-| `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
-| `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a direct exchange            |
-| `POST`   | `/exchanges/:id/claim`      | `?`    | Claim a marketplace offer                      |
-| `POST`   | `/exchanges/:id/revalidate` | `?`    | Revalidate request against current enrollments |
-| `GET`    | `/exchanges/:id/related`    | `?`    | Related conflicts or compatible offers         |
-| `POST`   | `/exchanges/verify/:token`  | public | Verify a request from an email link            |
+| Method   | Path                        | Auth    | Purpose                                        |
+| -------- | --------------------------- | ------- | ---------------------------------------------- |
+| `GET`    | `/exchanges`                | `?`     | List exchange requests                         |
+| `POST`   | `/exchanges`                | `?`     | Create a marketplace or URGENT offer           |
+| `GET`    | `/exchanges/:id`            | `?`     | Single exchange offer                          |
+| `DELETE` | `/exchanges/:id`            | `?`     | Cancel the whole offer                         |
+| `PUT`    | `/exchanges/:id/message`    | `?`     | Update the message of my URGENT request        |
+| `POST`   | `/exchanges/:id/accept`     | `?`     | Accept my side of a claimed exchange           |
+| `POST`   | `/exchanges/:id/claim`      | `?`     | Claim a marketplace offer                      |
+| `DELETE` | `/exchanges/:id/claim`      | `?`     | Withdraw the claim, reopening the offer        |
+| `POST`   | `/exchanges/:id/revalidate` | `?`     | Revalidate request against current enrollments |
+| `GET`    | `/exchanges/:id/related`    | session | Related conflicts or compatible offers         |
+| `POST`   | `/exchanges/verify`         | public  | Confirm participation from an email link       |
 
 ### `GET /exchanges` — query params
 
@@ -1021,15 +1167,462 @@ Returns the same flat offer representation, whether it was created as
 }
 ```
 
-Only the creator of an `URGENT` request may update the message.
+Only the creator of an `URGENT` offer may update its justification, and only
+while the offer is still `OPEN`. Edits are the student's act, exactly as
+accepting their side of a swap is: an admin cannot rewrite somebody else's
+justification, just as they cannot accept on a student's behalf.
 
-### `POST /exchanges/:id/claim` — body
+- `message` — **required**, 1–2048 characters. There is no way to clear it:
+  omitting it, sending `null`, or sending an empty string answers
+  `422 validation-error`.
+- The offer must be `URGENT`. A `MARKETPLACE` offer carries no justification, so
+  it answers `409 not-urgent`.
+- The offer must still be `OPEN`. An offer that is already `MATCHED` is waiting
+  for approval, and a `CANCELLED` or `EXPIRED` one is closed; both answer
+  `409 offer-not-open`.
+
+The response is the same flat offer as `GET /exchanges/:id`, carrying the new
+message. Nothing else changes: the move, the status, the target user and any
+cycle stay as they were.
+
+| Status | Code(s)                                                  |
+| ------ | -------------------------------------------------------- |
+| `401`  | `unauthorized`                                           |
+| `403`  | `forbidden` (not the creator, admins included)           |
+| `404`  | `not-found`                                              |
+| `409`  | `not-urgent`, `offer-not-open`                           |
+| `422`  | `validation-error` (missing, empty or over-long message) |
+
+### `POST /exchanges/:id/claim`
+
+Claims an open `MARKETPLACE` offer for the session user. There is no body: the
+claimer is always the session user, and their move is the reverse of the
+offer's (they leave `toClassId` and join `fromClassId`).
+
+On success the offer gets `targetUserId` = the claimer and `status = MATCHED`,
+and a `PENDING` exchange cycle is created for an admin to review. It holds both
+participants and both moves, and its `items` start as `PENDING`. Claiming
+requires an `ExchangePeriod` covering `now` for the offer's occurrence, the
+creator to still be enrolled in `fromClassId` and the claimer to be enrolled
+in `toClassId`. The period is checked first: once it closes, every claim on a
+marketplace offer answers `exchange-period-closed`.
+
+### `POST /exchanges/:id/claim` — response
+
+`201` with the new cycle:
 
 ```json
-{ "userId": "202301235" }
+{
+  "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+  "status": "PENDING",
+  "adminState": "UNTREATED",
+  "origin": "MARKETPLACE",
+  "lastValidatedAt": null,
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "updatedAt": "2026-11-30T10:00:00.000Z",
+  "items": [
+    {
+      "userId": "up202301234",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "status": "PENDING",
+      "acceptedAt": null,
+      "statusReason": null
+    },
+    {
+      "userId": "up202301235",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 5,
+      "toClassId": 6,
+      "status": "PENDING",
+      "acceptedAt": null,
+      "statusReason": null
+    }
+  ]
+}
 ```
 
-Sets `targetUserId`, moves the marketplace offer to `MATCHED`, and creates the `PENDING` exchange cycle an admin reviews.
+The cycle carries `lastValidatedAt`, which stays `null` until a successful
+[revalidation](#post-exchangesidrevalidate) and is shared by every route that
+returns a cycle (claim, accept, revalidate). Each item carries `statusReason`:
+`null` while the move is pending or accepted, otherwise the sentence saying why
+it was cancelled or invalidated.
+
+Errors use the standard `{ error, code }` body:
+
+| Status | Code(s)                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`)                            |
+| `401`  | `unauthorized`                                                                                                |
+| `404`  | `not-found` (unknown offer, one that is not a marketplace offer, or a claimer whose account no longer exists) |
+| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`                                                   |
+
+### `DELETE /exchanges/:id`
+
+Cancels an offer and the swap it produced, if any. There is no body. Only the
+creator or an admin may cancel; the claimer/assignee gets `403`. No row is
+deleted: everything ends with a `CANCELLED` status.
+
+| Offer state                 | Result                                                  |
+| --------------------------- | ------------------------------------------------------- |
+| `OPEN`                      | offer → `CANCELLED`                                     |
+| `MATCHED`, cycle `PENDING`  | cycle and every item → `CANCELLED`; offer → `CANCELLED` |
+| `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
+| `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
+
+Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
+`Cancelled by an admin`.
+
+### `DELETE /exchanges/:id` — response
+
+`200` with the offer, in the same shape as `GET /exchanges/:id`:
+
+```json
+{
+  "id": "6f1c2a4e-1b7d-4d2a-9f0e-2c5b8a7d3e11",
+  "type": "MARKETPLACE",
+  "status": "CANCELLED",
+  "message": null,
+  "occurrenceId": 586982,
+  "occurrenceYear": 2026,
+  "fromClassId": 6,
+  "toClassId": 5,
+  "createdAt": "2026-11-29T10:00:00.000Z"
+}
+```
+
+| Status | Code(s)                                   |
+| ------ | ----------------------------------------- |
+| `401`  | `unauthorized`                            |
+| `403`  | `forbidden` (not the creator or an admin) |
+| `404`  | `not-found`                               |
+| `409`  | `offer-closed`, `cycle-accepted`          |
+
+### `DELETE /exchanges/:id/claim`
+
+Withdraws the claim (or assignment) on an offer: the swap it produced is
+cancelled and the offer goes back to `OPEN` with `targetUserId = null`, so it
+can be claimed again while its exchange period is open. There is no body. The
+claimer, the creator or an admin may withdraw; anyone else gets `403`. No row
+is deleted: the old cycle and its items stay as `CANCELLED`. To cancel the
+offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
+
+| Offer state                      | Result                                             |
+| -------------------------------- | -------------------------------------------------- |
+| `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
+| `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
+| `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
+
+`no-pending-cycle` is checked before who is asking, so a claimer who withdraws
+twice gets `409` the second time, not `403`.
+
+Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
+`Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
+
+If the claim is withdrawn or replaced by another request while this one runs,
+it answers `409 claim-changed` and changes nothing, so a claimer who was just
+replaced cannot cancel the new claimer's swap.
+
+### `DELETE /exchanges/:id/claim` — response
+
+`200` with the offer, in the same shape as `GET /exchanges/:id`, now `OPEN`.
+
+| Status | Code(s)                                                |
+| ------ | ------------------------------------------------------ |
+| `401`  | `unauthorized`                                         |
+| `403`  | `forbidden` (not the claimer, the creator or an admin) |
+| `404`  | `not-found`                                            |
+| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`  |
+
+### `POST /exchanges/:id/accept`
+
+Accepts the caller's side of the swap the offer produced. There is no body.
+Only the creator or the claimer/assignee may accept; admins cannot accept on a
+student's behalf.
+
+One acceptance covers all of the caller's moves: it sets `acceptedAt` on their
+`ExchangeParticipant` row and sets their items to `ACCEPTED` with the same
+timestamp. The cycle's status is then derived from its items: it becomes
+`ACCEPTED` only once every item is `ACCEPTED` and stays `PENDING` until then.
+Accepting again answers `200` with the cycle unchanged.
+
+### `POST /exchanges/:id/accept` — response
+
+`200` with the cycle, in the same shape as the claim response. After the first
+of two participants accepts:
+
+```json
+{
+  "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+  "status": "PENDING",
+  "adminState": "UNTREATED",
+  "origin": "MARKETPLACE",
+  "lastValidatedAt": null,
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "updatedAt": "2026-11-30T10:00:00.000Z",
+  "items": [
+    {
+      "userId": "up202301234",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "status": "ACCEPTED",
+      "acceptedAt": "2026-12-01T10:00:00.000Z",
+      "statusReason": null
+    },
+    {
+      "userId": "up202301235",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 5,
+      "toClassId": 6,
+      "status": "PENDING",
+      "acceptedAt": null,
+      "statusReason": null
+    }
+  ]
+}
+```
+
+| Status | Code(s)                                                                     |
+| ------ | --------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                              |
+| `403`  | `forbidden` (not a participant)                                             |
+| `404`  | `not-found`                                                                 |
+| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
+
+### `GET /exchanges/:id/related`
+
+Lists visible `OPEN` offers in the same occurrence and academic year that share
+at least one of the reference offer's classes. The reference offer itself is
+excluded. A move in the exact opposite direction has `relation: "compatible"`.
+Any other move that shares a class has `relation: "conflicting"`.
+
+The caller can use their own offers, offers addressed to them, or marketplace
+offers whose destination class they are enrolled in. The same visibility rules
+apply to results. Admins can read all offer types. The cards omit justifications
+and cycle details.
+
+The response uses the marketplace `{ page, data }` shape and adds `type` and
+`relation` to each card. Results are ordered newest first by `createdAt` and
+`id`. Query parameters are `page` (default `1`) and `limit` (default `10`,
+maximum `100`).
+
+| Status | Code               |
+| ------ | ------------------ |
+| `401`  | `unauthorized`     |
+| `403`  | `forbidden`        |
+| `404`  | `not-found`        |
+| `422`  | `validation-error` |
+
+### `POST /exchanges/verify`
+
+Confirms the email recipient's participation in the cycle. The link token is
+the credential. Send it as JSON `{ "token": "…" }`. The route is public. A successful
+confirmation returns `200 { "verified": true }` and sets the recipient's
+pending items to `ACCEPTED` with the same timestamp as their participant row.
+The cycle becomes `ACCEPTED` when every item has been accepted.
+
+The link issuer generates a token for the recipient and deadline and stores
+its digest on `ExchangeParticipant.verificationTokenHash` before delivery. Each
+participant has one current link per cycle. A resend replaces only that
+participant’s link, and the replaced link returns `404 verification-token-not-found`.
+The verification page can read the credential from the email URL fragment and
+post it in the body. Issuance and delivery are separate from redemption.
+
+A current link returns `409 verification-token-used` if its recipient already
+accepted, including through their session, even after expiry or cancellation.
+A replay leaves timestamps and statuses unchanged.
+
+| Status | Code                             |
+| ------ | -------------------------------- |
+| `404`  | `verification-token-not-found`   |
+| `409`  | `verification-token-used`        |
+| `409`  | `verification-cycle-unavailable` |
+| `410`  | `verification-token-expired`     |
+| `422`  | `validation-error`               |
+
+### `POST /exchanges/:id/revalidate`
+
+Re-checks the swap that a claimed offer (or an admin assignment) materialised
+against the participants' **current enrollments**. There is no body.
+
+`:id` is the **offer** id even though the check is cycle-level: an offer that
+was never claimed has no swap to validate. The participants (creator and
+claimer/assignee) and admins (`ADMIN`/`SUPERUSER`) may call it; anyone else gets
+`403`. The verdict serves both audiences: the student UI warns before an admin
+reviews the swap, and the admin panel re-checks before approving it.
+
+The check runs per item: is the item's user still enrolled in the class the move
+gives up (`fromClassId`)? The class the move takes (`toClassId`) is not
+re-checked, because nobody holds it yet.
+
+- **Every item still holds its class** → the swap is valid. `lastValidatedAt` is
+  set to the instant of the check; the offer, the cycle and every item keep
+  their status, and acceptances already recorded are untouched.
+- **Any item no longer holds its class** → that item becomes `INVALID` with a
+  `statusReason`, every other item becomes `CANCELLED` (an `acceptedAt` already
+  recorded stays as history), the cycle becomes `CANCELLED` and so does the
+  offer. The swap cannot be approved or accepted anymore; a new offer is needed.
+  No row is deleted.
+
+Revalidation decides whether the swap can still be executed, never whether it is
+a good idea. Timetable clashes are reported, not enforced — see `conflicts`
+below.
+
+#### `POST /exchanges/:id/revalidate` — response
+
+`200` with the verdict and the cycle — the cycle in the same shape the claim and
+accept routes return, wrapped with `valid` and `conflicts`:
+
+```json
+{
+  "valid": true,
+  "conflicts": [],
+  "cycle": {
+    "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+    "status": "PENDING",
+    "adminState": "UNTREATED",
+    "origin": "MARKETPLACE",
+    "lastValidatedAt": "2026-12-11T10:00:00.000Z",
+    "createdAt": "2026-11-30T10:00:00.000Z",
+    "updatedAt": "2026-11-30T10:00:00.000Z",
+    "items": [
+      {
+        "userId": "up202301234",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 6,
+        "toClassId": 5,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      },
+      {
+        "userId": "up202301235",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 5,
+        "toClassId": 6,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      }
+    ]
+  }
+}
+```
+
+When a move can no longer be executed, `valid` is `false`, `conflicts` is empty
+(the swap is being cancelled, so its timetable footprint no longer matters) and
+the cycle shows why:
+
+```json
+{
+  "valid": false,
+  "conflicts": [],
+  "cycle": {
+    "id": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10",
+    "status": "CANCELLED",
+    "adminState": "UNTREATED",
+    "origin": "MARKETPLACE",
+    "lastValidatedAt": null,
+    "createdAt": "2026-11-30T10:00:00.000Z",
+    "updatedAt": "2026-12-11T10:00:00.000Z",
+    "items": [
+      {
+        "userId": "up202301234",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 6,
+        "toClassId": 5,
+        "status": "INVALID",
+        "acceptedAt": null,
+        "statusReason": "Participant is no longer enrolled in the class they give up"
+      },
+      {
+        "userId": "up202301235",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 5,
+        "toClassId": 6,
+        "status": "CANCELLED",
+        "acceptedAt": null,
+        "statusReason": "Cycle cancelled because a move became invalid"
+      }
+    ]
+  }
+}
+```
+
+`lastValidatedAt` is not bumped when the swap is invalid, so it keeps whatever a
+previous successful check recorded (`null` when the swap was never valid).
+
+#### What `conflicts` contains
+
+`conflicts` lists the timetable clashes the swap would create for each
+participant, computed from the **current** class slots after the swap is
+applied: the lessons of the class the student joins (`toClassId`) against the
+lessons of every other class they are enrolled in. A pair is reported when both
+lessons are on the same `dayOfWeek` and their intervals intersect
+(`start < otherEnd && otherStart < end`). Pairs from the same occurrence are
+skipped, because that is the same course unit and its shared lecture is not a
+clash the student chooses.
+
+```json
+{
+  "userId": "up202301234",
+  "taken": {
+    "id": 901,
+    "lessonType": "TP",
+    "dayOfWeek": 2,
+    "startMinute": 570,
+    "durationMin": 90,
+    "location": "B108",
+    "professors": [{ "id": 123, "acronym": "AS", "name": "Ana Silva" }]
+  },
+  "held": {
+    "id": 902,
+    "lessonType": "TP",
+    "dayOfWeek": 2,
+    "startMinute": 630,
+    "durationMin": 120,
+    "location": "B201",
+    "professors": [{ "id": 456, "acronym": "MC", "name": "Miguel Costa" }]
+  },
+  "heldOccurrenceId": 586990,
+  "heldOccurrenceYear": 2026,
+  "heldClassId": 512,
+  "heldClassName": "1LEIC02"
+}
+```
+
+`taken` and `held` use the slot shape of
+[`GET /occurrences/:id/slots`](#get-occurrencesidslots--query-params-and-response);
+the `held*` fields name the other course unit and class.
+
+Every intersecting pair is reported — lectures (`T`) and optional lessons (`O`)
+included — because severity is a presentation policy: the planner's
+`VITE_APP_T_CLASS_CONFLICTS` decides whether a lecture clash counts. Conflicts
+therefore never change `valid` and never cancel a swap: a valid revalidation
+with a non-empty `conflicts` answers `200` and leaves every status untouched.
+The student UI and the admin panel each decide what to show and what to block.
+
+Errors use the standard `{ error, code }` body:
+
+| Status | Code(s)                                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                      |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                              |
+| `404`  | `not-found`                                                                                                         |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `cycle-accepted` (everyone already accepted) |
+
+Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
+swap can no longer be invalidated and answers `cycle-accepted`.
 
 Legacy mapping:
 
@@ -1041,9 +1634,9 @@ Legacy mapping:
 - `PUT /exchange/direct/<int:id>` → `POST /exchanges/:id/accept`
 - `PUT /exchange/<str:request_type>/<int:id>/cancel/` → `DELETE /exchanges/:id`
 - `POST /exchange/related/` → `GET /exchanges/:id/related`
-- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify/:token`
+- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify`
 - `POST /exchange/<int:exchange_id>/revalidate/` → `POST /exchanges/:id/revalidate`
-- `GET /exchange/direct/validate/<int:id>` → `GET /exchanges/:id/revalidate` (or `POST`; see note)
+- `GET /exchange/direct/validate/<int:id>` → `POST /exchanges/:id/revalidate`
 
 ---
 
@@ -1101,8 +1694,9 @@ occurrences in the admin's `AdminOccurrence` rows.
 
 List responses return an array of request objects (`[]` when the student has
 no requests). Detail and create responses return one request object. Each
-option carries the occurrence `(id, year)` pair and the course-unit fields the
-UI renders; `enrolling: true` adds the occurrence and `false` drops it.
+option carries the occurrence `(id, year, semester)` triple and the course-unit
+fields the UI renders; `enrolling: true` adds the occurrence and `false` drops
+it.
 
 ```json
 {
@@ -1116,11 +1710,11 @@ UI renders; `enrolling: true` adds the occurrence and `false` drops it.
       "occurrence": {
         "id": 123,
         "year": 2025,
+        "semester": 1,
         "courseUnit": {
           "id": 42,
           "acronym": "BD",
-          "name": "Bases de Dados",
-          "semester": 1
+          "name": "Bases de Dados"
         }
       },
       "enrolling": true
@@ -1129,11 +1723,11 @@ UI renders; `enrolling: true` adds the occurrence and `false` drops it.
       "occurrence": {
         "id": 124,
         "year": 2025,
+        "semester": 2,
         "courseUnit": {
           "id": 43,
           "acronym": "COMP",
-          "name": "Computação",
-          "semester": 2
+          "name": "Computação"
         }
       },
       "enrolling": false
@@ -1230,18 +1824,35 @@ receive `403 forbidden`.
 
 ### `POST /admin/enrollment-requests/:id/accept`
 
-Accepts a request and applies every option in one transaction. Then it sets
-`status` to `ACCEPTED` and `adminState` to `TREATED`. The response is the
-updated request, with `userId` and `userName`.
+Before applying the request, a student whose schedule has never been initialized
+(no `enrollmentsSyncedAt` marker and no stored enrollments) has their class
+schedule loaded from Sigarra, so the accepted change applies on top of their
+full timetable. An already initialized student (marker set, or existing
+enrollment rows) is used as-is without contacting Sigarra.
+
+The request is then accepted and every option applied in one transaction. It
+sets `status` to `ACCEPTED` and `adminState` to `TREATED`, and stamps/updates the
+student's initialization marker (including when a drop leaves zero rows). The
+response is the updated request, with `userId` and `userName`.
 
 - `enrolling: true` enrolls the student in one class of the occurrence, the one
   with the lowest id. If the student is already in a class of that occurrence,
   nothing is added, so the schedule shows the course unit once.
 - `enrolling: false` removes the student from every class of the occurrence.
 
-If an enrolling option points to an occurrence with no classes, nothing is
-changed and the answer is `409 occurrence-has-no-classes`. A database failure
-leaves both the enrollments and the request unchanged.
+Acceptance is refused, leaving the request pending and enrollments unchanged,
+when:
+
+- `409 occurrence-has-no-classes` — an enrolling option points to an occurrence
+  with no classes.
+- `409 schedule-classes-not-found` — initializing a never-loaded student from
+  Sigarra returned a class missing from the local catalog. Sync the catalog and
+  retry.
+- `502 schedule-sync-failed` — initializing a never-loaded student from Sigarra
+  failed (network/login or out-of-contract response). Retry once Sigarra is
+  reachable.
+
+A database failure leaves both the enrollments and the request unchanged.
 
 ### `POST /admin/enrollment-requests/:id/reject`
 
@@ -1263,6 +1874,8 @@ The checks run in this order: unknown id, scope, state.
 | `404`  | `enrollment-request-not-found`   | Unknown id                                                                                                      |
 | `409`  | `enrollment-request-not-pending` | The request is in scope but is not `PENDING`, or its `adminState` is not `UNTREATED` or `AWAITING_INFORMATION`  |
 | `409`  | `occurrence-has-no-classes`      | Accept only: an enrolling option has an occurrence with no classes                                              |
+| `409`  | `schedule-classes-not-found`     | Accept only: loading a never-initialized student's schedule returned a class missing from the local catalog     |
+| `502`  | `schedule-sync-failed`           | Accept only: loading a never-initialized student's schedule from Sigarra failed                                 |
 
 Every option must be inside the admin's scope. One option outside the scope
 gives `403`, even when the other options are inside.
@@ -1302,7 +1915,7 @@ Ordered by `acronym`.
     "id": 22841,
     "acronym": "L.EIC",
     "name": "Licenciatura em Engenharia Informática e Computação",
-    "courseType": "B",
+    "courseType": "L",
     "year": 2026,
     "url": "https://sigarra.up.pt/feup/pt/cur_geral.cur_view?pv_ano_lectivo=2026&pv_curso_id=22841",
     "faculties": ["feup"]
@@ -1323,6 +1936,7 @@ because Sigarra reuses the id across years.
     "courseUnitId": 31,
     "courseId": 22841,
     "year": 2026,
+    "semester": 1,
     "ects": 6,
     "url": "https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=586990",
     "hash": "",
@@ -1374,64 +1988,65 @@ These are called by the current frontend but should be removed once the frontend
 
 ## 15. Full legacy-to-new route map
 
-| Legacy route                                                                    | New route                                              | Notes                                             |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| `GET /faculty/`                                                                 | `GET /v1/faculties`                                    |                                                   |
-| `GET /course/<int:year>`                                                        | `GET /v1/courses?year=`                                |                                                   |
-| `GET /course/<int:course_id>/groups`                                            | —                                                      | Dropped: course groups removed                    |
-| `GET /course_group/<int:course_group_id>/course_units`                          | —                                                      | Dropped: course groups removed                    |
-| `GET /course_units/<int:course_id>/<int:year>/<int:semester>/`                  | `GET /v1/courses/:id/occurrences?year=&semester=`      |                                                   |
-| `GET /info/`                                                                    | `GET /v1/auth/me`                                      |                                                   |
-| `GET /auth/info/`                                                               | `GET /v1/auth/me`                                      |                                                   |
-| `GET /csrf/`                                                                    | —                                                      | Drop after frontend cleanup                       |
-| `GET /student/schedule`                                                         | `GET /v1/users/me/schedule`                            |                                                   |
-| `PUT /student/schedule`                                                         | `PUT /v1/users/me/schedule/refresh`                    |                                                   |
-| `GET /student/exchange/sent/`                                                   | `GET /v1/users/me/exchanges?role=sent`                 |                                                   |
-| `GET /student/exchange/received/`                                               | `GET /v1/users/me/exchanges?role=received`             |                                                   |
-| `GET /student/<str:nmec>/<int:course_id>/metadata`                              | `GET /v1/students/:nmec/courses/:courseId/metadata`    |                                                   |
-| `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                   |
-| `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug       |
-| `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         |                                                   |
-| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify/:token`                     |                                                   |
-| `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter |
-| `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                   |
-| `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                          |
-| `POST /exchange/direct/`                                                        | `POST /v1/exchanges`                                   | body `type: DIRECT`                               |
-| `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                               |
-| `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                   |
-| `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                   |
-| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    | or `GET`                                          |
-| `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                   |
-| `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                   |
-| `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                   |
-| `PUT /exchange/urgent/`                                                         | `PUT /v1/exchanges/:id/message`                        | Update urgent request message                     |
-| `GET /exchange/export/csv`                                                      | —                                                      | Dropped by decision                               |
-| `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                   |
-| `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
-| `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                   |
-| `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template  |
-| `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                   |
-| `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                   |
-| `GET /course_unit/hash`                                                         | `GET /v1/occurrences/hashes`                           |                                                   |
-| `POST /course_unit/enrollment/`                                                 | `POST /v1/enrollment-requests`                         |                                                   |
-| `GET /course_unit/enrollment/?page=&page_size=`                                 | `GET /v1/admin/enrollment-requests?page=&page_size=`   |                                                   |
-| `GET /exchange/admin/courses/`                                                  | `GET /v1/admin/courses`                                |                                                   |
-| `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                   |
-| `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                               |
-| `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                   |
-| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                |
-| `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                               |
-| `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                               |
-| `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                   |
-| `POST /exchange/admin/course/<int:course_id>/period/`                           | `POST /v1/courses/:id/periods`                         |                                                   |
-| `PUT /exchange/admin/course_unit/<int:course_unit_id>/period/<int:period_id>/`  | `PUT /v1/occurrences/:id/periods/:periodId`            |                                                   |
-| `PUT /exchange/admin/course/<int:course_id>/period/<int:period_id>/`            | `PUT /v1/courses/:id/periods/:periodId`                |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/`               | `POST /v1/admin/exchanges/:id/reject`                  |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/`               | `POST /v1/admin/exchanges/:id/accept`                  |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` | `POST /v1/admin/exchanges/:id/awaiting-information`    |                                                   |
-| `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                 |
-| `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                   |
-| `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                          |
+| Legacy route                                                                    | New route                                              | Notes                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
+| `GET /faculty/`                                                                 | `GET /v1/faculties`                                    |                                                               |
+| `GET /course/<int:year>`                                                        | `GET /v1/courses?year=`                                |                                                               |
+| `GET /course/<int:course_id>/groups`                                            | —                                                      | Dropped: course groups removed                                |
+| `GET /course_group/<int:course_group_id>/course_units`                          | —                                                      | Dropped: course groups removed                                |
+| `GET /course_units/<int:course_id>/<int:year>/<int:semester>/`                  | `GET /v1/courses/:id/occurrences?year=&semester=`      |                                                               |
+| `GET /info/`                                                                    | `GET /v1/auth/me`                                      |                                                               |
+| `GET /auth/info/`                                                               | `GET /v1/auth/me`                                      |                                                               |
+| `GET /csrf/`                                                                    | —                                                      | Drop after frontend cleanup                                   |
+| `GET /student/schedule`                                                         | `GET /v1/users/me/schedule`                            |                                                               |
+| `PUT /student/schedule`                                                         | `PUT /v1/users/me/schedule/refresh`                    |                                                               |
+| `GET /student/exchange/sent/`                                                   | `GET /v1/users/me/exchanges?role=sent`                 |                                                               |
+| `GET /student/exchange/received/`                                               | `GET /v1/users/me/exchanges?role=received`             |                                                               |
+| `GET /student/<str:nmec>/<int:course_id>/metadata`                              | `GET /v1/students/:nmec/courses/:courseId/metadata`    |                                                               |
+| `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                               |
+| `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug                   |
+| `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         | Proxies photo bytes via Sigarra account; no User row required |
+| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify`                            |                                                               |
+| `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter             |
+| `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                               |
+| `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                                      |
+| `POST /exchange/direct/`                                                        | `POST /v1/exchanges`                                   | body `type: DIRECT`                                           |
+| `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                                           |
+| `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                               |
+| `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                               |
+| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    |                                                               |
+| `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                               |
+| `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                               |
+| `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                               |
+| `PUT /exchange/urgent/`                                                         | `PUT /v1/exchanges/:id/message`                        | Update urgent request message                                 |
+| `GET /exchange/export/csv`                                                      | —                                                      | Dropped by decision                                           |
+| `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                               |
+| `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                               |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                               |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student                 |
+| `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template              |
+| `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                               |
+| `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                               |
+| `GET /course_unit/hash`                                                         | `GET /v1/occurrences/hashes`                           |                                                               |
+| `POST /course_unit/enrollment/`                                                 | `POST /v1/enrollment-requests`                         |                                                               |
+| `GET /course_unit/enrollment/?page=&page_size=`                                 | `GET /v1/admin/enrollment-requests?page=&page_size=`   |                                                               |
+| `GET /exchange/admin/courses/`                                                  | `GET /v1/admin/courses`                                |                                                               |
+| `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                               |
+| `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                                           |
+| `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                               |
+| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                            |
+| `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                                           |
+| `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                                           |
+| `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                               |
+| `POST /exchange/admin/course/<int:course_id>/period/`                           | `POST /v1/courses/:id/periods`                         |                                                               |
+| `PUT /exchange/admin/course_unit/<int:course_unit_id>/period/<int:period_id>/`  | `PUT /v1/occurrences/:id/periods/:periodId`            |                                                               |
+| `PUT /exchange/admin/course/<int:course_id>/period/<int:period_id>/`            | `PUT /v1/courses/:id/periods/:periodId`                |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/`               | `POST /v1/admin/exchanges/:id/reject`                  |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/`               | `POST /v1/admin/exchanges/:id/accept`                  |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` | `POST /v1/admin/exchanges/:id/awaiting-information`    |                                                               |
+| `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                             |
+| `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                               |
+| `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                                      |
 
 ---
 
@@ -1441,7 +2056,7 @@ These are called by the current frontend but should be removed once the frontend
 2. **Catalog read-only**: `GET /faculties`, `GET /courses`, `GET /courses/:id/occurrences`, `GET /occurrences/:id/classes`, `GET /occurrences/hashes`
 3. **Student state**: `GET /users/me/schedule`, `PUT /users/me/schedule/refresh`, `GET /users/me/enrollments`, `GET /users/me/eligible-occurrences`, `GET /users/me/exchange-eligible-occurrences`
 4. **Planner state**: `GET /users/me/planner-state/:year`, `PUT /users/me/planner-state/:year`
-5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`
+5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`, `DELETE /exchanges/:id/claim`
 6. **Admin**: `GET /admin/exchanges`, `POST /admin/exchanges/:id/accept|reject|awaiting-information`, `GET /admin/exchanges/statistics`
 7. **Enrollment requests**: `POST /enrollment-requests`, `GET /admin/enrollment-requests`, admin accept/reject
 8. **Period management**: `POST /occurrences/:id/periods`, `POST /courses/:id/periods`

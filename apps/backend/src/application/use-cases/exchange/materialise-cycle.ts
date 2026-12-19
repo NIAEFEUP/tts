@@ -54,10 +54,8 @@ export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | Mate
  * approval-gate revalidation stays with #981, the on-demand endpoint with
  * #869.
  *
- * A cancelled cycle does not block a later re-claim, but only after the
- * cancellation flow (#1018) resets the offer's status back to `OPEN`: a
- * `MATCHED` offer is treated as materialised regardless of its cycles, so the
- * reset is that flow's obligation, not this one's.
+ * A `MATCHED` offer is treated as materialised regardless of its cycles. A
+ * cancelled cycle only allows a re-claim when the offer is still `OPEN`.
  *
  * The resulting items are validated as a closed permutation with the same
  * domain rule direct exchange creation uses (#867): the classes given up by one
@@ -78,9 +76,8 @@ export function createMaterialiseCycle(deps: {
     if (offer.type !== input.origin) return { kind: 'origin-mismatch', offerType: offer.type }
     if (offer.creatorId === input.secondParticipantId) return { kind: 'self-participant' }
 
-    // A matched offer, or one whose live cycle survived a status reset, has
-    // already been materialised. A cancelled cycle does not block a re-claim,
-    // but only once #1018 has reset the offer's status back to OPEN.
+    // A matched offer, or an open one that still has a live cycle, has already
+    // been materialised. A cancelled cycle does not block a re-claim.
     if (offer.status === 'MATCHED' || (offer.cycle !== null && offer.cycle.status !== 'CANCELLED')) {
       return { kind: 'already-materialised' }
     }

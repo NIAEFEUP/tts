@@ -1,0 +1,139 @@
+[
+  {
+    "id": "dropIndex.ExchangeCycle.ExchangeCycle_hash_idx_d25bc543",
+    "label": "Drop index \"ExchangeCycle_hash_idx_d25bc543\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ExchangeCycle_hash_idx_d25bc543",
+        "table": "ExchangeCycle"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ExchangeCycle_hash_idx_d25bc543\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"ExchangeCycle_hash_idx_d25bc543\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop index \"ExchangeCycle_hash_idx_d25bc543\"",
+        "sql": "DROP INDEX \"public\".\"ExchangeCycle_hash_idx_d25bc543\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ExchangeCycle_hash_idx_d25bc543\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"ExchangeCycle_hash_idx_d25bc543\""]
+      }
+    ]
+  },
+  {
+    "id": "dropColumn.ExchangeCycle.hash",
+    "label": "Drop column \"hash\" from \"ExchangeCycle\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "hash",
+        "table": "ExchangeCycle"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"hash\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "ExchangeCycle", "hash"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop column \"hash\"",
+        "sql": "ALTER TABLE \"public\".\"ExchangeCycle\" DROP COLUMN \"hash\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"hash\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "ExchangeCycle", "hash"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ExchangeParticipant.verificationTokenHash",
+    "label": "Add column \"verificationTokenHash\" to \"ExchangeParticipant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "verificationTokenHash",
+        "table": "ExchangeParticipant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"verificationTokenHash\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "ExchangeParticipant", "verificationTokenHash"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"verificationTokenHash\"",
+        "sql": "ALTER TABLE \"public\".\"ExchangeParticipant\" ADD COLUMN \"verificationTokenHash\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"verificationTokenHash\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "ExchangeParticipant", "verificationTokenHash"]
+      }
+    ]
+  },
+  {
+    "id": "unique.ExchangeParticipant.ExchangeParticipant_verificationTokenHash_key",
+    "label": "Add unique constraint on \"ExchangeParticipant\" (verificationTokenHash)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "ExchangeParticipant_verificationTokenHash_key",
+        "table": "ExchangeParticipant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"ExchangeParticipant_verificationTokenHash_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["ExchangeParticipant_verificationTokenHash_key", "public", "\"public\".\"ExchangeParticipant\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"ExchangeParticipant_verificationTokenHash_key\"",
+        "sql": "ALTER TABLE \"public\".\"ExchangeParticipant\" ADD CONSTRAINT \"ExchangeParticipant_verificationTokenHash_key\" UNIQUE (\"verificationTokenHash\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"ExchangeParticipant_verificationTokenHash_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["ExchangeParticipant_verificationTokenHash_key", "public", "\"public\".\"ExchangeParticipant\""]
+      }
+    ]
+  }
+]
