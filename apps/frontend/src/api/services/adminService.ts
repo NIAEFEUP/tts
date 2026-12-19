@@ -56,7 +56,13 @@ const updatePeriod = async (occurrenceId: number, periodId: string, { startsAt, 
     .periods({ periodId })
     .put({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() })
 
-  if (error) throw new Error(edenErrorMessage(error, 'Erro ao atualizar período.'))
+  if (error)
+    throw new Error(
+      edenErrorMessage(error, 'Erro ao atualizar período.', {
+        'exchange-period-has-pending-requests':
+          'Não é possível alterar este período porque existem pedidos de troca pendentes. O novo intervalo tem de incluir esses pedidos.',
+      }),
+    )
   return data
 }
 
@@ -67,7 +73,13 @@ const updatePeriod = async (occurrenceId: number, periodId: string, { startsAt, 
 const deletePeriod = async (occurrenceId: number, periodId: string) => {
   const { error } = await client.v1.occurrences({ id: occurrenceId }).periods({ periodId }).delete()
 
-  if (error) throw new Error(edenErrorMessage(error, 'Erro ao remover período.'))
+  if (error)
+    throw new Error(
+      edenErrorMessage(error, 'Erro ao remover período.', {
+        'exchange-period-has-pending-requests':
+          'Não é possível remover este período porque existem pedidos de troca pendentes.',
+      }),
+    )
 }
 
 /**

@@ -26,16 +26,16 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   'invalid-period-range': 'A data de início deve ser anterior à data de fim.',
   'exchange-period-overlap': 'Este período de troca sobrepõe-se a outro período existente.',
   'exchange-period-has-pending-requests':
-    'Não é possível alterar este período: o intervalo deve incluir todos os pedidos de troca pendentes.',
+    'Não é possível alterar ou remover este período porque existem pedidos de troca pendentes.',
   'exchange-period-not-found': 'Este período de troca já não existe.',
   'course-not-found': 'O curso selecionado já não existe.',
   'occurrence-not-found': 'A cadeira selecionada já não existe.',
 }
 
 /** Shared fallback for callers that only need a readable message. */
-export const edenErrorMessage = (error: unknown, fallback: string): string => {
+export const edenErrorMessage = (error: unknown, fallback: string, overrides: Record<string, string> = {}): string => {
   const apiError = readEdenError(error)
   if (!apiError) return fallback
 
-  return API_ERROR_MESSAGES[apiError.code] ?? apiError.error
+  return overrides[apiError.code] ?? API_ERROR_MESSAGES[apiError.code] ?? apiError.error
 }
