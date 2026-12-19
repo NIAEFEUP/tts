@@ -195,6 +195,20 @@ describeDb('admin user repository against the database', () => {
     expect(changes).toHaveLength(1)
   })
 
+  it('records sequential role changes newest first with their actual timestamps', async () => {
+    const first = await adminUsers.changeRole({ actorId: ACTOR_ID, targetUserId: TARGET_ID, role: 'ADMIN' })
+    const second = await adminUsers.changeRole({ actorId: ACTOR_ID, targetUserId: TARGET_ID, role: 'SUPERUSER' })
+    expect(first.kind).toBe('ok')
+    expect(second.kind).toBe('ok')
+
+    const page = await adminUsers.listRoleChanges(TARGET_ID, { page: 1, pageSize: 20 })
+    expect(page?.changes.map((change) => [change.fromRole, change.toRole])).toEqual([
+      ['ADMIN', 'SUPERUSER'],
+      ['USER', 'ADMIN'],
+    ])
+    expect(page!.changes[0]!.createdAt.getTime()).toBeGreaterThan(page!.changes[1]!.createdAt.getTime())
+  })
+
   it('lists role changes newest first with the actor name and both roles', async () => {
     await db.orm.public.UserRoleChange.createAll([
       {
