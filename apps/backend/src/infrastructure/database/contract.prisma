@@ -120,6 +120,18 @@ model UserAdminChange {
 
   @@index([userId, createdAt])
   @@index([changedById, createdAt])
+  @@check(
+    expression: "kind <> 'ROLE' OR (action IS NULL AND \"fromRole\" IS NOT NULL AND \"toRole\" IS NOT NULL AND \"courseId\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
+    name: "UserAdminChange_role_payload_check"
+  )
+  @@check(
+    expression: "kind <> 'COURSE_SCOPE' OR (action IS NOT NULL AND \"courseId\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
+    name: "UserAdminChange_course_payload_check"
+  )
+  @@check(
+    expression: "kind <> 'OCCURRENCE_SCOPE' OR (action IS NOT NULL AND \"occurrenceId\" IS NOT NULL AND \"occurrenceYear\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"courseId\" IS NULL)",
+    name: "UserAdminChange_occurrence_payload_check"
+  )
 }
 
 // Opaque random token in an httpOnly cookie. Chosen over JWT so sessions are
