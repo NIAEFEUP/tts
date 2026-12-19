@@ -51,6 +51,17 @@ const EmptyRequestGuard = ({
   )
 }
 
+const RequestErrorState = ({ onRetry }: { onRetry: () => void }) => {
+  return (
+    <div className="flex flex-col items-center gap-3 py-6 text-center">
+      <p className="text-sm text-muted-foreground">Não foi possível carregar os pedidos.</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Tentar novamente
+      </Button>
+    </div>
+  )
+}
+
 const RequestCardSkeletons = () => {
   const skeletons = Array.from({ length: 3 }, (_, i) => (
     <div className="flex flex-row w-full space-x-4 items-center" key={`view-request-skeleton-${i}`}>
@@ -108,7 +119,7 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
   const [requestStateFilter, setRequestStateFilter] = useState<string>('all')
   const [chosenRequest, setChosenRequest] = useState<CommonExchangeRequest | null>(null)
 
-  const { requests, size, setSize, isLoading, hasNext, isValidating, mutate } = useMarketplaceRequests(
+  const { requests, size, setSize, isLoading, hasNext, isValidating, error, mutate } = useMarketplaceRequests(
     filterCourseUnitNames,
     requestTypeFilters[currentRequestTypeFilter],
     classesFilter,
@@ -151,27 +162,25 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div ref={requestCardsContainerRef} className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
-                <>
-                  {
-                    <EmptyRequestGuard requests={requests}>
-                      {requests
-                        ?.filter((offer): offer is MarketplaceOffer => Boolean(offer?.id) && 'occurrenceId' in offer)
-                        .map((offer) => (
-                          <MarketplaceOfferCard
-                            key={offer.id}
-                            offer={offer}
-                            hiddenRequests={hiddenRequests}
-                            setHiddenRequests={setHiddenRequests}
-                            setChosenRequest={setChosenRequest}
-                            chosenRequest={chosenRequest}
-                            mutate={mutate}
-                          />
-                        ))}
-                      <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
-                    </EmptyRequestGuard>
-                  }
-                </>
+                <EmptyRequestGuard requests={requests}>
+                  {requests
+                    ?.filter((offer): offer is MarketplaceOffer => Boolean(offer?.id) && 'occurrenceId' in offer)
+                    .map((offer) => (
+                      <MarketplaceOfferCard
+                        key={offer.id}
+                        offer={offer}
+                        hiddenRequests={hiddenRequests}
+                        setHiddenRequests={setHiddenRequests}
+                        setChosenRequest={setChosenRequest}
+                        chosenRequest={chosenRequest}
+                        mutate={mutate}
+                      />
+                    ))}
+                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                </EmptyRequestGuard>
               )}
             </div>
           </Tabs.Panel>
@@ -187,6 +196,8 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
                 <EmptyRequestGuard requests={requests}>
                   {requests
@@ -221,6 +232,8 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
                 <EmptyRequestGuard requests={requests}>
                   {requests

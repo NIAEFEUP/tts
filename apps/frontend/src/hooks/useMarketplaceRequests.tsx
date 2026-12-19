@@ -93,8 +93,8 @@ export default (courseUnitNameFilter: Set<number>, requestType: string, classesF
     return `${api.BACKEND_URL}/${legacyPath}/?page=${pageIndex + 1}&limit=${MARKETPLACE_PAGE_SIZE}&${filters}`
   }
 
-  // `any` keeps compatibility with ViewRequests/MineRequestCard/ReceivedRequestCard until Step 4 / #863 migrate them.
-  const { data, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite<any>(getKey, fetchRequests)
+  // `any` keeps compatibility with ViewRequests/MineRequestCard/ReceivedRequestCard until #863 migrates them.
+  const { data, size, setSize, isLoading, isValidating, error, mutate } = useSWRInfinite<any>(getKey, fetchRequests)
 
   const requests: any[] = data ? [].concat(...data.map((el) => el?.data ?? [])) : []
   const lastPage = data?.[data.length - 1]
@@ -106,6 +106,7 @@ export default (courseUnitNameFilter: Set<number>, requestType: string, classesF
     isLoading,
     size,
     isValidating,
+    error,
     setSize,
     mutate,
   }
