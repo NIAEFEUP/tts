@@ -18,31 +18,50 @@ import { meRoutes } from './users/me.routes'
 import { classRoutes } from './class.routes'
 import { slotRoutes } from './slots.routes'
 import { myExchangesRoutes } from './users/exchanges.routes'
+import { exchangeVerificationRoutes } from './exchange-verification.routes'
 import { exchangesRoutes } from './exchanges.routes'
 import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
+import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 
-export const createApiRoutes = (deps: AuthRoutesDeps & { scheduleSync: ScheduleSync }) => {
+export const createApiRoutes = (
+  deps: AuthRoutesDeps & {
+    scheduleSync: ScheduleSync
+    ensureEnrollments: EnsureEnrollments
+    classesRefresh?: EnsureOccurrenceClasses
+    classesRefreshWaitMs?: number
+    studentPhotos: StudentPhotoSource
+  },
+) => {
   return new Elysia()
     .use(healthRoutes)
     .use(facultyRoutes({ sessions: deps.sessions }))
     .use(courseRoutes({ sessions: deps.sessions }))
     .use(courseUnitRoutes({ sessions: deps.sessions }))
-    .use(occurrenceRoutes({ sessions: deps.sessions }))
+    .use(
+      occurrenceRoutes({
+        sessions: deps.sessions,
+        classesRefresh: deps.classesRefresh,
+        classesRefreshWaitMs: deps.classesRefreshWaitMs,
+      }),
+    )
     .use(authRoutes(deps))
     .use(authCompatRoutes(deps))
     .use(meRoutes({ sessions: deps.sessions }))
     .use(enrollmentRoutes(deps.sessions))
-    .use(eligibleOccurrencesRoutes(deps.sessions))
+    .use(eligibleOccurrencesRoutes(deps.sessions, deps.ensureEnrollments))
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
-    .use(scheduleRoutes({ sessions: deps.sessions }))
+    .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
     .use(scheduleRefreshRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
-    .use(studentRoutes({ sessions: deps.sessions }))
+    .use(studentRoutes({ sessions: deps.sessions, photos: deps.studentPhotos }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))
     .use(myExchangesRoutes(deps.sessions))
     .use(exchangesRoutes(deps.sessions))
+    .use(exchangeVerificationRoutes)
     .use(adminScopeRoutes({ sessions: deps.sessions }))
-    .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions }))
+    .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
 }

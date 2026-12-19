@@ -38,11 +38,11 @@ export function occurrenceOption(
     occurrence: {
       id: occurrence.id,
       year: occurrence.year,
+      semester: occurrence.semester,
       courseUnit: {
         id: courseUnit.id,
         acronym: courseUnit.acronym,
         name: courseUnit.name,
-        semester: courseUnit.semester,
       },
     },
     enrolling,
@@ -204,6 +204,8 @@ export function createFakeEnrollmentRepository(
     // This harness tracks occurrences, not classes; no exchange test uses it.
     isEnrolledInClass: async () => false,
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 }
 

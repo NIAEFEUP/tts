@@ -6,6 +6,7 @@ import type {
   ExchangeCycle,
   ExchangeRepository,
   ExchangeRequest,
+  RelatedOfferFilters,
   NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
 import { createApp } from '@/main'
@@ -158,6 +159,7 @@ export type ExchangesAppOptions = {
   sessionUser?: AuthUser
   offers?: ExchangeRequest[]
   exchangePeriods?: ExchangePeriod[]
+  verifyCycleParticipant?: ExchangeRepository['verifyCycleParticipant']
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
   /** Full enrollments per user, with slots, for the revalidation timetable check. */
@@ -170,23 +172,43 @@ export function createExchangesApp({
   sessionUser = TEST_USER,
   offers = [],
   exchangePeriods = OPEN_PERIODS,
+  verifyCycleParticipant = async () => ({ kind: 'token-not-found' }),
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
+  const relatedCalls: RelatedOfferFilters[] = []
   let nextId = store.size + 1
   // The ExchangeItem.statusReason the fake cancel wrote, by cycle id; the
   // domain `ExchangeItem` does not expose it.
   const cancelReasons = new Map<string, string>()
 
   const exchangeRepository: ExchangeRepository = {
+    verifyCycleParticipant,
     async findForUser(userId) {
       const data = [...store.values()].filter((offer) => offer.creatorId === userId || offer.targetUserId === userId)
       return { current: 1, hasNext: false, hasPrevious: false, data }
     },
     async findMarketplace(filters) {
       return { current: filters.page, hasNext: false, hasPrevious: filters.page > 1, data: [] }
+    },
+    async findRelated(filters) {
+      relatedCalls.push(filters)
+      const data = [...store.values()]
+        .filter((offer) => offer.id !== filters.offer.id)
+        .map(({ id, type, creatorId, status, occurrenceId, occurrenceYear, fromClassId, toClassId, createdAt }) => ({
+          id,
+          type,
+          status,
+          occurrenceId,
+          occurrenceYear,
+          fromClassId,
+          toClassId,
+          createdAt,
+          creator: { id: creatorId, name: creatorId },
+        }))
+      return { current: filters.page, hasNext: false, hasPrevious: filters.page > 1, data }
     },
     async findById(id) {
       return store.get(id) ?? null
@@ -340,6 +362,8 @@ export function createExchangesApp({
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 
   const classRepository: ClassRepository = {
@@ -364,5 +388,5 @@ export function createExchangesApp({
     },
   })
 
-  return { app, store, cancelReasons, ...createRequester(app) }
+  return { app, store, cancelReasons, relatedCalls, ...createRequester(app) }
 }

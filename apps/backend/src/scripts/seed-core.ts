@@ -150,7 +150,6 @@ async function seedCatalog(tx: Tx): Promise<void> {
       courseId: unit.courseId,
       acronym: unit.acronym,
       name: unit.name,
-      semester: unit.semester,
       courseUnitYear: unit.courseUnitYear,
       sigarraUcId: unit.sigarraUcId,
     })
@@ -168,6 +167,7 @@ async function seedCatalog(tx: Tx): Promise<void> {
         courseUnitId,
         courseId: o.courseId,
         year: o.year,
+        semester: o.semester,
         ects: o.ects,
         url: o.url,
         hash: o.hash,

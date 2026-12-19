@@ -1,0 +1,36 @@
+[
+  {
+    "id": "unique.Occurrence.Occurrence_courseUnitId_year_courseId_semester_key",
+    "label": "Add unique constraint on \"Occurrence\" (courseUnitId, year, courseId, semester)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "Occurrence_courseUnitId_year_courseId_semester_key",
+        "table": "Occurrence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"Occurrence_courseUnitId_year_courseId_semester_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["Occurrence_courseUnitId_year_courseId_semester_key", "public", "\"public\".\"Occurrence\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"Occurrence_courseUnitId_year_courseId_semester_key\"",
+        "sql": "ALTER TABLE \"public\".\"Occurrence\" ADD CONSTRAINT \"Occurrence_courseUnitId_year_courseId_semester_key\" UNIQUE (\"courseUnitId\", \"year\", \"courseId\", \"semester\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"Occurrence_courseUnitId_year_courseId_semester_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["Occurrence_courseUnitId_year_courseId_semester_key", "public", "\"public\".\"Occurrence\""]
+      }
+    ]
+  }
+]

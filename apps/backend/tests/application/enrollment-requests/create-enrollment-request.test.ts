@@ -12,6 +12,7 @@ const OCCURRENCE: OccurrenceWithUnit = {
   courseUnitId: 42,
   courseId: 22841,
   year: 2025,
+  semester: 1,
   ects: 6,
   url: 'https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177',
   hash: 'hash-bd-2025',
@@ -48,7 +49,8 @@ const REQUEST: EnrollmentRequest = {
       occurrence: {
         id: OCCURRENCE.id,
         year: OCCURRENCE.year,
-        courseUnit: { id: 42, acronym: 'BD', name: 'Bases de Dados', semester: 1 },
+        semester: 1,
+        courseUnit: { id: 42, acronym: 'BD', name: 'Bases de Dados' },
       },
       enrolling: true,
     },
@@ -91,6 +93,8 @@ function createDeps({
     isEnrolledInOccurrence: failReads ? fail : async () => enrolledInOccurrence,
     isEnrolledInClass: fail,
     replaceForUser: fail,
+    hasSyncedEnrollments: fail,
+    fillForUserIfEmpty: fail,
   }
 
   const occurrences: OccurrenceRepository = {
