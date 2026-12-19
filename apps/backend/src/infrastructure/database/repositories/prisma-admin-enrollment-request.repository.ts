@@ -127,6 +127,9 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         .first()
       if (!row) return { kind: 'not-found' }
 
+      const admin = await db.orm.public.User.where({ id: adminUserId }).select('id', 'role').first()
+      if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
+
       const options = await db.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
       const adminLinks = await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
       if (
@@ -152,6 +155,12 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
           .select(...REQUEST_COLUMNS)
           .first()
         if (!row) return { kind: 'not-found' }
+
+        // Lock the acting admin's user row before reading their role and
+        // occurrence links: a concurrent demotion or scope revocation takes the
+        // same row lock, so the decision cannot commit after losing authority.
+        const admin = await tx.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id', 'role').first()
+        if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
 
         const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
         const adminLinks = await tx.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
@@ -254,6 +263,10 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
           .select(...REQUEST_COLUMNS)
           .first()
         if (!row) return { kind: 'not-found' }
+
+        // Same lock as accept: serialize with role demotion and scope revocation.
+        const admin = await tx.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id', 'role').first()
+        if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
 
         const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
         const adminLinks = await tx.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()

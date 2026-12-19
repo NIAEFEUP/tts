@@ -115,6 +115,15 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
 
   async function applyScopeChange(input: ScopeChangeInput): Promise<UserScopeMutationOutcome> {
     return db.transaction(async (tx): Promise<UserScopeMutationOutcome> => {
+      // Serialize with role changes (which take the same superuser-row locks in
+      // the same order) so a grant/revoke cannot commit after its actor was
+      // demoted, nor can a concurrent demotion deadlock with it.
+      await tx.orm.public.User.where({ role: 'SUPERUSER' })
+        .orderBy((user) => user.id.asc())
+        .forNoKeyUpdate()
+        .select('id')
+        .all()
+
       const actor = await tx.orm.public.User.where({ id: input.actorId }).select('role').first()
       if (!actor || actor.role !== 'SUPERUSER') return { kind: 'actor-not-superuser' }
 

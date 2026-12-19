@@ -109,6 +109,7 @@ describeDb('admin enrollment request repository against the database', () => {
       { id: STUDENT_ID, name: 'Student Test' },
       { id: OTHER_STUDENT_ID, name: 'Other Student Test' },
     ])
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'ADMIN' })
     await db.orm.public.AdminOccurrence.createAll(
       [scopeOccurrence, secondInScopeOccurrence, emptyOccurrence].map((occurrence) => ({
         userId: ADMIN_ID,
@@ -505,6 +506,19 @@ describeDb('admin enrollment request repository against the database', () => {
 
     expect(await adminRepository.acceptForAdmin(ADMIN_ID, 'req-out-decided')).toEqual({ kind: 'forbidden' })
     expect(await adminRepository.rejectForAdmin(ADMIN_ID, 'req-out-decided')).toEqual({ kind: 'forbidden' })
+  })
+
+  it('denies decisions after the admin is demoted even though their scope rows remain', async () => {
+    await addRequest({ id: 'req-demoted', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'USER' })
+
+    expect(await adminRepository.resolveAcceptanceTarget(ADMIN_ID, 'req-demoted')).toEqual({ kind: 'forbidden' })
+    expect(await adminRepository.acceptForAdmin(ADMIN_ID, 'req-demoted')).toEqual({ kind: 'forbidden' })
+    expect(await adminRepository.rejectForAdmin(ADMIN_ID, 'req-demoted')).toEqual({ kind: 'forbidden' })
+
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-demoted' }).first()
+    expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
   })
 
   it('answers not-found for an unknown request and not-pending after a decision', async () => {
