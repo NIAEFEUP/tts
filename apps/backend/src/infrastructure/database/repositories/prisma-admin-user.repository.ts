@@ -113,11 +113,23 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
         if (decision.kind === 'rejected') return { kind: decision.reason }
 
         await tx.orm.public.User.where({ id: targetUserId }).update({ role })
+
+        // `createdAt` defaults to `now()`, which is the transaction start: a
+        // request that waited on the locks above would otherwise be stamped
+        // earlier than a change that committed while it waited. Read the clock
+        // after acquiring the locks so history follows the actual change order.
+        const clockPlan = db.raw.sql`SELECT clock_timestamp() AS "now"`
+          .returnsRow({ now: 'pg/timestamptz-temporal@1' })
+          .build()
+        const [clock] = await tx.query(clockPlan)
+        if (!clock) throw new Error('Could not read the database clock')
+
         await tx.orm.public.UserRoleChange.create({
           userId: targetUserId,
           changedById: actorId,
           fromRole: target.role,
           toRole: role,
+          createdAt: clock.now,
         })
 
         return { kind: 'ok', user: mapUser({ ...target, role }) }
