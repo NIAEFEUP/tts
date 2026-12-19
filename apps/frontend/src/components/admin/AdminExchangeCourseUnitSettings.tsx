@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
 import useAdminCourses from '../../hooks/admin/useAdminCourses'
+import useCourses from '../../hooks/useCourses'
 import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
 import adminService from '../../api/services/adminService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
@@ -21,7 +22,10 @@ export const AdminExchangeCourseUnitSettings = () => {
     mutate: retryOccurrences,
   } = useAdminOccurrences()
   const { courses } = useAdminCourses()
-  const courseAcronymById = new Map(courses.map((course) => [course.id, course.acronym]))
+  const { majors } = useCourses({ enabled: true })
+  const courseAcronymById = new Map<number, string>()
+  for (const course of majors) courseAcronymById.set(course.id, course.acronym)
+  for (const course of courses) courseAcronymById.set(course.id, course.acronym)
   const occurrenceLabel = (occurrence: { acronym: string; courseId: number; year: number }) =>
     `${occurrence.acronym} · ${courseAcronymById.get(occurrence.courseId) ?? occurrence.courseId} · ${occurrence.year}`
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -123,6 +127,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     }
     try {
       setIsLoading(true)
+      setErrorMessage(null)
       await adminService.deletePeriod(period.occurrenceId, period.id)
       mutate()
     } catch (error) {
