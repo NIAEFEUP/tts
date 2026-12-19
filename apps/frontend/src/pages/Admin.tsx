@@ -4,6 +4,7 @@ import { AdminMainContent } from '../components/admin/AdminMainContent'
 import { AdminStatisticsView } from '../components/admin/AdminStatisticsView'
 import { AdminSidebar } from '../components/admin/AdminSidebar'
 import { AdminExchangeSettings } from '../components/admin/AdminExchangeSettings'
+import { AdminUsersView } from '../components/admin/users/AdminUsersView'
 import { SidebarProvider } from '../components/ui/sidebar'
 import SessionContext from '../contexts/SessionContext'
 import api from '../api/backend'
@@ -17,22 +18,32 @@ const AdminPage = ({ page }: Props) => {
   const { signedIn, user, isSessionLoading } = useContext(SessionContext)
 
   const isAuthorized = signedIn && user?.is_admin
+  const requiresSuperuser = page === 'users'
+  const isAllowed = isAuthorized && (!requiresSuperuser || user?.role === 'SUPERUSER')
 
   useEffect(() => {
-    if (!isSessionLoading && !isAuthorized) {
-      if (!signedIn) {
-        window.location.href = api.OIDC_LOGIN_URL
-      } else {
-        navigate('/exchange')
-      }
+    if (isSessionLoading) return
+
+    if (!signedIn) {
+      window.location.href = api.OIDC_LOGIN_URL
+      return
     }
-  }, [isSessionLoading, isAuthorized, signedIn, navigate])
+
+    if (!isAuthorized) {
+      navigate('/exchange')
+      return
+    }
+
+    if (requiresSuperuser && user?.role !== 'SUPERUSER') {
+      navigate('/admin')
+    }
+  }, [isSessionLoading, isAuthorized, requiresSuperuser, signedIn, user?.role, navigate])
 
   if (isSessionLoading) {
     return <div>Loading...</div>
   }
 
-  if (!isAuthorized) {
+  if (!isAllowed) {
     return null
   }
 
@@ -43,6 +54,7 @@ const AdminPage = ({ page }: Props) => {
         {page === 'pedidos' && <AdminMainContent />}
         {page === 'settings' && <AdminExchangeSettings />}
         {page === 'statistics' && <AdminStatisticsView />}
+        {page === 'users' && <AdminUsersView />}
       </main>
     </SidebarProvider>
   )

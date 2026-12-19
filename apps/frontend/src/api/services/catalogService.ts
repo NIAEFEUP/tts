@@ -22,6 +22,13 @@ const listCourses = async ({ year }: { year?: number } = {}): Promise<Major[]> =
   return data.map(toMajor)
 }
 
+/** Lists every catalog course, across academic years — `GET /v1/courses`. */
+const listAllCourses = async (): Promise<Major[]> => {
+  const { data, error } = await client.v1.courses.get()
+  if (error) throw error
+  return data.map(toMajor)
+}
+
 /** Lists a course's units for a semester — `GET /v1/courses/:id/occurrences`. */
 const getCourseOccurrences = async ({
   courseId,
@@ -43,6 +50,7 @@ const getCourseOccurrences = async ({
 
 const catalogService = {
   listCourses,
+  listAllCourses,
   getCourseOccurrences,
 }
 
