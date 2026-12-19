@@ -35,6 +35,7 @@ export const CommonRequestCard = ({
   const [currRequest, setCurrRequest] = useState<CommonExchangeRequest | null>(request)
   const originalSchedule = useSchedule()
   const wasOpenRef = useRef(false)
+  const previewStateRef = useRef({ request, chosenRequest, originalSchedule: originalSchedule.schedule })
 
   const hide = () => {
     const newHidden = new Set(hiddenRequests)
@@ -64,6 +65,23 @@ export const CommonRequestCard = ({
       }
     }
   }, [open])
+
+  // A card can be removed while open (e.g. filters change). Its [open] effect
+  // never sees `false`, so release the preview on unmount — but only if this
+  // card still owns it, so closed cards cannot restore another card's preview.
+  useEffect(() => {
+    previewStateRef.current = { request, chosenRequest, originalSchedule: originalSchedule.schedule }
+  }, [request, chosenRequest, originalSchedule.schedule])
+
+  useEffect(
+    () => () => {
+      const { request: ownedRequest, chosenRequest: chosen, originalSchedule: baseline } = previewStateRef.current
+      if (!wasOpenRef.current || (chosen !== null && chosen.id !== ownedRequest.id)) return
+      setExchangeSchedule(baseline)
+      setChosenRequest(null)
+    },
+    [setChosenRequest, setExchangeSchedule],
+  )
 
   useEffect(() => {
     setCurrRequest(request)
