@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
+import { Trash2 } from 'lucide-react'
 import adminService, {
   type AdminCourse,
   type AdminOccurrence,
@@ -8,18 +9,14 @@ import adminService, {
 } from '../../../api/services/adminService'
 import catalogService from '../../../api/services/catalogService'
 import useAdminUserScopes from '../../../hooks/admin/useAdminUserScopes'
-import { cn } from '../../../lib/utils'
 import { Dialog } from '../../ui/new/dialog'
 import { Button } from '../../ui/new/button'
-import { Input } from '../../ui/new/input'
 import { Badge } from '../../ui/new/badge'
 import { Spinner } from '../../ui/new/spinner'
+import { Tabs } from '../../ui/new/tabs'
+import { toast } from '../../ui/new/toaster'
 import { ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
-
-type Feedback = {
-  type: 'success' | 'error'
-  message: string
-}
+import { CourseMenu, OccurrenceMenu } from './ScopePickers'
 
 type Props = {
   user: AdminUser | null
@@ -33,14 +30,10 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
   const { scopes, error: scopesError, loading: scopesLoading, mutate: mutateScopes } = useAdminUserScopes(userId)
 
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
-  const [courseSearch, setCourseSearch] = useState('')
-  const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [pendingAction, setPendingAction] = useState<string | null>(null)
 
   useEffect(() => {
     setSelectedCourseId(null)
-    setCourseSearch('')
-    setFeedback(null)
     setPendingAction(null)
   }, [userId])
 
@@ -61,14 +54,6 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
   )
 
   const courses = catalogCourses ?? []
-  const filteredCourses = useMemo(() => {
-    const term = courseSearch.trim().toLowerCase()
-    if (!term) return courses
-    return courses.filter(
-      (course) => course.acronym.toLowerCase().includes(term) || course.name.toLowerCase().includes(term),
-    )
-  }, [courses, courseSearch])
-
   const selectedCourse = courses.find((course) => course.id === selectedCourseId) ?? null
   const scopedCourseIds = useMemo(() => new Set((scopes?.courses ?? []).map((course) => course.id)), [scopes])
   const scopedOccurrenceKeys = useMemo(
@@ -87,28 +72,28 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
 
   const runScopeMutation = async (key: string, action: () => Promise<void>, successMessage: string) => {
     setPendingAction(key)
-    setFeedback(null)
 
     try {
       await action()
       await mutateScopes()
-      setFeedback({ type: 'success', message: successMessage })
+      toast({ title: successMessage, variant: 'positive' })
     } catch (caughtError) {
-      setFeedback({
-        type: 'error',
-        message: caughtError instanceof Error ? caughtError.message : 'Erro de rede. Tente novamente.',
+      toast({
+        title:
+          caughtError instanceof Error && caughtError.message ? caughtError.message : 'Erro de rede. Tente novamente.',
+        variant: 'negative',
       })
     } finally {
       setPendingAction(null)
     }
   }
 
-  const handleGrantCourse = async () => {
-    if (!userId || selectedCourseId === null) return
+  const handleGrantCourse = async (course: { id: number; acronym: string }) => {
+    if (!userId) return
     await runScopeMutation(
-      'grant-course',
-      () => adminService.grantCourseScope(userId, selectedCourseId),
-      'Escopo de curso concedido.',
+      `grant-course:${course.id}`,
+      () => adminService.grantCourseScope(userId, course.id),
+      `Escopo do curso ${course.acronym} concedido.`,
     )
   }
 
@@ -146,47 +131,27 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
         if (!open) handleClose()
       }}
     >
-      <Dialog.Content className="w-full max-w-2xl p-5 md:max-w-2xl">
+      <Dialog.Content className="w-full max-w-xl p-5 md:max-w-xl">
         <Dialog.Title>Gerir escopos</Dialog.Title>
         {user && (
-          <Dialog.Description>
-            Cursos e unidades curriculares que {user.name} ({user.id}) pode administrar.
-          </Dialog.Description>
-        )}
-
-        {user && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background-secondary px-3 py-2 text-sm">
-            <span className="font-semibold">{user.name}</span>
-            <span>{user.id}</span>
+          <Dialog.Description className="flex flex-wrap items-center gap-2">
+            <span>
+              {user.name} ({user.id})
+            </span>
             <Badge size="sm" variant={ROLE_BADGE_VARIANTS[user.role]}>
               {ROLE_LABELS[user.role]}
             </Badge>
-          </div>
+          </Dialog.Description>
         )}
 
         {isUserRole && (
-          <div className="mt-3 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-            Este utilizador tem a função Utilizador. Para conceder escopos, altere primeiro a função para Admin ou
-            Superuser. Pode revogar escopos existentes.
-          </div>
-        )}
-
-        {feedback && (
-          <div
-            role={feedback.type === 'error' ? 'alert' : 'status'}
-            className={cn(
-              'mt-3 rounded-xl border px-3 py-2 text-sm',
-              feedback.type === 'success'
-                ? 'border-success/30 bg-success/10 text-success'
-                : 'border-error/30 bg-error/10 text-error',
-            )}
-          >
-            {feedback.message}
-          </div>
+          <p className="mb-3 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+            Para conceder escopos, altere primeiro a função para Admin ou Superuser. Pode remover os escopos existentes.
+          </p>
         )}
 
         {scopesLoading && (
-          <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
             <Spinner size="sm" /> A carregar escopos…
           </p>
         )}
@@ -194,7 +159,7 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
         {scopesError && (
           <div
             role="alert"
-            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-sm text-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-sm text-error"
           >
             <span>{scopesError instanceof Error ? scopesError.message : 'Erro ao carregar escopos.'}</span>
             <Button variant="outline" size="sm" onClick={() => mutateScopes()}>
@@ -204,221 +169,137 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
         )}
 
         {!scopesLoading && !scopesError && scopes && (
-          <div className="mt-4 flex flex-col gap-5">
-            <section className="flex flex-col gap-2">
-              <h3 className="font-semibold">Cursos atribuídos</h3>
-              {scopes.courses.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nenhum curso atribuído.</p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {scopes.courses.map((course) => (
-                    <li
-                      key={course.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"
-                    >
-                      <span className="min-w-0">
-                        <span className="font-medium">{course.acronym}</span> — {course.name} ({course.year})
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={pendingAction !== null}
-                        isLoading={pendingAction === `revoke-course:${course.id}`}
-                        onClick={() => handleRevokeCourse(course)}
-                      >
-                        Revogar
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+          <Tabs>
+            <Tabs.Items className="w-full">
+              <Tabs.Item className="flex-1">Cursos ({scopes.courses.length})</Tabs.Item>
+              <Tabs.Item className="flex-1">Unidades curriculares ({scopes.occurrences.length})</Tabs.Item>
+            </Tabs.Items>
 
-            <section className="flex flex-col gap-2">
-              <h3 className="font-semibold">Unidades curriculares atribuídas</h3>
-              {scopes.occurrences.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nenhuma unidade curricular atribuída.</p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {scopes.occurrences.map((occurrence) => {
-                    const key = occurrenceKey(occurrence)
-                    return (
+            <Tabs.Panels>
+              <Tabs.Panel className="flex flex-col gap-3">
+                {!isUserRole && (
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-sm font-medium">Adicionar curso</p>
+                    <CourseMenu
+                      courses={courses}
+                      scopedCourseIds={scopedCourseIds}
+                      loading={coursesLoading}
+                      error={catalogError}
+                      onRetry={() => retryCatalog()}
+                      onSelect={handleGrantCourse}
+                      placeholder="Selecionar curso"
+                      disabled={pendingAction !== null}
+                    />
+                  </div>
+                )}
+
+                {scopes.courses.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">Sem cursos atribuídos.</p>
+                ) : (
+                  <ul className="flex flex-col gap-1">
+                    {scopes.courses.map((course) => (
                       <li
-                        key={key}
+                        key={course.id}
                         className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"
                       >
-                        <span className="min-w-0">
-                          <span className="font-medium">{occurrence.acronym}</span> — {occurrence.name}
-                          <span className="ml-2 text-muted-foreground">
-                            {occurrence.year} · {occurrence.semester}º semestre
-                          </span>
+                        <span className="min-w-0 truncate">
+                          <span className="font-medium">{course.acronym}</span> — {course.name}
+                          <span className="ml-2 text-muted-foreground">{course.year}</span>
                         </span>
                         <Button
-                          variant="outline"
-                          size="sm"
+                          variant="ghost"
+                          size="xs"
                           disabled={pendingAction !== null}
-                          isLoading={pendingAction === `revoke-occurrence:${key}`}
-                          onClick={() => handleRevokeOccurrence(occurrence)}
+                          isLoading={pendingAction === `revoke-course:${course.id}`}
+                          onClick={() => handleRevokeCourse(course)}
+                          aria-label={`Remover curso ${course.acronym}`}
                         >
-                          Revogar
+                          <Trash2 size={14} />
+                          Remover
                         </Button>
                       </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </section>
+                    ))}
+                  </ul>
+                )}
+              </Tabs.Panel>
 
-            {!isUserRole && (
-              <section className="flex flex-col gap-3 rounded-xl border border-border p-3">
-                <div>
-                  <h3 className="font-semibold">Conceder escopo de curso</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Pesquise e selecione um curso para conceder escopo de administração.
-                  </p>
-                </div>
-
-                {catalogError && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-error">
-                    <span>Erro ao carregar os cursos.</span>
-                    <Button variant="outline" size="sm" onClick={() => retryCatalog()}>
-                      Tentar novamente
-                    </Button>
+              <Tabs.Panel className="flex flex-col gap-3">
+                {!isUserRole && (
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-sm font-medium">Adicionar unidade curricular</p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="flex flex-col gap-1">
+                        <label className="text-xs text-muted-foreground">Curso</label>
+                        <CourseMenu
+                          courses={courses}
+                          selectedCourseId={selectedCourseId}
+                          loading={coursesLoading}
+                          error={catalogError}
+                          onRetry={() => retryCatalog()}
+                          onSelect={(course) => setSelectedCourseId(course.id)}
+                          placeholder={
+                            selectedCourse ? `${selectedCourse.acronym} — ${selectedCourse.name}` : 'Selecionar curso'
+                          }
+                          disabled={pendingAction !== null}
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-xs text-muted-foreground">Unidade curricular</label>
+                        <OccurrenceMenu
+                          occurrences={courseOccurrences ?? []}
+                          scopedKeys={scopedOccurrenceKeys}
+                          loading={occurrencesLoading}
+                          error={courseOccurrencesError ?? null}
+                          onRetry={() => retryCourseOccurrences()}
+                          onSelect={handleGrantOccurrence}
+                          placeholder={
+                            selectedCourseId === null ? 'Escolha primeiro o curso' : 'Selecionar unidade curricular'
+                          }
+                          disabled={selectedCourseId === null || pendingAction !== null}
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
 
-                {coursesLoading && (
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner size="sm" /> A carregar cursos…
+                {scopes.occurrences.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    Sem unidades curriculares atribuídas.
                   </p>
-                )}
-
-                {!coursesLoading && !catalogError && (
-                  <>
-                    <Input
-                      size="sm"
-                      value={courseSearch}
-                      onChange={(event) => setCourseSearch(event.target.value)}
-                      placeholder="Pesquisar curso por sigla ou nome"
-                      aria-label="Pesquisar curso"
-                    />
-                    <div className="max-h-40 overflow-y-auto rounded-lg border border-border">
-                      {filteredCourses.length === 0 ? (
-                        <p className="px-3 py-2 text-sm text-muted-foreground">Nenhum curso encontrado.</p>
-                      ) : (
-                        filteredCourses.map((course) => (
-                          <button
-                            key={course.id}
-                            type="button"
-                            onClick={() => setSelectedCourseId(course.id)}
-                            className={cn(
-                              'flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-foreground/5',
-                              selectedCourseId === course.id && 'bg-foreground/10',
-                            )}
-                          >
-                            <span className="font-medium">{course.acronym}</span>
-                            <span className="truncate text-muted-foreground">{course.name}</span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-54 text-sm text-muted-foreground">
-                        {selectedCourse
-                          ? `${selectedCourse.acronym} — ${selectedCourse.name}`
-                          : 'Nenhum curso selecionado.'}
-                      </span>
-                      <Button
-                        size="sm"
-                        disabled={
-                          selectedCourseId === null || scopedCourseIds.has(selectedCourseId) || pendingAction !== null
-                        }
-                        isLoading={pendingAction === 'grant-course'}
-                        onClick={handleGrantCourse}
-                      >
-                        {selectedCourseId !== null && scopedCourseIds.has(selectedCourseId)
-                          ? 'Curso já atribuído'
-                          : 'Conceder curso'}
-                      </Button>
-                    </div>
-                  </>
-                )}
-              </section>
-            )}
-
-            {!isUserRole && (
-              <section className="flex flex-col gap-3 rounded-xl border border-border p-3">
-                <div>
-                  <h3 className="font-semibold">Conceder escopo de unidade curricular</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Selecione um curso acima para ver as suas unidades curriculares e conceder escopo a uma ocorrência.
-                  </p>
-                </div>
-
-                {selectedCourseId === null && (
-                  <p className="text-sm text-muted-foreground">Selecione primeiro um curso.</p>
-                )}
-
-                {selectedCourseId !== null && courseOccurrencesError && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-error">
-                    <span>Erro ao carregar as unidades curriculares do curso.</span>
-                    <Button variant="outline" size="sm" onClick={() => retryCourseOccurrences()}>
-                      Tentar novamente
-                    </Button>
-                  </div>
-                )}
-
-                {selectedCourseId !== null && occurrencesLoading && (
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner size="sm" /> A carregar unidades curriculares…
-                  </p>
-                )}
-
-                {selectedCourseId !== null &&
-                  !occurrencesLoading &&
-                  !courseOccurrencesError &&
-                  courseOccurrences?.length === 0 && (
-                    <p className="text-sm text-muted-foreground">
-                      Este curso não tem unidades curriculares disponíveis.
-                    </p>
-                  )}
-
-                {selectedCourseId !== null &&
-                  !occurrencesLoading &&
-                  !courseOccurrencesError &&
-                  (courseOccurrences?.length ?? 0) > 0 && (
-                    <ul className="max-h-56 flex flex-col gap-1 overflow-y-auto">
-                      {courseOccurrences?.map((occurrence) => {
-                        const key = occurrenceKey(occurrence)
-                        const alreadyScoped = scopedOccurrenceKeys.has(key)
-                        return (
-                          <li
-                            key={key}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"
-                          >
-                            <span className="min-w-0">
-                              <span className="font-medium">{occurrence.acronym}</span> — {occurrence.name}
-                              <span className="ml-2 text-muted-foreground">
-                                {occurrence.year} · {occurrence.semester}º semestre
-                              </span>
+                ) : (
+                  <ul className="max-h-64 flex flex-col gap-1 overflow-y-auto">
+                    {scopes.occurrences.map((occurrence) => {
+                      const key = occurrenceKey(occurrence)
+                      return (
+                        <li
+                          key={key}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-medium">{occurrence.acronym}</span> — {occurrence.name}
+                            <span className="ml-2 text-muted-foreground">
+                              {occurrence.year} · {occurrence.semester}º semestre
                             </span>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={alreadyScoped || pendingAction !== null}
-                              isLoading={pendingAction === `grant-occurrence:${key}`}
-                              onClick={() => handleGrantOccurrence(occurrence)}
-                            >
-                              {alreadyScoped ? 'Já atribuído' : 'Conceder'}
-                            </Button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-              </section>
-            )}
-          </div>
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            disabled={pendingAction !== null}
+                            isLoading={pendingAction === `revoke-occurrence:${key}`}
+                            onClick={() => handleRevokeOccurrence(occurrence)}
+                            aria-label={`Remover unidade curricular ${occurrence.acronym}`}
+                          >
+                            <Trash2 size={14} />
+                            Remover
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </Tabs.Panel>
+            </Tabs.Panels>
+          </Tabs>
         )}
 
         <Dialog.Actions className="mt-4 justify-end">

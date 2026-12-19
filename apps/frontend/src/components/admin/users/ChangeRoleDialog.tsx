@@ -3,7 +3,9 @@ import adminService, { type AdminRole, type AdminUser } from '../../../api/servi
 import { toast } from '../../ui/new/toaster'
 import { Dialog } from '../../ui/new/dialog'
 import { Button } from '../../ui/new/button'
-import { ROLE_LABELS, roleChangeActionLabel } from './userRoles'
+import { Badge } from '../../ui/new/badge'
+import { ArrowRight } from 'lucide-react'
+import { ROLE_BADGE_VARIANTS, ROLE_LABELS, roleChangeActionLabel } from './userRoles'
 
 type PendingRoleChange = {
   user: AdminUser
@@ -64,22 +66,22 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
         if (!open) handleClose()
       }}
     >
-      <Dialog.Content className="w-full max-w-lg p-5 md:max-w-lg">
+      <Dialog.Content className="w-full max-w-md p-5 md:max-w-md">
         <Dialog.Title>{actionLabel}</Dialog.Title>
         {pending && (
           <Dialog.Description>
-            Tem a certeza que deseja alterar a função de <span className="font-semibold">{pending.user.name}</span> (
-            {pending.user.id}) de {ROLE_LABELS[pending.user.role]} para {ROLE_LABELS[pending.toRole]}?
+            <span className="font-semibold">{pending.user.name}</span> ({pending.user.id})
           </Dialog.Description>
         )}
         {pending && (
-          <div className="mt-2 rounded-xl border border-border bg-background-secondary px-3 py-2 text-sm">
-            <span className="font-semibold">{pending.user.name}</span> · {pending.user.id}
-            <div className="mt-1 flex items-center gap-2">
-              <span>{ROLE_LABELS[pending.user.role]}</span>
-              <span aria-hidden="true">→</span>
-              <span className="font-semibold">{ROLE_LABELS[pending.toRole]}</span>
-            </div>
+          <div className="mt-2 flex items-center gap-2 text-sm">
+            <Badge size="sm" variant={ROLE_BADGE_VARIANTS[pending.user.role]}>
+              {ROLE_LABELS[pending.user.role]}
+            </Badge>
+            <ArrowRight size={16} className="text-muted-foreground" />
+            <Badge size="sm" variant={ROLE_BADGE_VARIANTS[pending.toRole]}>
+              {ROLE_LABELS[pending.toRole]}
+            </Badge>
           </div>
         )}
         {error && (
