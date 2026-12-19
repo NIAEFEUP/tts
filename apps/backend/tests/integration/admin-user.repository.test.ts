@@ -21,6 +21,10 @@ const TEST_IDS = [ACTOR_ID, TARGET_ID, OTHER_TARGET_ID, SEARCH_ALPHA_ID, SEARCH_
 
 describeDb('admin user repository against the database', () => {
   const adminUsers = createPrismaAdminUserRepository({ db })
+  // A valid `.env` can seed a non-test SUPERUSER (ADMIN_ROLE=SUPERUSER). Park
+  // those rows off the superuser set so the last-superuser and concurrency
+  // tests have an exact count, then restore them in `afterAll`.
+  let baselineSuperuserIds: string[] = []
 
   async function removeTestRoleChanges() {
     await db.orm.public.UserRoleChange.where((change) => change.userId.in(TEST_IDS)).deleteAll()
@@ -33,7 +37,12 @@ describeDb('admin user repository against the database', () => {
   }
 
   beforeAll(async () => {
+    const existingSuperusers = await db.orm.public.User.where({ role: 'SUPERUSER' }).select('id').all()
+    baselineSuperuserIds = existingSuperusers.map((user) => user.id).filter((id) => !TEST_IDS.includes(id))
     await removeTestData()
+    if (baselineSuperuserIds.length > 0) {
+      await db.orm.public.User.where((user) => user.id.in(baselineSuperuserIds)).updateAndCount({ role: 'ADMIN' })
+    }
     await db.orm.public.User.createAll([
       { id: ACTOR_ID, name: 'DB Role Actor', email: 'db-role-actor@up.pt', role: 'SUPERUSER' },
       { id: TARGET_ID, name: 'DB Role Target', email: 'db-role-target@up.pt' },
@@ -50,7 +59,14 @@ describeDb('admin user repository against the database', () => {
     await db.orm.public.User.where({ id: ACTOR_ID }).update({ role: 'SUPERUSER' })
   })
 
-  afterAll(removeTestData)
+  afterAll(async () => {
+    await removeTestData()
+    if (baselineSuperuserIds.length > 0) {
+      await db.orm.public.User.where((user) => user.id.in(baselineSuperuserIds)).updateAndCount({
+        role: 'SUPERUSER',
+      })
+    }
+  })
 
   it('paginates and searches users case-insensitively by name, id and email', async () => {
     const first = await adminUsers.list({ page: 1, pageSize: 2, search: 'qzx' })
