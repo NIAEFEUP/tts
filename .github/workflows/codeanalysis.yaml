@@ -202,14 +202,24 @@ jobs:
       - name: Set up backend
         uses: ./.github/actions/setup-backend
 
-      # Applies every committed migration starting from an empty database; this
-      # path fails if a migration is missing, broken, or ends on a schema that
-      # disagrees with the current contract (checked by db:verify next).
+      - name: Check every contract change has a planned migration
+        working-directory: apps/backend
+        run: |
+          bun -e '
+            const hash = require("./src/infrastructure/database/contract.json").storage.storageHash;
+            const targets = [...new Bun.Glob("migrations/app/*/migration.json").scanSync()].map((file) => require(`./${file}`).to);
+            if (!targets.includes(hash)) {
+              console.log(`::error::contract.prisma changed but no migration targets storage hash ${hash}. Run "bun run migration:plan" and commit the result.`);
+              process.exit(1);
+            }
+          '
+
+      # Replay the committed chain using the same command as the init container.
       - name: Apply committed migrations to an empty database
         working-directory: apps/backend
         env:
           DATABASE_URL: postgresql://tts:tts@localhost:5433/tts
-        run: bun run migrate
+        run: bun run db:deploy
 
       - name: Verify migrated schema matches the contract
         working-directory: apps/backend
