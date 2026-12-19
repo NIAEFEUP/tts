@@ -6,13 +6,12 @@ import { Card, CardContent, CardFooter } from '../../../../ui/card'
 import { CommonCardHeader } from './CommonCardHeader'
 import { ListRequestChanges } from './ListRequestChanges'
 import { Button } from '../../../../ui/new/button'
+import exchangeRequestService from '../../../../../api/services/exchangeRequestService'
 import useCancelMarketplaceExchange from '../../../../../hooks/exchange/useCancelMarketplaceExchange'
 import { MoonLoader } from 'react-spinners'
 import { StudentRequestCardStatus } from '../../../../../utils/requests'
 import { toast } from '../../../../ui/new/toaster'
 import { SWRInfiniteKeyedMutator } from 'swr/infinite'
-
-import api from '../../../../../api/backend'
 
 type Props = {
   request: MarketplaceRequest | UrgentRequest
@@ -25,58 +24,17 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
 
   const [hovered, setHovered] = useState<boolean>(false)
 
-  const handleSave = async (id: number, message: string) => {
+  const handleSave = async () => {
     setSaving(true)
     try {
-      const res = await fetch(`${api.BACKEND_URL}/exchange/urgent/`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          [api.csrfTokenName()]: api.getCSRFToken(),
-        },
-        body: JSON.stringify({
-          urgent_request_id: id,
-          message,
-        }),
-      })
-      if (!res.ok) {
-        const text = await res.text()
-        toast({
-          title: 'Erro a atualizar',
-          description: text,
-          variant: 'negative',
-        })
-        return
-      }
-      const updated = await res.json()
-      if (mutate) {
-        mutate(
-          (pages: any) =>
-            pages.map((p: any) => ({
-              ...p,
-              data: p.data.map((r: any) =>
-                r.id === id
-                  ? {
-                      ...r,
-                      ...updated,
-                    }
-                  : r,
-              ),
-            })),
-          {
-            revalidate: false,
-          },
-        )
-      }
-      toast({
-        title: 'Atualizado com sucesso',
-      })
+      await exchangeRequestService.updateMessage(String(request.id), draftMessage)
+      await mutate()
       setEditing(false)
-    } catch (e) {
-      console.error(e)
+      toast({ title: 'Mensagem atualizada.' })
+    } catch (error) {
       toast({
-        title: 'Erro inesperado',
+        title: 'Erro ao atualizar a mensagem.',
+        description: error.message,
         variant: 'negative',
       })
     } finally {
@@ -89,11 +47,10 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
   )
 
   const { user } = useContext(SessionContext)
-  const isIssuer = user.username === request.issuer_nmec
+  const canEditMessage =
+    user.username === request.issuer_nmec && !request.accepted && !(request as MarketplaceRequest).canceled
   const [editing, setEditing] = useState(false)
-  const [draftMessage, setDraftMessage] = useState<string | undefined>(() =>
-    request.type === 'urgentexchange' ? (request as UrgentRequest).message : undefined,
-  )
+  const [draftMessage, setDraftMessage] = useState('')
   const [saving, setSaving] = useState(false)
 
   return (
@@ -119,31 +76,27 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
       <CardContent>
         {open && request.type === 'urgentexchange' && (
           <div className="px-4">
-            {isIssuer ? (
+            {canEditMessage ? (
               editing ? (
                 <div className="flex flex-col gap-2">
                   <textarea
                     className="w-full border rounded-md p-2"
                     rows={3}
-                    value={draftMessage ?? ''}
+                    maxLength={2048}
+                    aria-label="Mensagem do pedido urgente"
+                    value={draftMessage}
                     onChange={(e) => setDraftMessage(e.target.value)}
                   />
                   <div className="flex gap-2">
-                    <Button
-                      size="md"
-                      disabled={saving}
-                      onClick={() => {
-                        handleSave(request.id, draftMessage ?? '')
-                      }}
-                    >
-                      Salvar
+                    <Button size="md" disabled={saving || !draftMessage.trim()} onClick={handleSave}>
+                      Guardar
                     </Button>
                     <Button
                       variant="outline"
                       size="md"
+                      disabled={saving}
                       onClick={() => {
                         setEditing(false)
-                        setDraftMessage((request as UrgentRequest).message)
                       }}
                     >
                       Cancelar
@@ -156,7 +109,7 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
                   <Button
                     size="md"
                     onClick={() => {
-                      setDraftMessage((request as UrgentRequest).message)
+                      setDraftMessage((request as UrgentRequest).message ?? '')
                       setEditing(true)
                     }}
                   >
