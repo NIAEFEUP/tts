@@ -41,20 +41,20 @@ export const CustomizeRequest = ({
 
   const [currentPreviewView, setCurrentPreviewView] = useState<CurrentView>(CurrentView.NONE)
 
-  const { relatedExchanges, loading } = useRelatedExchanges(
-    previewingForm + [requests.entries()].map(([k, v]) => `${k}=${v}`).join(','),
-    requests,
-  )
+  const draft = Array.from(requests.values())
+  const {
+    relatedExchanges,
+    loading,
+    error: relatedExchangesError,
+  } = useRelatedExchanges(draft, previewingForm && !exchangeUtils.isDirectExchange(draft))
 
   useEffect(() => {
-    if (exchangeUtils.isDirectExchange(Array.from(requests.values()))) {
-      setCurrentPreviewView(CurrentView.CONFIRMATION)
-      return
-    }
+    if (!previewingForm) return
 
-    if (relatedExchanges && !loading && relatedExchanges.length === 0) setCurrentPreviewView(CurrentView.CONFIRMATION)
-    if (relatedExchanges && !loading && relatedExchanges.length > 0) setCurrentPreviewView(CurrentView.OTHER_REQUESTS)
-  }, [relatedExchanges])
+    if (loading) setCurrentPreviewView(CurrentView.NONE)
+    else if (relatedExchanges.length > 0) setCurrentPreviewView(CurrentView.OTHER_REQUESTS)
+    else setCurrentPreviewView(CurrentView.CONFIRMATION)
+  }, [previewingForm, loading])
 
   return (
     <div className="flex flex-col gap-y-4">
@@ -99,7 +99,8 @@ export const CustomizeRequest = ({
                     previewingFormHook={[previewingForm, setPreviewingForm]}
                     currentView={currentPreviewView}
                     setCurrentView={setCurrentPreviewView}
-                    relatedExchanges={relatedExchanges ?? []}
+                    relatedExchanges={relatedExchanges}
+                    relatedExchangesFailed={Boolean(relatedExchangesError)}
                   />
                 </>
               )}

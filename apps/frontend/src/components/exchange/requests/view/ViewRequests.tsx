@@ -176,7 +176,7 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
                         setHiddenRequests={setHiddenRequests}
                         setChosenRequest={setChosenRequest}
                         chosenRequest={chosenRequest}
-                        mutate={mutate}
+                        onClaimed={() => mutate()}
                       />
                     ))}
                   <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />

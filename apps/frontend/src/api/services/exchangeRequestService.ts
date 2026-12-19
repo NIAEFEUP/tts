@@ -14,23 +14,6 @@ const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   return true
 }
 
-const getRelatedExchanges = async (requests: Map<number, CreateRequestData>) => {
-  const formData = new FormData()
-
-  for (const request of requests.values()) {
-    formData.append('exchangeChoices[]', JSON.stringify(request))
-  }
-
-  return fetch(`${api.BACKEND_URL}/exchange/related/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-    body: formData,
-  })
-}
-
 const submitExchangeRequest = async (
   requests: Map<number, CreateRequestData>,
   urgentMessage: string = '',
@@ -121,6 +104,29 @@ const getMarketplace = async ({
 
   if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar os pedidos do marketplace.'))
   return data
+}
+
+export type DraftMove = {
+  occurrenceId: number
+  acronym: string
+  fromClassId: number
+  toClassName: string
+}
+
+/** Open marketplace offers that make the opposite move of one the student is about to request. */
+const getReverseOffers = async (moves: readonly DraftMove[]): Promise<MarketplaceOffer[]> => {
+  const pages = await Promise.all(
+    moves.map(async ({ occurrenceId, acronym, fromClassId, toClassName }) => {
+      const { data } = await getMarketplace({
+        limit: 100,
+        courseUnitNameFilter: [occurrenceId],
+        classesFilter: new Map([[acronym, new Set([toClassName])]]),
+      })
+      return data.filter((offer) => offer.toClassId === fromClassId)
+    }),
+  )
+
+  return pages.flat()
 }
 
 const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear()): Promise<ExchangeMetadata> => {
@@ -249,6 +255,7 @@ const revalidateExchangeRequest = async (exchangeRequestId: string) => {
 const exchangeRequestService = {
   submitExchangeRequest,
   getMarketplace,
+  getReverseOffers,
   getExchangeMetadata,
   retrieveMarketplaceRequest,
   adminRejectExchangeRequest,
@@ -261,7 +268,6 @@ const exchangeRequestService = {
   claimOffer,
   isDirectExchange,
   revalidateExchangeRequest,
-  getRelatedExchanges,
 }
 
 export default exchangeRequestService
