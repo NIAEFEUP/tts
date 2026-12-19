@@ -1,6 +1,6 @@
 import type { AuthUser, UserRole } from '@/core/auth/user'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
-import type { AdminUser, AdminUserRepository, UserRoleChange } from '@/domain/ports/admin-user.repository'
+import type { AdminUser, AdminUserRepository, UserRoleChangePage } from '@/domain/ports/admin-user.repository'
 import type {
   AdminEnrollmentRequest,
   AdminEnrollmentRequestRepository,
@@ -269,17 +269,18 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const target = store.users.find((user) => user.id === targetUserId)
       if (!target) return { kind: 'user-not-found' }
 
+      const actor = store.users.find((user) => user.id === actorId)
+      if (!actor) throw new Error(`User ${actorId} not found`)
+
       const decision = evaluateUserRoleChange({
         actorId,
+        actorRole: actor.role,
         targetUserId,
         fromRole: target.role,
         toRole: role,
         superuserCount: store.users.filter((user) => user.role === 'SUPERUSER').length,
       })
       if (decision.kind === 'rejected') return { kind: decision.reason }
-
-      const actor = store.users.find((user) => user.id === actorId)
-      if (!actor) throw new Error(`User ${actorId} not found`)
 
       const fromRole = target.role
       target.role = role
@@ -294,13 +295,16 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       return { kind: 'ok', user: cloneUser(target) }
     },
 
-    async listRoleChanges(userId): Promise<UserRoleChange[] | null> {
+    async listRoleChanges(userId, { page, pageSize }): Promise<UserRoleChangePage | null> {
       if (!store.users.some((user) => user.id === userId)) return null
 
-      return store.roleChanges
+      const matching = store.roleChanges
         .filter((change) => change.userId === userId)
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
-        .map((change) => {
+      const offset = (page - 1) * pageSize
+
+      return {
+        changes: matching.slice(offset, offset + pageSize).map((change) => {
           const actor = store.users.find((user) => user.id === change.changedById)
           if (!actor) throw new Error(`User ${change.changedById} not found`)
           return {
@@ -310,7 +314,12 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
             toRole: change.toRole,
             createdAt: new Date(change.createdAt),
           }
-        })
+        }),
+        page,
+        pageSize,
+        total: matching.length,
+        totalPages: matching.length === 0 ? 0 : Math.ceil(matching.length / pageSize),
+      }
     },
   }
 }

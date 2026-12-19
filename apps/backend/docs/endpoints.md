@@ -2010,25 +2010,33 @@ Response `200` is the updated user in the same shape as a list item.
 | `409`  | `last-superuser`         | Demoting the only remaining `SUPERUSER`      |
 | `422`  | `validation-error`       | Unknown role or malformed body               |
 
-The self-change, same-role and last-superuser checks run in the transaction
-that writes the role and audit row. Concurrent demotions of different
-superusers are serialized, so only one can succeed when two are left.
+The actor's `SUPERUSER` role, self-change, same-role and last-superuser checks
+run in the transaction that writes the role and audit row. Concurrent demotions
+of different superusers are serialized, so only one can succeed when two are
+left; the losing request answers `403 forbidden` if its actor was demoted.
 
-### `GET /admin/users/:id/role-changes` — response
+### `GET /admin/users/:id/role-changes` — query params and response
 
-Chronological audit trail, newest first. `404 user-not-found` if the user does
-not exist.
+Chronological audit trail, newest first. `page` (default `1`) and `page_size`
+(default `20`, maximum `100`) paginate the list. `404 user-not-found` if the
+user does not exist.
 
 ```json
-[
-  {
-    "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
-    "changedBy": { "id": "202600000", "name": "Admin" },
-    "fromRole": "USER",
-    "toRole": "ADMIN",
-    "createdAt": "2026-12-19T10:05:00.000Z"
-  }
-]
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "fromRole": "USER",
+      "toRole": "ADMIN",
+      "createdAt": "2026-12-19T10:05:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
 ```
 
 ---

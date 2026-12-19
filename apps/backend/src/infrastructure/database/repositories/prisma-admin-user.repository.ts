@@ -8,7 +8,7 @@ import type {
   AdminUserRepository,
   ChangeUserRoleInput,
   ChangeUserRoleOutcome,
-  UserRoleChange,
+  UserRoleChangePage,
 } from '@/domain/ports/admin-user.repository'
 import { evaluateUserRoleChange } from '@/domain/services/user-role-change'
 import type { Db } from '@/infrastructure/database/prisma'
@@ -93,6 +93,9 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
           .select('id')
           .all()
 
+        const actor = await tx.orm.public.User.where({ id: actorId }).select('role').first()
+        if (!actor) throw new Error(`User ${actorId} not found`)
+
         const target = await tx.orm.public.User.where({ id: targetUserId })
           .forNoKeyUpdate()
           .select(...USER_COLUMNS)
@@ -101,6 +104,7 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
 
         const decision = evaluateUserRoleChange({
           actorId,
+          actorRole: actor.role,
           targetUserId,
           fromRole: target.role,
           toRole: role,
@@ -120,25 +124,37 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
       })
     },
 
-    async listRoleChanges(userId): Promise<UserRoleChange[] | null> {
+    async listRoleChanges(userId, filters): Promise<UserRoleChangePage | null> {
       const user = await db.orm.public.User.where({ id: userId }).select('id').first()
       if (!user) return null
+
+      const { total } = await db.orm.public.UserRoleChange.where({ userId }).aggregate((aggregate) => ({
+        total: aggregate.count(),
+      }))
 
       const rows = await db.orm.public.UserRoleChange.where({ userId })
         .include('changedBy', (changedBy) => changedBy.select('id', 'name'))
         .orderBy([(change) => change.createdAt.desc(), (change) => change.id.desc()])
+        .limit(filters.pageSize)
+        .offset((filters.page - 1) * filters.pageSize)
         .all()
 
-      return rows.map((row) => {
-        if (!row.changedBy) throw new Error(`UserRoleChange ${row.id} has no actor row`)
-        return {
-          id: row.id,
-          changedBy: { id: row.changedBy.id, name: row.changedBy.name },
-          fromRole: row.fromRole,
-          toRole: row.toRole,
-          createdAt: toDate(row.createdAt),
-        }
-      })
+      return {
+        changes: rows.map((row) => {
+          if (!row.changedBy) throw new Error(`UserRoleChange ${row.id} has no actor row`)
+          return {
+            id: row.id,
+            changedBy: { id: row.changedBy.id, name: row.changedBy.name },
+            fromRole: row.fromRole,
+            toRole: row.toRole,
+            createdAt: toDate(row.createdAt),
+          }
+        }),
+        page: filters.page,
+        pageSize: filters.pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
+      }
     },
   }
 }

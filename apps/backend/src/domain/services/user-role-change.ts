@@ -1,6 +1,6 @@
 import type { UserRole } from '@/core/auth/user'
 
-export type UserRoleChangeRejection = 'self-role-change' | 'same-role' | 'last-superuser'
+export type UserRoleChangeRejection = 'actor-not-superuser' | 'self-role-change' | 'same-role' | 'last-superuser'
 
 export type UserRoleChangeEvaluation = { kind: 'allowed' } | { kind: 'rejected'; reason: UserRoleChangeRejection }
 
@@ -11,11 +11,13 @@ export type UserRoleChangeEvaluation = { kind: 'allowed' } | { kind: 'rejected';
  */
 export function evaluateUserRoleChange(input: {
   actorId: string
+  actorRole: UserRole
   targetUserId: string
   fromRole: UserRole
   toRole: UserRole
   superuserCount: number
 }): UserRoleChangeEvaluation {
+  if (input.actorRole !== 'SUPERUSER') return { kind: 'rejected', reason: 'actor-not-superuser' }
   if (input.actorId === input.targetUserId) return { kind: 'rejected', reason: 'self-role-change' }
   if (input.fromRole === input.toRole) return { kind: 'rejected', reason: 'same-role' }
   if (input.fromRole === 'SUPERUSER' && input.toRole !== 'SUPERUSER' && input.superuserCount <= 1) {

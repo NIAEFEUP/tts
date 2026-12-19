@@ -147,7 +147,7 @@ describeDb('admin user repository against the database', () => {
     })
   })
 
-  it('rolls back the role update when the audit insert fails', async () => {
+  it('rejects without writing when the actor user is missing', async () => {
     await expect(
       adminUsers.changeRole({ actorId: MISSING_ACTOR_ID, targetUserId: TARGET_ID, role: 'ADMIN' }),
     ).rejects.toThrow()
@@ -170,7 +170,7 @@ describeDb('admin user repository against the database', () => {
     expect(changes).toEqual([])
   })
 
-  it('rejects demoting the last superuser', async () => {
+  it('rejects a non-superuser actor even when the target is the last superuser', async () => {
     // The actor no longer holds SUPERUSER, as after being demoted concurrently:
     // the target is the only remaining SUPERUSER.
     await db.orm.public.User.where({ id: ACTOR_ID }).update({ role: 'USER' })
@@ -178,7 +178,7 @@ describeDb('admin user repository against the database', () => {
 
     const result = await adminUsers.changeRole({ actorId: ACTOR_ID, targetUserId: TARGET_ID, role: 'USER' })
 
-    expect(result).toEqual({ kind: 'last-superuser' })
+    expect(result).toEqual({ kind: 'actor-not-superuser' })
     const unchanged = await db.orm.public.User.where({ id: TARGET_ID }).select('role').first()
     expect(unchanged?.role).toBe('SUPERUSER')
     const changes = await db.orm.public.UserRoleChange.where({ userId: TARGET_ID }).all()
@@ -196,7 +196,7 @@ describeDb('admin user repository against the database', () => {
       adminUsers.changeRole({ actorId: TARGET_ID, targetUserId: OTHER_TARGET_ID, role: 'USER' }),
     ])
 
-    expect([first.kind, second.kind].sort()).toEqual(['last-superuser', 'ok'])
+    expect([first.kind, second.kind].sort()).toEqual(['actor-not-superuser', 'ok'])
 
     const remaining = await db.orm.public.User.where({ role: 'SUPERUSER' })
       .where((user) => user.id.in([TARGET_ID, OTHER_TARGET_ID]))
@@ -238,24 +238,35 @@ describeDb('admin user repository against the database', () => {
       },
     ])
 
-    const changes = await adminUsers.listRoleChanges(TARGET_ID)
+    const changes = await adminUsers.listRoleChanges(TARGET_ID, { page: 1, pageSize: 20 })
 
-    expect(changes).toEqual([
-      {
-        id: 'role-change-new',
-        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
-        fromRole: 'ADMIN',
-        toRole: 'SUPERUSER',
-        createdAt: new Date('2026-01-02T00:00:00Z'),
-      },
-      {
-        id: 'role-change-old',
-        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
-        fromRole: 'USER',
-        toRole: 'ADMIN',
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-      },
-    ])
-    expect(await adminUsers.listRoleChanges('900300098')).toBeNull()
+    expect(changes).toEqual({
+      changes: [
+        {
+          id: 'role-change-new',
+          changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+          fromRole: 'ADMIN',
+          toRole: 'SUPERUSER',
+          createdAt: new Date('2026-01-02T00:00:00Z'),
+        },
+        {
+          id: 'role-change-old',
+          changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+          fromRole: 'USER',
+          toRole: 'ADMIN',
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 2,
+      totalPages: 1,
+    })
+
+    const second = await adminUsers.listRoleChanges(TARGET_ID, { page: 2, pageSize: 1 })
+    expect(second?.changes.map((change) => change.id)).toEqual(['role-change-old'])
+    expect(second).toMatchObject({ page: 2, pageSize: 1, total: 2, totalPages: 2 })
+
+    expect(await adminUsers.listRoleChanges('900300098', { page: 1, pageSize: 20 })).toBeNull()
   })
 })
