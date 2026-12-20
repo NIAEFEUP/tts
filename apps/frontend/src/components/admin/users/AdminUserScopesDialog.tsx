@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { Trash2, X } from 'lucide-react'
+import { Eraser, Trash2, X } from 'lucide-react'
 import adminService, { type AdminUser, type CatalogCourseOccurrence } from '../../../api/services/adminService'
 import catalogService from '../../../api/services/catalogService'
 import useAdminUserScopes from '../../../hooks/admin/useAdminUserScopes'
@@ -16,6 +16,7 @@ import { CourseMenu, OccurrenceMenu } from './ScopePickers'
 type Props = {
   user: AdminUser | null
   onClose: () => void
+  onChanged?: () => Promise<unknown> | unknown
 }
 
 type DraftCourse = {
@@ -35,7 +36,7 @@ type DraftOccurrence = {
 
 const occurrenceKey = (occurrence: { id: number; year: number }) => `${occurrence.id}:${occurrence.year}`
 
-export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
+export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
   // Keep rendering the last user's content while the sheet animates out.
   const lastUserRef = useRef<AdminUser | null>(user)
   if (user) lastUserRef.current = user
@@ -103,6 +104,7 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
   const draftOccurrenceKeys = new Set((draftOccurrences ?? []).map((occurrence) => occurrenceKey(occurrence)))
   const initialCourseIds = new Set((scopes?.courses ?? []).map((course) => course.id))
   const initialOccurrenceKeys = new Set((scopes?.occurrences ?? []).map((occurrence) => occurrenceKey(occurrence)))
+  const hasDraftScopes = (draftCourses?.length ?? 0) + (draftOccurrences?.length ?? 0) > 0
 
   const pendingCount =
     [...initialCourseIds].filter((id) => !draftCourseIds.has(id)).length +
@@ -196,6 +198,7 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
         await operation()
       }
       await mutateScopes().catch(() => undefined)
+      await Promise.resolve(onChanged?.()).catch(() => undefined)
       toast({ title: 'Alterações guardadas.', variant: 'positive' })
       onClose()
     } catch (caughtError) {
@@ -224,11 +227,25 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
       }}
     >
       <Dialog.Content className="flex h-[min(85dvh,30rem)] flex-col overflow-hidden md:h-[30rem] md:max-w-lg">
-        <div className="flex shrink-0 items-start justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex shrink-0 flex-col gap-1">
+          <div className="flex items-start justify-between gap-3">
             <Dialog.Title className="pb-0 text-base font-semibold">Gerir escopos</Dialog.Title>
-            {displayUser && (
-              <Dialog.Description className="mt-0.5 flex flex-wrap items-center gap-1.5 pb-0 text-xs text-muted-foreground">
+            <Button
+              variant="ghost"
+              size="sm"
+              square
+              onClick={handleClose}
+              disabled={saving}
+              aria-label="Fechar"
+              title="Fechar"
+              className="-mt-1 -mr-1"
+            >
+              <X size={18} />
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            {displayUser ? (
+              <Dialog.Description className="flex min-w-0 flex-wrap items-center gap-1.5 pb-0 text-xs text-muted-foreground">
                 <span className="truncate">
                   {displayUser.name} ({displayUser.id})
                 </span>
@@ -236,20 +253,21 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
                   {ROLE_LABELS[displayUser.role]}
                 </Badge>
               </Dialog.Description>
+            ) : (
+              <span />
             )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleClearScopes}
+              disabled={saving || !draftsReady || !hasDraftScopes}
+              title="Limpar todos os escopos"
+              className="shrink-0 px-1.5 text-error hover:bg-error/10"
+            >
+              <Eraser size={14} />
+              Limpar escopos
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            square
-            onClick={handleClose}
-            disabled={saving}
-            aria-label="Fechar"
-            title="Fechar"
-            className="-mt-1 -mr-1"
-          >
-            <X size={18} />
-          </Button>
         </div>
 
         {isUserRole && (
@@ -425,20 +443,7 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
             </Tabs>
 
             <div className="mt-3 flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">{statusLabel}</p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleClearScopes}
-                  disabled={saving || (draftCourses.length === 0 && draftOccurrences.length === 0)}
-                  className="shrink-0 text-error hover:bg-error/10"
-                  title="Remover todos os escopos"
-                >
-                  <Trash2 size={14} />
-                  Limpar escopos
-                </Button>
-              </div>
+              <p className="text-xs text-muted-foreground">{statusLabel}</p>
               <div className="flex shrink-0 items-center justify-end gap-2">
                 <Button variant="destructive-outline" onClick={handleClose} disabled={saving}>
                   Cancelar
