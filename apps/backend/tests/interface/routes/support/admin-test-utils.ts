@@ -217,6 +217,37 @@ export function userWithRole(role: UserRole): AuthUser {
   return { ...ADMIN, role }
 }
 
+// A repository that fails if it is reached: auth/role guards must stop first.
+export const unreachableAdminUserRepository: AdminUserRepository = {
+  async list() {
+    throw new Error('the repository must not be called')
+  },
+  async exists() {
+    throw new Error('the repository must not be called')
+  },
+  async changeRole() {
+    throw new Error('the repository must not be called')
+  },
+  async listChanges() {
+    throw new Error('the repository must not be called')
+  },
+  async listAllChanges() {
+    throw new Error('the repository must not be called')
+  },
+  async grantCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async revokeCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async grantOccurrenceScope() {
+    throw new Error('the repository must not be called')
+  },
+  async revokeOccurrenceScope() {
+    throw new Error('the repository must not be called')
+  },
+}
+
 type AdminAppOptions = AdminScopeFixtures & {
   /** Role of the signed-in session. Defaults to `ADMIN`. */
   role?: UserRole
