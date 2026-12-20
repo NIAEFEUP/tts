@@ -127,6 +127,9 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         .first()
       if (!row) return { kind: 'not-found' }
 
+      const admin = await db.orm.public.User.where({ id: adminUserId }).select('id', 'role').first()
+      if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
+
       const options = await db.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
       const adminLinks = await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
       if (
@@ -153,6 +156,18 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
           .first()
         if (!row) return { kind: 'not-found' }
 
+        // Lock the acting admin and the student together in ascending id order.
+        // Concurrent demotion, scope revocation and role/scope changes lock
+        // users in the same global order, so the decision cannot commit after
+        // losing authority and two cross-scoped decisions cannot deadlock.
+        const lockedUsers = await tx.orm.public.User.where((user) => user.id.in([adminUserId, row.userId]))
+          .orderBy((user) => user.id.asc())
+          .forNoKeyUpdate()
+          .select('id', 'role', 'enrollmentsSyncedAt')
+          .all()
+        const admin = lockedUsers.find((user) => user.id === adminUserId)
+        if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
+
         const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
         const adminLinks = await tx.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
         if (
@@ -170,14 +185,11 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         if (!isDecidable(row)) return { kind: 'not-pending' }
 
         // Serialize with first-visit auto-sync and manual refreshes for this
-        // student. Locking the user row here (before the existing-enrollment
-        // read below) makes either writer observe the other's committed rows,
-        // so an enrolling acceptance cannot add a second class to an
+        // student. The user row was locked above (before the existing-enrollment
+        // read below), so either writer observes the other's committed rows,
+        // and an enrolling acceptance cannot add a second class to an
         // occurrence that a concurrent backfill just filled.
-        const user = await tx.orm.public.User.where({ id: row.userId })
-          .forNoKeyUpdate()
-          .select('id', 'enrollmentsSyncedAt')
-          .first()
+        const user = lockedUsers.find((lockedUser) => lockedUser.id === row.userId)
         if (!user) throw new Error(`User ${row.userId} not found`)
 
         // A student with rows but no marker is still initialized (hasSyncedEnrollments
@@ -254,6 +266,10 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
           .select(...REQUEST_COLUMNS)
           .first()
         if (!row) return { kind: 'not-found' }
+
+        // Same lock as accept: serialize with role demotion and scope revocation.
+        const admin = await tx.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id', 'role').first()
+        if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
 
         const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
         const adminLinks = await tx.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()

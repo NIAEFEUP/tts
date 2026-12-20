@@ -73,11 +73,65 @@ model User {
   exchangeParticipations ExchangeParticipant[]
   enrollmentRequests     EnrollmentRequest[]
   sessions               Session[]
+  adminChangesReceived   UserAdminChange[]     @relation("UserAdminChangesReceived")
+  adminChangesMade       UserAdminChange[]     @relation("UserAdminChangesMade")
   adminCourses           AdminCourse[]
   adminOccurrences       AdminOccurrence[]
   courseMetadata         StudentCourseMetadata[]
   plannerStates          PlannerState[]
   exchangeCycleAdminActions ExchangeCycleAdminAction[]
+}
+
+// Append-only audit trail for superuser user administration: global role
+// changes and course/occurrence admin-scope grants/revocations. Every
+// successful mutation writes one immutable row in the same transaction as the
+// role/scope write. Rows are never updated or deleted; both FKs are Restrict so
+// an audit row cannot silently lose its actor (`changedById`) or subject
+// (`userId`). `kind` selects which nullable columns carry the payload:
+//   ROLE             fromRole -> toRole (action, course/occurrence null)
+//   COURSE_SCOPE     action GRANT/REVOKE, courseId
+//   OCCURRENCE_SCOPE action GRANT/REVOKE, occurrenceId + occurrenceYear
+// Reads order by (createdAt, id).
+enum UserAdminChangeKind {
+  ROLE
+  COURSE_SCOPE
+  OCCURRENCE_SCOPE
+}
+
+enum UserAdminChangeAction {
+  GRANT
+  REVOKE
+}
+
+model UserAdminChange {
+  id             String                 @id @default(uuid())
+  userId         String
+  user           User                   @relation("UserAdminChangesReceived", fields: [userId], references: [id], onDelete: Restrict)
+  changedById    String
+  changedBy      User                   @relation("UserAdminChangesMade", fields: [changedById], references: [id], onDelete: Restrict)
+  kind           UserAdminChangeKind
+  action         UserAdminChangeAction?
+  fromRole       UserRole?
+  toRole         UserRole?
+  courseId       Int?
+  occurrenceId   Int?
+  occurrenceYear Int?
+  createdAt      DateTime               @default(now())
+
+  @@index([userId, createdAt])
+  @@index([changedById, createdAt])
+  @@check(
+    expression: "kind <> 'ROLE' OR (action IS NULL AND \"fromRole\" IS NOT NULL AND \"toRole\" IS NOT NULL AND \"courseId\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
+    name: "UserAdminChange_role_payload_check"
+  )
+  @@check(
+    expression: "kind <> 'COURSE_SCOPE' OR (action IS NOT NULL AND \"courseId\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
+    name: "UserAdminChange_course_payload_check"
+  )
+  @@check(
+    expression: "kind <> 'OCCURRENCE_SCOPE' OR (action IS NOT NULL AND \"occurrenceId\" IS NOT NULL AND \"occurrenceYear\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"courseId\" IS NULL)",
+    name: "UserAdminChange_occurrence_payload_check"
+  )
 }
 
 // Opaque random token in an httpOnly cookie. Chosen over JWT so sessions are
