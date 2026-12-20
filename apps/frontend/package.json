@@ -61,7 +61,7 @@
     "esbuild": "^0.28.2",
     "html-to-image": "^1.11.11",
     "js-cookie": "^3.0.5",
-    "lucide-react": "^0.577.0",
+    "lucide-react": "^1.94.0",
     "motion": "^12.35.1",
     "node-fetch": "^3.2.8",
     "plausible-tracker": "^0.3.9",
