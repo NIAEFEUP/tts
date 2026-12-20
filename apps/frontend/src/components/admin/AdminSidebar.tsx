@@ -78,7 +78,7 @@ export const AdminSidebar = () => {
         </Button>
       </SidebarFooter>
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <Dialog.Content className="w-full max-w-88 p-5">
+        <Dialog.Content>
           <Dialog.Title>Sair</Dialog.Title>
           <Dialog.Description>Tem a certeza que deseja sair?</Dialog.Description>
           <Dialog.Actions className="mt-2 flex justify-center gap-4">

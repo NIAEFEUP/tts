@@ -182,9 +182,19 @@
   html {
     @apply scroll-smooth;
 
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklab, var(--color-foreground) 30%, transparent) transparent;
+  }
+
+  button,
+  [role='button'],
+  a {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   ::-webkit-scrollbar {

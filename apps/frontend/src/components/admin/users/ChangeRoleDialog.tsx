@@ -66,7 +66,7 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
         if (!open) handleClose()
       }}
     >
-      <Dialog.Content className="w-full max-w-md p-5 md:max-w-md">
+      <Dialog.Content className="md:max-w-md">
         <Dialog.Title>{actionLabel}</Dialog.Title>
         {pending && (
           <Dialog.Description>

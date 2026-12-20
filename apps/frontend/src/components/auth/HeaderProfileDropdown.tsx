@@ -66,7 +66,7 @@ export const HeaderProfileDropdown = () => {
         </div>
       </Popover.Content>
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <Dialog.Content className="max-w-88 p-5">
+        <Dialog.Content className="max-w-88">
           <Dialog.Title>Sair</Dialog.Title>
           <Dialog.Description>Tem a certeza que deseja sair?</Dialog.Description>
           <Dialog.Actions className="justify-center">
