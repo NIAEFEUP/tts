@@ -1,0 +1,245 @@
+[
+  {
+    "id": "table.UserRoleChange",
+    "label": "Create table \"UserRoleChange\"",
+    "summary": "Creates table \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"UserRoleChange\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"UserRoleChange\"",
+        "sql": "CREATE TABLE \"public\".\"UserRoleChange\" (\n  \"changedById\" text NOT NULL,\n  \"createdAt\" timestamptz DEFAULT (now()) NOT NULL,\n  \"fromRole\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"toRole\" text NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"UserRoleChange_fromRole_check_8a968ca6\" CHECK (\"fromRole\" IN ('USER', 'ADMIN', 'SUPERUSER')),\n  CONSTRAINT \"UserRoleChange_toRole_check_22602f05\" CHECK (\"toRole\" IN ('USER', 'ADMIN', 'SUPERUSER'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"UserRoleChange\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange\""]
+      }
+    ]
+  },
+  {
+    "id": "index.UserRoleChange.UserRoleChange_changedById_createdAt_idx_21dfd83a",
+    "label": "Create index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" on \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserRoleChange_changedById_createdAt_idx_21dfd83a",
+        "table": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_changedById_createdAt_idx_21dfd83a\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\"",
+        "sql": "CREATE INDEX \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" ON \"public\".\"UserRoleChange\" (\"changedById\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_changedById_createdAt_idx_21dfd83a\""]
+      }
+    ]
+  },
+  {
+    "id": "index.UserRoleChange.UserRoleChange_changedById_idx_d6e6aadb",
+    "label": "Create index \"UserRoleChange_changedById_idx_d6e6aadb\" on \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserRoleChange_changedById_idx_d6e6aadb",
+        "table": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_changedById_idx_d6e6aadb\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_changedById_idx_d6e6aadb\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"UserRoleChange_changedById_idx_d6e6aadb\"",
+        "sql": "CREATE INDEX \"UserRoleChange_changedById_idx_d6e6aadb\" ON \"public\".\"UserRoleChange\" (\"changedById\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserRoleChange_changedById_idx_d6e6aadb\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_changedById_idx_d6e6aadb\""]
+      }
+    ]
+  },
+  {
+    "id": "index.UserRoleChange.UserRoleChange_userId_createdAt_idx_f726f04a",
+    "label": "Create index \"UserRoleChange_userId_createdAt_idx_f726f04a\" on \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserRoleChange_userId_createdAt_idx_f726f04a",
+        "table": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_userId_createdAt_idx_f726f04a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_userId_createdAt_idx_f726f04a\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"UserRoleChange_userId_createdAt_idx_f726f04a\"",
+        "sql": "CREATE INDEX \"UserRoleChange_userId_createdAt_idx_f726f04a\" ON \"public\".\"UserRoleChange\" (\"userId\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserRoleChange_userId_createdAt_idx_f726f04a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_userId_createdAt_idx_f726f04a\""]
+      }
+    ]
+  },
+  {
+    "id": "index.UserRoleChange.UserRoleChange_userId_idx_a489d58a",
+    "label": "Create index \"UserRoleChange_userId_idx_a489d58a\" on \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserRoleChange_userId_idx_a489d58a",
+        "table": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_userId_idx_a489d58a\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"UserRoleChange_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"UserRoleChange_userId_idx_a489d58a\" ON \"public\".\"UserRoleChange\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserRoleChange_userId_idx_a489d58a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_userId_idx_a489d58a\""]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.UserRoleChange.UserRoleChange_userId_fkey",
+    "label": "Add foreign key \"UserRoleChange_userId_fkey\" on \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "UserRoleChange_userId_fkey",
+        "table": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"UserRoleChange_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_userId_fkey", "public", "\"public\".\"UserRoleChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"UserRoleChange_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserRoleChange\"\nADD CONSTRAINT \"UserRoleChange_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"UserRoleChange_userId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_userId_fkey", "public", "\"public\".\"UserRoleChange\""]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.UserRoleChange.UserRoleChange_changedById_fkey",
+    "label": "Add foreign key \"UserRoleChange_changedById_fkey\" on \"UserRoleChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "UserRoleChange_changedById_fkey",
+        "table": "UserRoleChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"UserRoleChange_changedById_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_changedById_fkey", "public", "\"public\".\"UserRoleChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"UserRoleChange_changedById_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserRoleChange\"\nADD CONSTRAINT \"UserRoleChange_changedById_fkey\"\nFOREIGN KEY (\"changedById\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"UserRoleChange_changedById_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_changedById_fkey", "public", "\"public\".\"UserRoleChange\""]
+      }
+    ]
+  }
+]
