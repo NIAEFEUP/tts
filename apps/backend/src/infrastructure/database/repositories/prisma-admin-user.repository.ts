@@ -121,10 +121,14 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
 
   async function applyScopeChange(input: ScopeChangeInput): Promise<UserScopeMutationOutcome> {
     return db.transaction(async (tx): Promise<UserScopeMutationOutcome> => {
-      // Serialize with role changes (which take the same superuser-row locks in
-      // the same order) so a grant/revoke cannot commit after its actor was
-      // demoted, nor can a concurrent demotion deadlock with it.
-      await tx.orm.public.User.where({ role: 'SUPERUSER' })
+      // Serialize with role changes and enrollment decisions by locking every
+      // involved user row in ascending id order. The set includes all current
+      // superusers so a grant/revoke cannot commit after its actor was
+      // demoted, and the actor/target so the same global order holds across
+      // paths (and prevents deadlocks).
+      await tx.orm.public.User.where((user) =>
+        or(user.role.eq('SUPERUSER'), user.id.in([input.actorId, input.targetUserId])),
+      )
         .orderBy((user) => user.id.asc())
         .forNoKeyUpdate()
         .select('id')
@@ -280,17 +284,22 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
       const { actorId, targetUserId, role } = input
 
       return db.transaction(async (tx) => {
-        // Serialize every role change on the current superuser rows, locked in
-        // a deterministic order so two demotions cannot deadlock. Two
-        // concurrent demotions of different superusers then run one after the
-        // other, and the second re-reads the remaining superuser count.
-        // FOR NO KEY UPDATE still conflicts with another role change's lock,
-        // but not with the FOR KEY SHARE taken by FK checks on these users.
-        const superusers = await tx.orm.public.User.where({ role: 'SUPERUSER' })
+        // Serialize every role change on the current superuser rows plus the
+        // actor and target, all locked in ascending id order so paths that
+        // lock multiple users (role changes, scope changes, enrollment
+        // decisions) cannot deadlock. Two concurrent demotions of different
+        // superusers then run one after the other, and the second re-reads the
+        // remaining superuser count. FOR NO KEY UPDATE still conflicts with
+        // another role change's lock, but not with the FOR KEY SHARE taken by
+        // FK checks on these users.
+        const lockedSuperusers = await tx.orm.public.User.where((user) =>
+          or(user.role.eq('SUPERUSER'), user.id.in([actorId, targetUserId])),
+        )
           .orderBy((user) => user.id.asc())
           .forNoKeyUpdate()
-          .select('id')
+          .select('id', 'role')
           .all()
+        const superuserCount = lockedSuperusers.filter((user) => user.role === 'SUPERUSER').length
 
         const actor = await tx.orm.public.User.where({ id: actorId }).select('role').first()
         if (!actor) throw new Error(`User ${actorId} not found`)
@@ -307,7 +316,7 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
           targetUserId,
           fromRole: target.role,
           toRole: role,
-          superuserCount: superusers.length,
+          superuserCount,
         })
         if (decision.kind === 'rejected') return { kind: decision.reason }
 

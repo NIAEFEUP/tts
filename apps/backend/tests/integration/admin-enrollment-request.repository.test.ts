@@ -96,12 +96,12 @@ describeDb('admin enrollment request repository against the database', () => {
 
   beforeEach(async () => {
     await db.orm.public.EnrollmentRequest.where((request) =>
-      request.userId.in([STUDENT_ID, OTHER_STUDENT_ID]),
+      request.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
     await db.orm.public.Enrollment.where((enrollment) =>
-      enrollment.userId.in([STUDENT_ID, OTHER_STUDENT_ID]),
+      enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
-    await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
     await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID])).deleteAll()
 
     await createTestUsers([
@@ -121,12 +121,12 @@ describeDb('admin enrollment request repository against the database', () => {
 
   afterAll(async () => {
     await db.orm.public.EnrollmentRequest.where((request) =>
-      request.userId.in([STUDENT_ID, OTHER_STUDENT_ID]),
+      request.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
     await db.orm.public.Enrollment.where((enrollment) =>
-      enrollment.userId.in([STUDENT_ID, OTHER_STUDENT_ID]),
+      enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
-    await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
     await deleteTestUsers([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID])
   })
 
@@ -534,6 +534,33 @@ describeDb('admin enrollment request repository against the database', () => {
 
     expect(await adminRepository.acceptForAdmin(ADMIN_ID, 'req-done')).toEqual({ kind: 'not-pending' })
     expect(await adminRepository.rejectForAdmin(ADMIN_ID, 'req-done')).toEqual({ kind: 'not-pending' })
+  })
+
+  it('accepts cross-scoped admin requests concurrently without deadlocking', async () => {
+    await db.orm.public.User.where({ id: OTHER_STUDENT_ID }).update({ role: 'ADMIN' })
+    await db.orm.public.AdminOccurrence.create({
+      userId: OTHER_STUDENT_ID,
+      occurrenceId: scopeOccurrence.id,
+      occurrenceYear: scopeOccurrence.year,
+    })
+    await addRequest({
+      id: 'req-from-other-admin',
+      userId: OTHER_STUDENT_ID,
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-from-admin',
+      userId: ADMIN_ID,
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+
+    const [first, second] = await Promise.all([
+      adminRepository.acceptForAdmin(ADMIN_ID, 'req-from-other-admin'),
+      adminRepository.acceptForAdmin(OTHER_STUDENT_ID, 'req-from-admin'),
+    ])
+
+    expect(first.kind).toBe('ok')
+    expect(second.kind).toBe('ok')
   })
 
   it('rejects a pending request without touching enrollments, and the decision is final', async () => {
