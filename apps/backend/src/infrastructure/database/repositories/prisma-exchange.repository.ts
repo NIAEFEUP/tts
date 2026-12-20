@@ -540,6 +540,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           .first()
         if (!participant) return { kind: 'token-not-found' }
         if (participant.acceptedAt !== null) return { kind: 'token-used' }
+        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
 
         const now = Temporal.Now.instant()
         if (now.epochMilliseconds >= credential.expiresAt) {
@@ -550,7 +551,6 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
           return { kind: 'token-expired', exchangeId: source.requestId }
         }
-        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })
           .select('status')

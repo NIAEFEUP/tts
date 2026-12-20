@@ -113,20 +113,23 @@ export type DraftMove = {
   toClassName: string
 }
 
-/** Open marketplace offers that make the opposite move of one the student is about to request. */
-const getReverseOffers = async (moves: readonly DraftMove[]): Promise<MarketplaceOffer[]> => {
-  const pages = await Promise.all(
-    moves.map(async ({ occurrenceId, acronym, fromClassId, toClassName }) => {
-      const { data } = await getMarketplace({
-        limit: 100,
-        courseUnitNameFilter: [occurrenceId],
-        classesFilter: new Map([[acronym, new Set([toClassName])]]),
-      })
-      return data.filter((offer) => offer.toClassId === fromClassId)
-    }),
-  )
-
-  return pages.flat()
+/** Open marketplace offers that make the opposite move, from the newest page that has any. */
+const getReverseOffers = async ({
+  occurrenceId,
+  acronym,
+  fromClassId,
+  toClassName,
+}: DraftMove): Promise<MarketplaceOffer[]> => {
+  for (let page = 1; ; page++) {
+    const { data, page: pageInfo } = await getMarketplace({
+      page,
+      limit: 100,
+      courseUnitNameFilter: [occurrenceId],
+      classesFilter: new Map([[acronym, new Set([toClassName])]]),
+    })
+    const offers = data.filter((offer) => offer.toClassId === fromClassId)
+    if (offers.length > 0 || !pageInfo.has_next) return offers
+  }
 }
 
 const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear()): Promise<ExchangeMetadata> => {
@@ -242,14 +245,11 @@ const claimOffer = async (id: string) => {
   return data
 }
 
-const revalidateExchangeRequest = async (exchangeRequestId: string) => {
-  return fetch(`${api.BACKEND_URL}/exchange/${exchangeRequestId}/revalidate/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
+/** Checks the swap against current enrollments. When `valid` is false, the backend has cancelled it. */
+const revalidate = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).revalidate.post()
+  if (error) throwExchangeError(error)
+  return data
 }
 
 const exchangeRequestService = {
@@ -266,8 +266,8 @@ const exchangeRequestService = {
   withdrawClaim,
   acceptExchange,
   claimOffer,
+  revalidate,
   isDirectExchange,
-  revalidateExchangeRequest,
 }
 
 export default exchangeRequestService

@@ -850,6 +850,8 @@ describeDb('exchange repository against the database', () => {
     const token = await registerVerification(cycle.id, SECOND_USER_ID)
     await exchanges.cancelOffer({ offerId: offer.id, reason: 'test' })
     expect(await verify(token)).toEqual({ kind: 'cycle-unavailable' })
+    const expiredAfterCancel = await registerVerification(cycle.id, SECOND_USER_ID, new Date('2000-01-01'))
+    expect(await verify(expiredAfterCancel)).toEqual({ kind: 'cycle-unavailable' })
     expect((await itemRows(cycle.id)).every((item) => item.status === 'CANCELLED' && item.acceptedAt === null)).toBe(
       true,
     )

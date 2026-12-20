@@ -1440,7 +1440,9 @@ A replay leaves timestamps and statuses unchanged.
 
 An expired link also returns `exchangeId`, the offer behind the cycle, for
 [`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate), which requires
-a session. No other error includes it:
+a session. A cancelled swap answers `409 verification-cycle-unavailable` even
+after the link expires, because there is nothing left to revalidate. No other
+error includes `exchangeId`:
 
 ```json
 {
