@@ -63,7 +63,7 @@ describe('exchange verification routes', () => {
 
   it('names the exchange behind an expired link so it can be revalidated', async () => {
     const { post } = createExchangesApp({
-      verifyCycleParticipant: async () => ({ kind: 'token-expired', exchangeId: 'offer-1' }),
+      verifyCycleParticipant: async () => ({ kind: 'token-expired', exchangeId: 'offer-1', cycleId: 'cycle-offer-1' }),
     })
 
     const response = await post(path, { authenticated: false, body: { token } })
@@ -73,6 +73,7 @@ describe('exchange verification routes', () => {
       error: 'The exchange verification token has expired',
       code: 'verification-token-expired',
       exchangeId: 'offer-1',
+      cycleId: 'cycle-offer-1',
     })
   })
 })

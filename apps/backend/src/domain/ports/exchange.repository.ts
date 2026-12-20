@@ -237,6 +237,8 @@ export type WithdrawClaimOutcome =
 export type AcceptCycleRequest = {
   offerId: string
   userId: string
+  /** When set, only this cycle is accepted, even if another claim has replaced it. */
+  cycleId?: string
 }
 
 export type AcceptCycleOutcome =
@@ -244,6 +246,8 @@ export type AcceptCycleOutcome =
   | { kind: 'accepted'; cycle: ExchangeCycle }
   | { kind: 'offer-not-found' }
   | { kind: 'no-live-cycle' }
+  /** The live cycle is not the requested `cycleId`, so nothing was written. */
+  | { kind: 'claim-changed' }
   | { kind: 'not-participant' }
 
 export type ExchangeVerificationCredential = {
@@ -255,8 +259,8 @@ export type ExchangeVerificationCredential = {
 export type VerifyExchangeOutcome =
   | { kind: 'verified' }
   | { kind: 'token-not-found' }
-  /** Carries the offer behind the cycle, so the recipient can revalidate the swap. */
-  | { kind: 'token-expired'; exchangeId: string }
+  /** Names the offer and the cycle behind the link, so the recipient can revalidate that exact swap. */
+  | { kind: 'token-expired'; exchangeId: string; cycleId: string }
   | { kind: 'token-used' }
   | { kind: 'cycle-unavailable' }
 /**

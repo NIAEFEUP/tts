@@ -246,4 +246,15 @@ describe('exchange revalidate routes', () => {
     expect(status).toBe(404)
     expect(body).toMatchObject({ code: 'not-found' })
   })
+
+  it('revalidates only the swap the caller names', async () => {
+    const { post, store } = revalidateApp()
+
+    expect(await post(`${REVALIDATE_PATH}?cycleId=replaced-cycle`)).toMatchObject({
+      status: 409,
+      body: { code: 'claim-changed' },
+    })
+    expect(store.get('offer-1')?.cycle).toMatchObject({ status: 'PENDING', lastValidatedAt: null })
+    expect((await post(`${REVALIDATE_PATH}?cycleId=cycle-offer-1`)).status).toBe(200)
+  })
 })

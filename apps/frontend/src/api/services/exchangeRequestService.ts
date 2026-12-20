@@ -196,6 +196,8 @@ export type VerifyResult = {
   expired: boolean
   /** The offer to revalidate. Only an expired link has one. */
   exchange_id?: string
+  /** The swap the link was sent for, which the offer may no longer hold. */
+  cycle_id?: string
 }
 
 /** Confirms the recipient's side of a swap with the token of their email link. Works without a session. */
@@ -203,7 +205,10 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
   const { error } = await client.v1.exchanges.verify.post({ token })
   if (!error) return { verified: true, expired: false }
 
-  if (error.status === 410) return { verified: false, expired: true, exchange_id: error.value.exchangeId }
+  if (error.status === 410) {
+    const { exchangeId, cycleId } = error.value
+    return { verified: false, expired: true, exchange_id: exchangeId, cycle_id: cycleId }
+  }
 
   switch (readEdenError(error)?.code) {
     // The recipient had already confirmed, e.g. by opening the link twice.
@@ -231,9 +236,9 @@ const withdrawClaim = async (id: string) => {
   return data
 }
 
-/** Accepts the session user's side of the swap the offer produced. */
-const acceptExchange = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).accept.post()
+/** Accepts the session user's side of the swap the offer produced, or only of `cycleId` when given. */
+const acceptExchange = async (id: string, cycleId?: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).accept.post(undefined, { query: { cycleId } })
   if (error) throwExchangeError(error)
   return data
 }
@@ -246,8 +251,8 @@ const claimOffer = async (id: string) => {
 }
 
 /** Checks the swap against current enrollments. When `valid` is false, the backend has cancelled it. */
-const revalidate = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).revalidate.post()
+const revalidate = async (id: string, cycleId?: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).revalidate.post(undefined, { query: { cycleId } })
   if (error) throwExchangeError(error)
   return data
 }

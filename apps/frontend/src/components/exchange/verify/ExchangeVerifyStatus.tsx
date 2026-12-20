@@ -10,6 +10,7 @@ type Props = {
   verified: boolean
   expired: boolean
   exchange_id?: string
+  cycle_id?: string
 }
 
 /**
@@ -19,7 +20,7 @@ type Props = {
  * An expired token stays expired, so revalidating moves the page on by itself: a swap that still
  * holds can be confirmed here through the session, and one that does not is already cancelled.
  */
-export const ExchangeVerifyStatus = ({ verified, expired, exchange_id }: Props) => {
+export const ExchangeVerifyStatus = ({ verified, expired, exchange_id, cycle_id }: Props) => {
   const navigate = useNavigate()
   const { signedIn } = useContext(SessionContext)
   const [outcome, setOutcome] = useState<'valid' | 'cancelled' | 'confirmed' | null>(null)
@@ -38,13 +39,13 @@ export const ExchangeVerifyStatus = ({ verified, expired, exchange_id }: Props) 
 
   const handleRevalidate = () =>
     submit(async () => {
-      const { valid } = await exchangeRequestService.revalidate(exchange_id)
+      const { valid } = await exchangeRequestService.revalidate(exchange_id, cycle_id)
       return valid ? 'valid' : 'cancelled'
     }, 'Erro ao revalidar a troca.')
 
   const handleConfirm = () =>
     submit(async () => {
-      await exchangeRequestService.acceptExchange(exchange_id)
+      await exchangeRequestService.acceptExchange(exchange_id, cycle_id)
       return 'confirmed'
     }, 'Erro ao confirmar a troca.')
 

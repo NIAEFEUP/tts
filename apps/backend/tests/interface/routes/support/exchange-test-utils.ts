@@ -308,6 +308,7 @@ export function createExchangesApp({
 
       const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
       if (!cycle) return { kind: 'no-live-cycle' }
+      if (input.cycleId !== undefined && cycle.id !== input.cycleId) return { kind: 'claim-changed' }
 
       const own = cycle.items.filter((item) => item.userId === input.userId)
       if (own.length === 0) return { kind: 'not-participant' }

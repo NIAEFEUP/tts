@@ -501,6 +501,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
         const live = await lockLiveCycle(tx, offer.id)
         if (!live) return { kind: 'no-live-cycle' }
+        if (input.cycleId !== undefined && live.id !== input.cycleId) return { kind: 'claim-changed' }
 
         const participant = await tx.orm.public.ExchangeParticipant.where({ cycleId: live.id, userId: input.userId })
           .select('userId')
@@ -549,7 +550,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
             .first()
           if (!source) throw new Error(`Exchange cycle ${cycle.id} has no source offer`)
 
-          return { kind: 'token-expired', exchangeId: source.requestId }
+          return { kind: 'token-expired', exchangeId: source.requestId, cycleId: cycle.id }
         }
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })

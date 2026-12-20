@@ -1339,7 +1339,9 @@ replaced cannot cancel the new claimer's swap.
 
 ### `POST /exchanges/:id/accept`
 
-Accepts the caller's side of the swap the offer produced. There is no body.
+Accepts the caller's side of the swap the offer produced. There is no body. The
+optional `cycleId` query parameter names the swap to accept; if another claim has
+replaced it, the route answers `409 claim-changed` and changes nothing.
 Only the creator or the claimer/assignee may accept; admins cannot accept on a
 student's behalf.
 
@@ -1438,17 +1440,19 @@ A current link returns `409 verification-token-used` if its recipient already
 accepted, including through their session, even after expiry or cancellation.
 A replay leaves timestamps and statuses unchanged.
 
-An expired link also returns `exchangeId`, the offer behind the cycle, for
-[`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate), which requires
-a session. A cancelled swap answers `409 verification-cycle-unavailable` even
+An expired link also returns `exchangeId`, the offer behind the cycle, and
+`cycleId`, the swap the link was sent for. Pass both to
+[`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate) and then
+[`POST /exchanges/:id/accept`](#post-exchangesidaccept), which require a session. A cancelled swap answers `409 verification-cycle-unavailable` even
 after the link expires, because there is nothing left to revalidate. No other
-error includes `exchangeId`:
+error includes these ids:
 
 ```json
 {
   "error": "The exchange verification token has expired",
   "code": "verification-token-expired",
-  "exchangeId": "975d5855-723d-4b8d-bd07-9c3975b35ef2"
+  "exchangeId": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+  "cycleId": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10"
 }
 ```
 
@@ -1463,7 +1467,9 @@ error includes `exchangeId`:
 ### `POST /exchanges/:id/revalidate`
 
 Re-checks the swap that a claimed offer (or an admin assignment) materialised
-against the participants' **current enrollments**. There is no body.
+against the participants' **current enrollments**. There is no body. The optional
+`cycleId` query parameter works as in
+[accept](#post-exchangesidaccept).
 
 `:id` is the **offer** id even though the check is cycle-level: an offer that
 was never claimed has no swap to validate. The participants (creator and

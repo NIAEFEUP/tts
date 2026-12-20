@@ -16,7 +16,7 @@ import { Button } from '../components/ui/new/button'
  */
 const ExchangeVerifyPage = () => {
   const token = useLocation().hash.slice(1)
-  const { verified, expired, loading, exchange_id, error, mutate } = useExchangeVerify(token)
+  const { verified, expired, loading, exchange_id, cycle_id, error, mutate } = useExchangeVerify(token)
 
   return (
     <div className="flex flex-col grow items-center justify-center min-h-screen mb-48">
@@ -32,7 +32,13 @@ const ExchangeVerifyPage = () => {
           </Button>
         </div>
       ) : (
-        <ExchangeVerifyStatus verified={verified} expired={expired} exchange_id={exchange_id} />
+        <ExchangeVerifyStatus
+          key={token}
+          verified={verified}
+          expired={expired}
+          exchange_id={exchange_id}
+          cycle_id={cycle_id}
+        />
       )}
     </div>
   )

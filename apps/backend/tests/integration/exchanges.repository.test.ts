@@ -699,6 +699,23 @@ describeDb('exchange repository against the database', () => {
     expect(await exchangeTableCounts()).toEqual(before)
   })
 
+  it('refuses to accept a swap that replaced the one the caller named', async () => {
+    const { offer, cycle: first } = await createClaimedOffer()
+    await exchanges.withdrawClaim({ offerId: offer.id, reason: 'test', cycleId: first.id })
+    const reclaimed = await exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    if (reclaimed.kind !== 'created') throw new Error(`Could not reclaim offer: ${reclaimed.kind}`)
+
+    const accept = (cycleId: string) => exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID, cycleId })
+
+    expect(await accept(first.id)).toEqual({ kind: 'claim-changed' })
+    expect((await itemRows(reclaimed.cycle.id)).every((item) => item.status === 'PENDING')).toBe(true)
+    expect(await accept(reclaimed.cycle.id)).toMatchObject({ kind: 'accepted', cycle: { id: reclaimed.cycle.id } })
+  })
+
   it('accepts one side, mirroring the timestamp on the participant, and keeps the cycle pending', async () => {
     const { offer, cycle } = await createClaimedOffer()
 
@@ -844,7 +861,7 @@ describeDb('exchange repository against the database', () => {
     const otherRecipient = Buffer.from(TEST_USER_ID, 'utf8').toString('base64url')
     expect(await verify(`${secret}.${otherRecipient}.${expiry}`)).toEqual({ kind: 'token-not-found' })
     expect(await verify(`${secret}.${recipient}.4102444800000`)).toEqual({ kind: 'token-not-found' })
-    expect(await verify(expiredToken)).toEqual({ kind: 'token-expired', exchangeId: offer.id })
+    expect(await verify(expiredToken)).toEqual({ kind: 'token-expired', exchangeId: offer.id, cycleId: cycle.id })
     expect(await itemRows(cycle.id)).toEqual(before)
 
     const token = await registerVerification(cycle.id, SECOND_USER_ID)

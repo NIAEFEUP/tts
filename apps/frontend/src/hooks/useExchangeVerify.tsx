@@ -16,6 +16,7 @@ export default (token: string) => {
     verified: data?.verified ?? false,
     expired: data?.expired ?? false,
     exchange_id: data?.exchange_id,
+    cycle_id: data?.cycle_id,
     error,
     loading: isValidating,
     mutate,

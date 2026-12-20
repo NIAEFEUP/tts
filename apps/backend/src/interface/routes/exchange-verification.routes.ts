@@ -33,6 +33,7 @@ export const exchangeVerificationRoutes = new Elysia<'/v1/exchanges', ExchangeVe
             error: 'The exchange verification token has expired',
             code: 'verification-token-expired',
             exchangeId: result.exchangeId,
+            cycleId: result.cycleId,
           })
         case 'token-used':
           throw new HttpError('verification-token-used', 'This participation has already been confirmed', 409)
@@ -46,7 +47,7 @@ export const exchangeVerificationRoutes = new Elysia<'/v1/exchanges', ExchangeVe
         200: t.Object({ verified: t.Literal(true) }),
         404: 'ApiError',
         409: 'ApiError',
-        410: t.Object({ error: t.String(), code: t.String(), exchangeId: t.String() }),
+        410: t.Object({ error: t.String(), code: t.String(), exchangeId: t.String(), cycleId: t.String() }),
         422: 'ApiError',
       },
       detail: { tags: ['exchanges'], summary: 'Confirm participation using an email link' },
