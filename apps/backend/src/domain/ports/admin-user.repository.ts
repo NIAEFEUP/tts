@@ -16,10 +16,21 @@ export type AdminUserFilters = {
   pageSize: number
   /** Case-insensitive match on NMEC, name or email. */
   search?: string
+  /** Restrict the page to users with any of these roles. */
+  roles?: UserRole[]
+}
+
+export type AdminUserScopeCounts = {
+  courses: number
+  occurrences: number
+}
+
+export type AdminUserListItem = AdminUser & {
+  scopeCounts: AdminUserScopeCounts
 }
 
 export type AdminUserPage = {
-  users: AdminUser[]
+  users: AdminUserListItem[]
   page: number
   pageSize: number
   total: number

@@ -6,7 +6,7 @@ import { createGetUserScopes } from '@/application/use-cases/admin/get-user-scop
 import { createListUserChanges } from '@/application/use-cases/admin/list-user-changes'
 import { createListUsers } from '@/application/use-cases/admin/list-users'
 import { createGrantOccurrenceScope, createRevokeOccurrenceScope } from '@/application/use-cases/admin/occurrence-scope'
-import { isSuperuser } from '@/core/auth/user'
+import { isSuperuser, type UserRole } from '@/core/auth/user'
 import type { AdminUserRepository, UserScopeMutationOutcome } from '@/domain/ports/admin-user.repository'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
@@ -15,7 +15,11 @@ import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middle
 import { apiError } from '@/interface/middleware/error-handler'
 import { role } from '@/interface/routes/session/session.schemas'
 import { courseSchema, occurrenceWithUnitSchema } from '@/interface/routes/catalog.schemas'
-import { toAdminUserResponse, toUserAdminChangeResponse } from '@/interface/routes/admin/admin-users.presenter'
+import {
+  toAdminUserListItemResponse,
+  toAdminUserResponse,
+  toUserAdminChangeResponse,
+} from '@/interface/routes/admin/admin-users.presenter'
 
 type AdminUsersDependencies = {
   decorator: {
@@ -41,8 +45,20 @@ const adminUserSchema = t.Object({
   createdAt: t.String({ format: 'date-time' }),
 })
 
+const adminUserListItemSchema = t.Object({
+  id: t.String(),
+  name: t.String(),
+  email: t.Union([t.String(), t.Null()]),
+  role,
+  createdAt: t.String({ format: 'date-time' }),
+  scopeCounts: t.Object({
+    courses: t.Integer(),
+    occurrences: t.Integer(),
+  }),
+})
+
 const adminUserPageSchema = t.Object({
-  users: t.Array(adminUserSchema),
+  users: t.Array(adminUserListItemSchema),
   page: t.Integer(),
   pageSize: t.Integer(),
   total: t.Integer(),
@@ -96,7 +112,11 @@ const adminUsersQuerySchema = t.Object({
   page: t.Optional(t.Integer({ minimum: 1, default: 1 })),
   page_size: t.Optional(t.Integer({ minimum: 1, maximum: 100, default: 20 })),
   search: t.Optional(t.String()),
+  roles: t.Optional(t.String({ pattern: '^(USER|ADMIN|SUPERUSER)(,(USER|ADMIN|SUPERUSER))*$' })),
 })
+
+const parseRoles = (roles: string | undefined) =>
+  roles?.split(',').filter((value): value is UserRole => value === 'USER' || value === 'ADMIN' || value === 'SUPERUSER')
 
 const userChangesQuerySchema = t.Object({
   page: t.Optional(t.Integer({ minimum: 1, default: 1 })),
@@ -163,10 +183,11 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           page: query.page ?? 1,
           pageSize: query.page_size ?? 20,
           search: query.search,
+          roles: parseRoles(query.roles),
         })
         return {
           ...page,
-          users: page.users.map(toAdminUserResponse),
+          users: page.users.map(toAdminUserListItemResponse),
         }
       },
       {

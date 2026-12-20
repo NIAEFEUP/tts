@@ -1,5 +1,11 @@
 import type { UserRole } from '@/core/auth/user'
-import type { AdminUser, UserAdminChange, UserAdminChangeAction } from '@/domain/ports/admin-user.repository'
+import type {
+  AdminUser,
+  AdminUserListItem,
+  AdminUserScopeCounts,
+  UserAdminChange,
+  UserAdminChangeAction,
+} from '@/domain/ports/admin-user.repository'
 
 export type AdminUserResponse = {
   id: string
@@ -7,6 +13,10 @@ export type AdminUserResponse = {
   email: string | null
   role: UserRole
   createdAt: string
+}
+
+export type AdminUserListItemResponse = AdminUserResponse & {
+  scopeCounts: AdminUserScopeCounts
 }
 
 type UserAdminChangeResponseBase = {
@@ -36,6 +46,13 @@ export function toAdminUserResponse(user: AdminUser): AdminUserResponse {
     email: user.email,
     role: user.role,
     createdAt: user.createdAt.toISOString(),
+  }
+}
+
+export function toAdminUserListItemResponse(user: AdminUserListItem): AdminUserListItemResponse {
+  return {
+    ...toAdminUserResponse(user),
+    scopeCounts: user.scopeCounts,
   }
 }
 

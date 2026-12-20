@@ -1979,6 +1979,8 @@ request, so a role change takes effect on the user's next request.
 
 - `page` (default `1`) and `page_size` (default `20`, maximum `100`)
 - `search` — case-insensitive match on NMEC (`id`), name or email.
+- `roles` — optional comma-separated role filter, e.g. `ADMIN,SUPERUSER`
+  (`USER`, `ADMIN`, `SUPERUSER`).
 
 Ordered deterministically by name, then `id`.
 
@@ -1990,7 +1992,11 @@ Ordered deterministically by name, then `id`.
       "name": "Ana Silva",
       "email": "up202301234@up.pt",
       "role": "USER",
-      "createdAt": "2026-12-19T10:00:00.000Z"
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "scopeCounts": {
+        "courses": 2,
+        "occurrences": 0
+      }
     }
   ],
   "page": 1,

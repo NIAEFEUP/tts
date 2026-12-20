@@ -132,6 +132,21 @@ describeDb('admin user repository against the database', () => {
     expect(tied.users.map((user) => user.id)).toEqual([TIE_A_ID, TIE_B_ID])
   })
 
+  it('filters by one or more roles', async () => {
+    const admins = await adminUsers.list({
+      page: 1,
+      pageSize: 20,
+      search: 'DB Role',
+      roles: ['SUPERUSER', 'ADMIN'],
+    })
+    expect(admins.users.map((user) => user.id)).toEqual([ACTOR_ID])
+    expect(admins.total).toBe(1)
+
+    const users = await adminUsers.list({ page: 1, pageSize: 20, search: 'DB Role', roles: ['USER'] })
+    expect(users.users.map((user) => user.id)).toEqual([OTHER_TARGET_ID, TARGET_ID])
+    expect(users.total).toBe(2)
+  })
+
   it('updates the role and writes the audit row in the same transaction', async () => {
     const result = await adminUsers.changeRole({ actorId: ACTOR_ID, targetUserId: TARGET_ID, role: 'ADMIN' })
 
@@ -320,6 +335,8 @@ describeDb('admin user repository against the database', () => {
 
     const scopes = await getUserScopes(TARGET_ID)
     expect(scopes?.courses.map((course) => course.id)).toContain(seedCourseId)
+    const afterGrant = await adminUsers.list({ page: 1, pageSize: 20, search: 'DB Role Target' })
+    expect(afterGrant.users[0]?.scopeCounts).toEqual({ courses: 1, occurrences: 0 })
 
     expect(
       await adminUsers.revokeCourseScope({ actorId: ACTOR_ID, targetUserId: TARGET_ID, courseId: seedCourseId }),
@@ -329,8 +346,10 @@ describeDb('admin user repository against the database', () => {
     ).toEqual({ kind: 'ok' })
 
     expect(await db.orm.public.AdminCourse.where({ userId: TARGET_ID }).all()).toEqual([])
-    const afterRevoke = await adminUsers.listChanges(TARGET_ID, { page: 1, pageSize: 20 })
-    expect(afterRevoke?.changes.map((change) => change.kind === 'COURSE_SCOPE' && change.action)).toEqual([
+    const afterRevoke = await adminUsers.list({ page: 1, pageSize: 20, search: 'DB Role Target' })
+    expect(afterRevoke.users[0]?.scopeCounts).toEqual({ courses: 0, occurrences: 0 })
+    const afterRevokeChanges = await adminUsers.listChanges(TARGET_ID, { page: 1, pageSize: 20 })
+    expect(afterRevokeChanges?.changes.map((change) => change.kind === 'COURSE_SCOPE' && change.action)).toEqual([
       'REVOKE',
       'GRANT',
     ])
@@ -375,6 +394,8 @@ describeDb('admin user repository against the database', () => {
     expect(scopes?.occurrences.map((occurrence) => `${occurrence.id}:${occurrence.year}`)).toContain(
       `${seedOccurrence.id}:${seedOccurrence.year}`,
     )
+    const afterGrant = await adminUsers.list({ page: 1, pageSize: 20, search: 'DB Role Target' })
+    expect(afterGrant.users[0]?.scopeCounts).toEqual({ courses: 0, occurrences: 1 })
 
     expect(
       await adminUsers.revokeOccurrenceScope({
@@ -394,6 +415,8 @@ describeDb('admin user repository against the database', () => {
     ).toEqual({ kind: 'ok' })
 
     expect(await db.orm.public.AdminOccurrence.where({ userId: TARGET_ID }).all()).toEqual([])
+    const afterRevokeScopeCounts = await adminUsers.list({ page: 1, pageSize: 20, search: 'DB Role Target' })
+    expect(afterRevokeScopeCounts.users[0]?.scopeCounts).toEqual({ courses: 0, occurrences: 0 })
     const afterRevoke = await adminUsers.listChanges(TARGET_ID, { page: 1, pageSize: 20 })
     expect(afterRevoke?.changes.map((change) => change.kind === 'OCCURRENCE_SCOPE' && change.action)).toEqual([
       'REVOKE',

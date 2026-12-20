@@ -299,20 +299,28 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
   }
 
   return {
-    async list({ page, pageSize, search }) {
+    async list({ page, pageSize, search, roles }) {
       const term = search?.trim().toLowerCase()
+      const roleFilter = roles && roles.length > 0 ? new Set(roles) : null
       const matching = store.users
         .filter(
           (user) =>
-            !term ||
-            user.id.toLowerCase().includes(term) ||
-            user.name.toLowerCase().includes(term) ||
-            (user.email?.toLowerCase().includes(term) ?? false),
+            (!roleFilter || roleFilter.has(user.role)) &&
+            (!term ||
+              user.id.toLowerCase().includes(term) ||
+              user.name.toLowerCase().includes(term) ||
+              (user.email?.toLowerCase().includes(term) ?? false)),
         )
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       const offset = (page - 1) * pageSize
       return {
-        users: matching.slice(offset, offset + pageSize).map(cloneUser),
+        users: matching.slice(offset, offset + pageSize).map((user) => ({
+          ...cloneUser(user),
+          scopeCounts: {
+            courses: store.courseScopes[user.id]?.length ?? 0,
+            occurrences: store.occurrenceScopes[user.id]?.length ?? 0,
+          },
+        })),
         page,
         pageSize,
         total: matching.length,

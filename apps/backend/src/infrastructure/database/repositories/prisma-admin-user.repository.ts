@@ -1,4 +1,4 @@
-import { or } from '@prisma/orm-postgres/orm-client'
+import { and, or } from '@prisma/orm-postgres/orm-client'
 
 import type { UserRole } from '@/core/auth/user'
 import type {
@@ -95,14 +95,20 @@ function likePattern(term: string): string {
   return `%${term.replace(/[\\%_]/g, '\\$&')}%`
 }
 
-function usersForSearch(client: OrmClient, search: string | undefined) {
+function usersForSearch(client: OrmClient, search: string | undefined, roles?: UserRole[]) {
   const term = search?.trim()
-  if (!term) return client.orm.public.User
+  const roleFilter = roles && roles.length > 0 ? roles : null
+
+  if (!term) {
+    if (!roleFilter) return client.orm.public.User
+    return client.orm.public.User.where((user) => user.role.in(roleFilter))
+  }
 
   const pattern = likePattern(term)
-  return client.orm.public.User.where((user) =>
-    or(user.id.ilike(pattern), user.name.ilike(pattern), user.email.ilike(pattern)),
-  )
+  return client.orm.public.User.where((user) => {
+    const matchesSearch = or(user.id.ilike(pattern), user.name.ilike(pattern), user.email.ilike(pattern))
+    return roleFilter ? and(matchesSearch, user.role.in(roleFilter)) : matchesSearch
+  })
 }
 
 type ScopeChangeInput =
@@ -218,19 +224,46 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
 
   return {
     async list(filters: AdminUserFilters): Promise<AdminUserPage> {
-      const { total } = await usersForSearch(db, filters.search).aggregate((aggregate) => ({
+      const { total } = await usersForSearch(db, filters.search, filters.roles).aggregate((aggregate) => ({
         total: aggregate.count(),
       }))
 
-      const rows = await usersForSearch(db, filters.search)
+      const rows = await usersForSearch(db, filters.search, filters.roles)
         .select(...USER_COLUMNS)
         .orderBy([(user) => user.name.asc(), (user) => user.id.asc()])
         .limit(filters.pageSize)
         .offset((filters.page - 1) * filters.pageSize)
         .all()
 
+      const userIds = rows.map((row) => row.id)
+      const scopeCounts = new Map<string, { courses: number; occurrences: number }>(
+        userIds.map((id) => [id, { courses: 0, occurrences: 0 }]),
+      )
+
+      if (userIds.length > 0) {
+        const [courseLinks, occurrenceLinks] = await Promise.all([
+          db.orm.public.AdminCourse.where((scope) => scope.userId.in(userIds))
+            .select('userId')
+            .all(),
+          db.orm.public.AdminOccurrence.where((scope) => scope.userId.in(userIds))
+            .select('userId')
+            .all(),
+        ])
+        for (const link of courseLinks) {
+          const counts = scopeCounts.get(link.userId)
+          if (counts) counts.courses += 1
+        }
+        for (const link of occurrenceLinks) {
+          const counts = scopeCounts.get(link.userId)
+          if (counts) counts.occurrences += 1
+        }
+      }
+
       return {
-        users: rows.map(mapUser),
+        users: rows.map((row) => ({
+          ...mapUser(row),
+          scopeCounts: scopeCounts.get(row.id) ?? { courses: 0, occurrences: 0 },
+        })),
         page: filters.page,
         pageSize: filters.pageSize,
         total,

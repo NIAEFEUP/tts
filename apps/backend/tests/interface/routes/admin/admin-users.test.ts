@@ -42,6 +42,10 @@ function fixtureUsers(): AdminUser[] {
   ]
 }
 
+function listedUser(user: AdminUser, scopeCounts = { courses: 0, occurrences: 0 }) {
+  return { ...user, createdAt: user.createdAt.toISOString(), scopeCounts }
+}
+
 function fixtureUsersWithAdminTarget(): AdminUser[] {
   return fixtureUsers().map((user) => (user.id === '202300001' ? { ...user, role: 'ADMIN' } : user))
 }
@@ -160,10 +164,7 @@ describe('admin user routes', () => {
 
       expect(result.status).toBe(200)
       expect(result.body).toEqual({
-        users: [
-          { ...fixtureUsers()[0], createdAt: createdAt(1).toISOString() },
-          { ...fixtureUsers()[2], createdAt: createdAt(1).toISOString() },
-        ],
+        users: [listedUser(fixtureUsers()[0]!), listedUser(fixtureUsers()[2]!)],
         page: 1,
         pageSize: 2,
         total: 4,
@@ -174,7 +175,15 @@ describe('admin user routes', () => {
     it('answers 422 for invalid pagination parameters', async () => {
       const { get } = createAdminUsersApp({ users: fixtureUsers() })
 
-      for (const query of ['page=0', 'page=abc', 'page_size=0', 'page_size=101', 'page_size=1.5']) {
+      for (const query of [
+        'page=0',
+        'page=abc',
+        'page_size=0',
+        'page_size=101',
+        'page_size=1.5',
+        'roles=ADMIN,ROOT',
+        'roles=',
+      ]) {
         const result = await get(`${LIST}?${query}`)
 
         expect(result.status).toBe(422)
@@ -189,12 +198,50 @@ describe('admin user routes', () => {
 
       expect(result.status).toBe(200)
       expect(result.body).toEqual({
-        users: [{ ...fixtureUsers()[2], createdAt: createdAt(1).toISOString() }],
+        users: [listedUser(fixtureUsers()[2]!)],
         page: 2,
         pageSize: 1,
         total: 4,
         totalPages: 4,
       })
+    })
+
+    it('filters users by one or more roles', async () => {
+      const { get } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
+
+      const result = await get(`${LIST}?roles=ADMIN,SUPERUSER`)
+
+      expect(result.status).toBe(200)
+      expect(result.body).toEqual({
+        users: [listedUser(fixtureUsers()[0]!), listedUser({ ...fixtureUsers()[1]!, role: 'ADMIN' })],
+        page: 1,
+        pageSize: 20,
+        total: 2,
+        totalPages: 1,
+      })
+    })
+
+    it('includes each user scope counts in the list response', async () => {
+      const { get } = createAdminUsersApp({
+        users: fixtureUsers(),
+        courseScopes: { '202300001': [22841, 22842] },
+        occurrenceScopes: { [ACTOR_ID]: [{ id: 587177, year: 2025 }] },
+      })
+
+      const result = await get(`${LIST}?page=1&page_size=20`)
+
+      expect(result.status).toBe(200)
+      expect(
+        (result.body as { users: Array<{ id: string; scopeCounts: unknown }> }).users.map((user) => ({
+          id: user.id,
+          scopeCounts: user.scopeCounts,
+        })),
+      ).toEqual([
+        { id: ACTOR_ID, scopeCounts: { courses: 0, occurrences: 1 } },
+        { id: '202300002', scopeCounts: { courses: 0, occurrences: 0 } },
+        { id: '202300001', scopeCounts: { courses: 2, occurrences: 0 } },
+        { id: '202300003', scopeCounts: { courses: 0, occurrences: 0 } },
+      ])
     })
   })
 
