@@ -199,7 +199,7 @@ export const AdminUsersView = () => {
       )}
 
       <ChangeRoleDialog pending={pendingRole} onClose={() => setPendingRole(null)} onChanged={() => mutate()} />
-      <AdminUserScopesDialog user={scopesUser} onClose={() => setScopesUser(null)} />
+      <AdminUserScopesDialog key={scopesUser?.id ?? 'closed'} user={scopesUser} onClose={() => setScopesUser(null)} />
     </div>
   )
 }
