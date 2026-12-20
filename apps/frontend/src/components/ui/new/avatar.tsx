@@ -51,18 +51,31 @@ interface AvatarImageProps extends React.ComponentPropsWithRef<'img'> {
   src: string
 }
 
-const AvatarImage = ({ className, src, onError, ...props }: AvatarImageProps) => {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+const AVATAR_MAX_RETRIES = 1
 
-  if (!src || failedSrc === src) return null
+const withRetryParam = (src: string, attempt: number) => {
+  const hashIndex = src.indexOf('#')
+  const base = hashIndex === -1 ? src : src.slice(0, hashIndex)
+  const hash = hashIndex === -1 ? '' : src.slice(hashIndex)
+  return `${base}${base.includes('?') ? '&' : '?'}retry=${attempt}${hash}`
+}
+
+const AvatarImage = ({ className, src, onError, ...props }: AvatarImageProps) => {
+  const [failure, setFailure] = useState<{ src: string; attempts: number } | null>(null)
+  const attempts = failure?.src === src ? failure.attempts : 0
+
+  if (!src || attempts > AVATAR_MAX_RETRIES) return null
 
   return (
     <img
       className={cn('absolute inset-0 z-1 object-cover', className)}
-      src={src}
+      src={attempts === 0 ? src : withRetryParam(src, attempts)}
       alt=""
       onError={(event) => {
-        setFailedSrc(src)
+        setFailure((current) => ({
+          src,
+          attempts: (current?.src === src ? current.attempts : 0) + 1,
+        }))
         onError?.(event)
       }}
       {...props}
