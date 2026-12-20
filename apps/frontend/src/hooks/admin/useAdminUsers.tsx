@@ -1,19 +1,25 @@
 import useSWR from 'swr'
-import adminService, { type AdminUserPage } from '../../api/services/adminService'
+import adminService, { type AdminRole, type AdminUserPage } from '../../api/services/adminService'
 
 type AdminUsersOptions = {
   page: number
   pageSize: number
   search?: string
+  roles?: AdminRole[]
 }
 
 /**
  * Paginated existing users for the superuser Utilizadores tab —
- * `GET /v1/admin/users`.
+ * `GET /v1/admin/users`. Without a search term the page only lists the given
+ * roles (e.g. ADMIN, SUPERUSER), so a large user directory is never loaded or
+ * listed by default.
  */
-export default ({ page, pageSize, search }: AdminUsersOptions) => {
+export default ({ page, pageSize, search, roles }: AdminUsersOptions) => {
   const trimmedSearch = search?.trim() ?? ''
-  const key = ['v1/admin/users', page, pageSize, trimmedSearch] as const
+  const hasSearch = trimmedSearch.length > 0
+  const roleFilter = !hasSearch && roles && roles.length > 0 ? roles : undefined
+  const hasCriteria = hasSearch || Boolean(roleFilter)
+  const key = hasCriteria ? (['v1/admin/users', page, pageSize, trimmedSearch, roleFilter?.join(',')] as const) : null
 
   const { data, error, mutate, isValidating } = useSWR<AdminUserPage, Error>(
     key,
@@ -22,6 +28,7 @@ export default ({ page, pageSize, search }: AdminUsersOptions) => {
         page,
         pageSize,
         search: trimmedSearch || undefined,
+        roles: roleFilter,
       }),
     { shouldRetryOnError: false },
   )
@@ -33,7 +40,7 @@ export default ({ page, pageSize, search }: AdminUsersOptions) => {
     total: data?.total ?? 0,
     totalPages: data?.totalPages ?? 1,
     error: error ?? null,
-    loading: !data && !error,
+    loading: hasCriteria && !data && !error,
     isValidating,
     mutate,
   }

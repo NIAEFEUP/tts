@@ -3,20 +3,23 @@ import SessionContext from '../../../contexts/SessionContext'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminUsers from '../../../hooks/admin/useAdminUsers'
 import type { AdminRole, AdminUser } from '../../../api/services/adminService'
-import { Check, ChevronDown, Settings2 } from 'lucide-react'
+import { Check, ChevronDown, Search, Settings2, X } from 'lucide-react'
+import { Avatar } from '../../ui/new/avatar'
 import { Button } from '../../ui/new/button'
 import { Input } from '../../ui/new/input'
 import { Menu } from '../../ui/new/menu'
 import { Badge } from '../../ui/new/badge'
 import { Spinner } from '../../ui/new/spinner'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import { AdminPagination } from '../AdminPagination'
 import { ADMIN_ROLES, ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
 import { ChangeRoleDialog } from './ChangeRoleDialog'
 import { AdminUserScopesDialog } from './AdminUserScopesDialog'
 
 const PAGE_SIZE = 20
-const SEARCH_DEBOUNCE_MS = 350
+const SEARCH_MIN_LENGTH = 4
+const SEARCH_DEBOUNCE_MS = 300
+const SHORT_SEARCH_DELAY_MS = 1500
+const DEFAULT_ROLES: AdminRole[] = ['ADMIN', 'SUPERUSER']
 
 export const AdminUsersView = () => {
   const { user: currentUser } = useContext(SessionContext)
@@ -27,9 +30,13 @@ export const AdminUsersView = () => {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [pendingRole, setPendingRole] = useState<{ user: AdminUser; toRole: AdminRole } | null>(null)
   const [scopesUser, setScopesUser] = useState<AdminUser | null>(null)
+  const [scopesKey, setScopesKey] = useState(0)
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchInput), SEARCH_DEBOUNCE_MS)
+    const trimmed = searchInput.trim()
+    const delay =
+      trimmed.length === 0 ? 0 : trimmed.length >= SEARCH_MIN_LENGTH ? SEARCH_DEBOUNCE_MS : SHORT_SEARCH_DELAY_MS
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), delay)
     return () => clearTimeout(timer)
   }, [searchInput])
 
@@ -37,6 +44,7 @@ export const AdminUsersView = () => {
     page,
     pageSize: PAGE_SIZE,
     search: debouncedSearch,
+    roles: DEFAULT_ROLES,
   })
 
   const handleSearchChange = (value: string) => {
@@ -44,25 +52,67 @@ export const AdminUsersView = () => {
     setPage(1)
   }
 
+  const trimmedInput = searchInput.trim()
+  const debouncedTerm = debouncedSearch.trim()
+  const hasQuery = debouncedTerm.length > 0
+  const pendingSearch = trimmedInput !== debouncedTerm
+
   return (
-    <div className="flex flex-col gap-y-4 p-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold">Utilizadores</h1>
-        <p className="text-base text-muted-foreground">Gerir as funções e escopos dos utilizadores.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Utilizadores</h1>
+        <p className="text-sm text-muted-foreground">Gerir as funções e escopos dos utilizadores.</p>
       </div>
 
-      <div className="max-w-md">
-        <Input
-          size="sm"
-          value={searchInput}
-          onChange={(event) => handleSearchChange(event.target.value)}
-          placeholder="Pesquisar por nome, NMEC ou email"
-          aria-label="Pesquisar utilizadores"
-        />
+      <div className="relative">
+        <Input.Group size="md">
+          <Input.Addon>
+            {pendingSearch || loading ? (
+              <Spinner size="md" className="text-muted-foreground" />
+            ) : (
+              <Search size={16} className="text-muted-foreground" />
+            )}
+          </Input.Addon>
+          <Input
+            value={searchInput}
+            onChange={(event) => handleSearchChange(event.target.value)}
+            placeholder="Nome, NMEC ou email"
+            aria-label="Pesquisar por nome, NMEC ou email"
+            type="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            className={
+              searchInput
+                ? 'pr-10 [&::-webkit-search-cancel-button]:appearance-none'
+                : '[&::-webkit-search-cancel-button]:appearance-none'
+            }
+          />
+        </Input.Group>
+        {searchInput && (
+          <Button
+            variant="ghost"
+            size="xs"
+            square
+            onClick={() => handleSearchChange('')}
+            aria-label="Limpar pesquisa"
+            title="Limpar pesquisa"
+            className="absolute top-1/2 right-1 -translate-y-1/2"
+          >
+            <X size={14} />
+          </Button>
+        )}
       </div>
 
-      {loading && (
-        <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+          {hasQuery ? 'Resultados' : 'Admins e superusers'}
+        </p>
+        {!loading && total > 0 && <span className="text-xs tabular-nums text-muted-foreground">{total}</span>}
+      </div>
+
+      {loading && users.length === 0 && (
+        <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
           <Spinner size="sm" /> A carregar utilizadores…
         </p>
       )}
@@ -81,9 +131,7 @@ export const AdminUsersView = () => {
 
       {!loading && !error && users.length === 0 && (
         <p className="rounded-xl border border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          {debouncedSearch.trim()
-            ? `Nenhum utilizador encontrado para "${debouncedSearch.trim()}".`
-            : 'Nenhum utilizador encontrado.'}
+          {hasQuery ? `Nenhum utilizador encontrado para “${debouncedTerm}”.` : 'Sem administradores.'}
         </p>
       )}
 
@@ -101,105 +149,112 @@ export const AdminUsersView = () => {
             </div>
           )}
 
-          <div className="rounded-xl border border-border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nome</TableHead>
-                  <TableHead>NMEC</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Função</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {users.map((targetUser) => {
-                  const isOwnRow = targetUser.id === currentUserId
-                  return (
-                    <TableRow key={targetUser.id}>
-                      <TableCell className="font-medium">{targetUser.name}</TableCell>
-                      <TableCell>{targetUser.id}</TableCell>
-                      <TableCell>{targetUser.email ?? '—'}</TableCell>
-                      <TableCell>
-                        <Menu>
-                          <Menu.Trigger asChild>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isOwnRow}
-                              title={isOwnRow ? 'Não é possível alterar a sua própria função.' : undefined}
-                              aria-label={`Alterar função de ${targetUser.name}`}
-                              className="gap-2"
-                            >
-                              <Badge asChild size="sm" variant={ROLE_BADGE_VARIANTS[targetUser.role]}>
-                                <span>{ROLE_LABELS[targetUser.role]}</span>
-                              </Badge>
-                              <ChevronDown size={14} className="text-muted-foreground" />
-                            </Button>
-                          </Menu.Trigger>
-                          <Menu.Items className="p-1">
-                            <Menu.Section>
-                              <Menu.Heading>Alterar função</Menu.Heading>
-                              {ADMIN_ROLES.map((role) => {
-                                const isCurrentRole = role === targetUser.role
-                                return (
-                                  <Menu.Item
-                                    key={role}
-                                    disabled={isCurrentRole}
-                                    onSelect={() => setPendingRole({ user: targetUser, toRole: role })}
-                                  >
-                                    <Badge size="xs" variant={ROLE_BADGE_VARIANTS[role]}>
-                                      {ROLE_LABELS[role]}
-                                    </Badge>
-                                    {isCurrentRole && <Check className="ml-auto size-4" />}
-                                  </Menu.Item>
-                                )
-                              })}
-                            </Menu.Section>
-                          </Menu.Items>
-                        </Menu>
-                      </TableCell>
-                      <TableCell className="text-right">
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+            {users.map((targetUser) => {
+              const isOwnRow = targetUser.id === currentUserId
+              const { courses: courseScopeCount, occurrences: occurrenceScopeCount } = targetUser.scopeCounts
+              const scopeCount = courseScopeCount + occurrenceScopeCount
+              const scopeSummary = [
+                `${courseScopeCount} ${courseScopeCount === 1 ? 'curso' : 'cursos'}`,
+                `${occurrenceScopeCount} ${occurrenceScopeCount === 1 ? 'unidade curricular' : 'unidades curriculares'}`,
+              ].join(' · ')
+              return (
+                <li key={targetUser.id} className="flex items-center gap-3 px-3 py-2.5">
+                  <Avatar size="sm" className="shrink-0">
+                    <Avatar.Fallback>{targetUser.name}</Avatar.Fallback>
+                  </Avatar>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{targetUser.name}</p>
+                    <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="shrink-0 tabular-nums">{targetUser.id}</span>
+                      <span className="truncate">{targetUser.email ?? '—'}</span>
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Menu>
+                      <Menu.Trigger asChild>
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
-                          square
-                          onClick={() => setScopesUser(targetUser)}
-                          aria-label={`Gerir escopos de ${targetUser.name}`}
-                          title="Gerir escopos"
+                          disabled={isOwnRow}
+                          title={isOwnRow ? 'Não é possível alterar a sua própria função.' : undefined}
+                          aria-label={`Alterar função de ${targetUser.name}`}
+                          className="h-9 gap-0.5 px-1.5"
                         >
-                          <Settings2 size={16} />
+                          <Badge size="xs" variant={ROLE_BADGE_VARIANTS[targetUser.role]}>
+                            {ROLE_LABELS[targetUser.role]}
+                          </Badge>
+                          <ChevronDown size={14} className="text-muted-foreground" />
                         </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                      </Menu.Trigger>
+                      <Menu.Items className="p-1">
+                        <Menu.Section>
+                          <Menu.Heading>Alterar função</Menu.Heading>
+                          {ADMIN_ROLES.map((role) => {
+                            const isCurrentRole = role === targetUser.role
+                            return (
+                              <Menu.Item
+                                key={role}
+                                disabled={isCurrentRole}
+                                onSelect={() => setPendingRole({ user: targetUser, toRole: role })}
+                              >
+                                <Badge size="xs" variant={ROLE_BADGE_VARIANTS[role]}>
+                                  {ROLE_LABELS[role]}
+                                </Badge>
+                                {isCurrentRole && <Check className="ml-auto size-4" />}
+                              </Menu.Item>
+                            )
+                          })}
+                        </Menu.Section>
+                      </Menu.Items>
+                    </Menu>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      square
+                      onClick={() => {
+                        setScopesKey((key) => key + 1)
+                        setScopesUser(targetUser)
+                      }}
+                      aria-label={`Gerir escopos de ${targetUser.name}${scopeCount > 0 ? ` (${scopeCount} escopos)` : ''}`}
+                      title={scopeCount > 0 ? `Gerir escopos — ${scopeSummary}` : 'Gerir escopos'}
+                      className="size-9 text-muted-foreground hover:text-foreground"
+                    >
+                      <Settings2 size={16} />
+                      {scopeCount > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="bg-primary absolute -top-0.5 -right-0.5 z-10 size-2.5 rounded-[5px]"
+                        />
+                      )}
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
 
-          <div className="flex flex-col gap-2">
-            <p className="text-center text-xs text-muted-foreground">
-              {total} {total === 1 ? 'utilizador' : 'utilizadores'}
-            </p>
-            <AdminPaginationContext.Provider
-              value={{
-                currPage: page,
-                setCurrPage: setPage,
-                totalPages,
-                setTotalPages: () => {},
-                itemsPerPage: PAGE_SIZE,
-                setItemsPerPage: () => {},
-              }}
-            >
-              <AdminPagination />
-            </AdminPaginationContext.Provider>
-          </div>
+          {totalPages > 1 && (
+            <div className="flex flex-col items-center gap-2">
+              <AdminPaginationContext.Provider
+                value={{
+                  currPage: page,
+                  setCurrPage: setPage,
+                  totalPages,
+                  setTotalPages: () => {},
+                  itemsPerPage: PAGE_SIZE,
+                  setItemsPerPage: () => {},
+                }}
+              >
+                <AdminPagination />
+              </AdminPaginationContext.Provider>
+            </div>
+          )}
         </>
       )}
 
       <ChangeRoleDialog pending={pendingRole} onClose={() => setPendingRole(null)} onChanged={() => mutate()} />
-      <AdminUserScopesDialog key={scopesUser?.id ?? 'closed'} user={scopesUser} onClose={() => setScopesUser(null)} />
+      <AdminUserScopesDialog key={scopesKey} user={scopesUser} onClose={() => setScopesUser(null)} />
     </div>
   )
 }

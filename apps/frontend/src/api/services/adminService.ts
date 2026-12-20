@@ -4,7 +4,8 @@ import { edenErrorMessage } from '../errors'
 type AdminCourse = NonNullable<Awaited<ReturnType<typeof client.v1.admin.courses.get>>['data']>[number]
 type AdminOccurrence = NonNullable<Awaited<ReturnType<typeof client.v1.admin.occurrences.get>>['data']>[number]
 type AdminUserPage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.users.get>>['data']>
-type AdminUser = AdminUserPage['users'][number]
+type AdminUserListItem = AdminUserPage['users'][number]
+type AdminUser = Omit<AdminUserListItem, 'scopeCounts'>
 type AdminRole = AdminUser['role']
 type AdminUserScopes = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.admin.users>['scopes']['get']>>['data']
@@ -39,16 +40,19 @@ const listUsers = async ({
   page,
   pageSize,
   search,
+  roles,
 }: {
   page: number
   pageSize: number
   search?: string
+  roles?: AdminRole[]
 }): Promise<AdminUserPage> => {
   const { data, error } = await client.v1.admin.users.get({
     query: {
       page,
       page_size: pageSize,
       ...(search ? { search } : {}),
+      ...(roles?.length ? { roles: roles.join(',') } : {}),
     },
   })
 
@@ -226,6 +230,7 @@ export type {
   AdminOccurrence,
   AdminRole,
   AdminUser,
+  AdminUserListItem,
   AdminUserPage,
   AdminUserScopes,
   CatalogCourseOccurrence,
