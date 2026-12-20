@@ -501,6 +501,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
         const live = await lockLiveCycle(tx, offer.id)
         if (!live) return { kind: 'no-live-cycle' }
+        if (input.cycleId !== undefined && live.id !== input.cycleId) return { kind: 'claim-changed' }
 
         const participant = await tx.orm.public.ExchangeParticipant.where({ cycleId: live.id, userId: input.userId })
           .select('userId')
@@ -540,10 +541,17 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           .first()
         if (!participant) return { kind: 'token-not-found' }
         if (participant.acceptedAt !== null) return { kind: 'token-used' }
+        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
 
         const now = Temporal.Now.instant()
-        if (now.epochMilliseconds >= credential.expiresAt) return { kind: 'token-expired' }
-        if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
+        if (now.epochMilliseconds >= credential.expiresAt) {
+          const source = await tx.orm.public.ExchangeCycleSource.where({ cycleId: cycle.id })
+            .select('requestId')
+            .first()
+          if (!source) throw new Error(`Exchange cycle ${cycle.id} has no source offer`)
+
+          return { kind: 'token-expired', exchangeId: source.requestId, cycleId: cycle.id }
+        }
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })
           .select('status')
