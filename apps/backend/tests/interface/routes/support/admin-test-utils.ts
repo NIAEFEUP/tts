@@ -16,7 +16,7 @@ import { evaluateUserRoleChange } from '@/domain/services/user-role-change'
 import { createApp } from '@/main'
 
 import { ADMIN, TEST_USER, createFakeSessions } from './auth-test-utils'
-import { COURSE_UNITS, OCCURRENCES, createFakeAdminRepository } from './catalog-test-utils'
+import { COURSES, COURSE_UNITS, OCCURRENCES, createFakeAdminRepository } from './catalog-test-utils'
 import type { AdminScopeFixtures, OccurrenceKey } from './catalog-test-utils'
 import { createRequester } from './http-test-utils'
 import { createGet } from './user-test-utils'
@@ -58,6 +58,8 @@ export const fakeClassIds = (occurrenceId: number, occurrenceYear: number) => [
 export type FakeAdminEnrollmentRequestOptions = {
   /** `AdminOccurrence` rows: admin user id → `(id, year)` pairs. No entry means no scope. */
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  /** User roles by id. A missing role is treated as `USER`, who cannot decide requests. */
+  roles?: Record<string, UserRole>
   /** Occurrences that have no classes: accepting an enroll option on them cannot be applied. */
   occurrencesWithoutClasses?: OccurrenceKey[]
   /** The `Enrollment` table. Mutated in place by accept, so tests can assert on it. */
@@ -76,7 +78,12 @@ type RequestOption = EnrollmentRequest['options'][number]
  */
 export function createFakeAdminEnrollmentRequestRepository(
   source: EnrollmentRequest[] | Map<string, EnrollmentRequest> = [],
-  { occurrenceScopes = {}, occurrencesWithoutClasses = [], enrollments = [] }: FakeAdminEnrollmentRequestOptions = {},
+  {
+    occurrenceScopes = {},
+    roles = {},
+    occurrencesWithoutClasses = [],
+    enrollments = [],
+  }: FakeAdminEnrollmentRequestOptions = {},
 ): AdminEnrollmentRequestRepository {
   const store = Array.isArray(source)
     ? new Map(source.map((request) => [request.id, structuredClone(request)]))
@@ -95,6 +102,10 @@ export function createFakeAdminEnrollmentRequestRepository(
   const check = (adminUserId: string, id: string) => {
     const request = store.get(id)
     if (!request) return { kind: 'not-found' as const }
+
+    // Same rule as the Prisma repository: a demoted USER keeps their scope rows
+    // but can no longer decide requests.
+    if ((roles[adminUserId] ?? 'USER') === 'USER') return { kind: 'forbidden' as const }
 
     // Scope first, so an admin outside the scope cannot learn the state of the request.
     const scope = occurrenceScopes[adminUserId] ?? []
@@ -386,6 +397,7 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const target = store.users.find((user) => user.id === targetUserId)
       if (!target) return { kind: 'user-not-found' }
       if (target.role === 'USER') return { kind: 'user-not-admin' }
+      if (!COURSES.some((course) => course.id === courseId)) return { kind: 'course-not-found' }
       const scopes = (store.courseScopes[targetUserId] ??= [])
       if (scopes.includes(courseId)) return { kind: 'ok' }
       scopes.push(courseId)
@@ -428,6 +440,9 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
       const target = store.users.find((user) => user.id === targetUserId)
       if (!target) return { kind: 'user-not-found' }
       if (target.role === 'USER') return { kind: 'user-not-admin' }
+      if (!OCCURRENCES.some((occurrence) => occurrence.id === occurrenceId && occurrence.year === occurrenceYear)) {
+        return { kind: 'occurrence-not-found' }
+      }
       const scopes = (store.occurrenceScopes[targetUserId] ??= [])
       if (scopes.some((scope) => scope.id === occurrenceId && scope.year === occurrenceYear)) return { kind: 'ok' }
       scopes.push({ id: occurrenceId, year: occurrenceYear })

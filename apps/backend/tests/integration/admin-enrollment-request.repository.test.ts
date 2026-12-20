@@ -7,6 +7,7 @@ import { createGetSchedule } from '@/application/use-cases/schedule/get-schedule
 import type { EnrollmentRequestAdminState, EnrollmentRequestStatus } from '@/domain/ports/enrollment-request.repository'
 import { db } from '@/infrastructure/database/prisma'
 import { createPrismaAdminEnrollmentRequestRepository } from '@/infrastructure/database/repositories/prisma-admin-enrollment-request.repository'
+import { createPrismaAdminUserRepository } from '@/infrastructure/database/repositories/prisma-admin-user.repository'
 import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
 
 import {
@@ -32,7 +33,14 @@ type OptionInput = { occurrence: OccurrenceDetails; enrolling: boolean }
 
 describeDb('admin enrollment request repository against the database', () => {
   const adminRepository = createPrismaAdminEnrollmentRequestRepository({ db })
+  const adminUsers = createPrismaAdminUserRepository({ db })
   const enrollmentRepository = createEnrollmentRepository({ db })
+  const TEST_USER_IDS = [ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]
+
+  const removeAdminChanges = async () => {
+    await db.orm.public.UserAdminChange.where((change) => change.userId.in(TEST_USER_IDS)).deleteAll()
+    await db.orm.public.UserAdminChange.where((change) => change.changedById.in(TEST_USER_IDS)).deleteAll()
+  }
   let scopeOccurrence: OccurrenceDetails
   let secondInScopeOccurrence: OccurrenceDetails
   let emptyOccurrence: OccurrenceDetails
@@ -102,7 +110,8 @@ describeDb('admin enrollment request repository against the database', () => {
       enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
     await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
-    await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID])).deleteAll()
+    await removeAdminChanges()
+    await db.orm.public.User.where((user) => user.id.in(TEST_USER_IDS)).deleteAll()
 
     await createTestUsers([
       { id: ADMIN_ID, name: 'Admin Test' },
@@ -127,7 +136,8 @@ describeDb('admin enrollment request repository against the database', () => {
       enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
     await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
-    await deleteTestUsers([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID])
+    await removeAdminChanges()
+    await deleteTestUsers(TEST_USER_IDS)
   })
 
   async function addRequest({
@@ -561,6 +571,73 @@ describeDb('admin enrollment request repository against the database', () => {
 
     expect(first.kind).toBe('ok')
     expect(second.kind).toBe('ok')
+  })
+
+  it('serializes an enrollment decision with a concurrent role change to the acting superuser', async () => {
+    await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, OTHER_STUDENT_ID])).updateAndCount({
+      role: 'SUPERUSER',
+    })
+    await addRequest({ id: 'req-race-role', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const [roleChange, decision] = await Promise.all([
+      adminUsers.changeRole({ actorId: OTHER_STUDENT_ID, targetUserId: ADMIN_ID, role: 'USER' }),
+      adminRepository.acceptForAdmin(ADMIN_ID, 'req-race-role'),
+    ])
+
+    expect(roleChange.kind).toBe('ok')
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-race-role' }).first()
+    if (decision.kind === 'ok') {
+      expect(request).toMatchObject({ status: 'ACCEPTED', adminState: 'TREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    } else {
+      expect(decision).toEqual({ kind: 'forbidden' })
+      expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+    }
+  })
+
+  it('serializes an enrollment decision with a concurrent occurrence scope removal from the acting superuser', async () => {
+    await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, OTHER_STUDENT_ID])).updateAndCount({
+      role: 'SUPERUSER',
+    })
+    await addRequest({ id: 'req-race-scope', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const [revoke, decision] = await Promise.all([
+      adminUsers.revokeOccurrenceScope({
+        actorId: OTHER_STUDENT_ID,
+        targetUserId: ADMIN_ID,
+        occurrenceId: scopeOccurrence.id,
+        occurrenceYear: scopeOccurrence.year,
+      }),
+      adminRepository.acceptForAdmin(ADMIN_ID, 'req-race-scope'),
+    ])
+
+    expect(revoke).toEqual({ kind: 'ok' })
+    const scopeRows = await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).all()
+    expect(scopeRows.some((row) => row.occurrenceId === scopeOccurrence.id)).toBe(false)
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-race-scope' }).first()
+    if (decision.kind === 'ok') {
+      expect(request).toMatchObject({ status: 'ACCEPTED', adminState: 'TREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    } else {
+      expect(decision).toEqual({ kind: 'forbidden' })
+      expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+    }
+  })
+
+  it('serializes an enrollment decision with a concurrent role change to the student', async () => {
+    await db.orm.public.User.where({ id: OTHER_STUDENT_ID }).update({ role: 'SUPERUSER' })
+    await addRequest({ id: 'req-race-student-role', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const [roleChange, decision] = await Promise.all([
+      adminUsers.changeRole({ actorId: OTHER_STUDENT_ID, targetUserId: STUDENT_ID, role: 'ADMIN' }),
+      adminRepository.acceptForAdmin(ADMIN_ID, 'req-race-student-role'),
+    ])
+
+    expect(roleChange.kind).toBe('ok')
+    expect(decision.kind).toBe('ok')
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
   })
 
   it('rejects a pending request without touching enrollments, and the decision is final', async () => {

@@ -2020,13 +2020,16 @@ Response `200` is the updated user (`id`, `name`, `email`, `role`,
 | `403`  | `cannot-change-own-role` | A `SUPERUSER` tries to change their own role |
 | `404`  | `user-not-found`         | Unknown user id                              |
 | `409`  | `role-unchanged`         | The target already has the requested role    |
-| `409`  | `last-superuser`         | Demoting the only remaining `SUPERUSER`      |
 | `422`  | `validation-error`       | Unknown role or malformed body               |
 
-The actor's `SUPERUSER` role, self-change, same-role and last-superuser checks
-run in the transaction that writes the role and audit row. Concurrent demotions
-of different superusers are serialized, so only one can succeed when two are
-left; the losing request answers `403 forbidden` if its actor was demoted.
+The actor's `SUPERUSER` role, self-change and same-role checks run in the
+transaction that writes the role and audit row. The role-change policy also
+keeps a last-superuser guard as a defense-in-depth safety net, but this feature
+cannot reach it: a superuser cannot change their own role and any actor changing
+another superuser's role is another superuser, so at least two exist.
+Concurrent demotions of different superusers are serialized, so only one can
+succeed when two are left; the losing request answers `403 forbidden` if its
+actor was demoted.
 Demoting a user to `USER` leaves any existing `AdminCourse` / `AdminOccurrence`
 rows unchanged; re-promoting restores the same scope.
 
