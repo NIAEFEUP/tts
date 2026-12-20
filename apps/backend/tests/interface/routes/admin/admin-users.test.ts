@@ -204,6 +204,17 @@ describe('admin user routes', () => {
         total: 4,
         totalPages: 4,
       })
+
+      const filtered = await get(`${LIST}?page=1&page_size=1&search=costa`)
+
+      expect(filtered.status).toBe(200)
+      expect(filtered.body).toEqual({
+        users: [listedUser(fixtureUsers()[1]!)],
+        page: 1,
+        pageSize: 1,
+        total: 1,
+        totalPages: 1,
+      })
     })
 
     it('filters users by one or more roles', async () => {

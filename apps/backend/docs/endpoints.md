@@ -2010,7 +2010,8 @@ Ordered deterministically by name, then `id`.
 
 Body: `{ "role": "USER" | "ADMIN" | "SUPERUSER" }`. Any existing user can be
 set to any role (no need to pass through `ADMIN` to grant `SUPERUSER`).
-Response `200` is the updated user in the same shape as a list item.
+Response `200` is the updated user (`id`, `name`, `email`, `role`,
+`createdAt`); `scopeCounts` is returned only by the user list.
 
 | Status | Code                     | When                                         |
 | ------ | ------------------------ | -------------------------------------------- |
