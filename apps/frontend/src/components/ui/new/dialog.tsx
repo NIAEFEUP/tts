@@ -20,7 +20,10 @@ const DialogContent = ({ className, children, align = 'center', ...props }: Dial
         'max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-3xl rounded-b-none border-0 border-t border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-lg',
         'md:inset-0 md:m-auto md:max-h-[calc(100svh-2rem)] md:w-[calc(100%-2rem)] md:max-w-md md:rounded-3xl md:border md:p-5',
         'backdrop:bg-black/20 backdrop:backdrop-blur-sm',
-        'transition-[transform,opacity] duration-300 ease-out backdrop:transition-[opacity,backdrop-filter] backdrop:duration-300 motion-reduce:transition-none motion-reduce:backdrop:transition-none',
+        'transition-[translate,scale,opacity] duration-300 ease-out backdrop:transition-[opacity,backdrop-filter] backdrop:duration-300 motion-reduce:transition-none motion-reduce:backdrop:transition-none',
+        // Snap to the closed position on mount so the open frame animates from it
+        // instead of transitioning into the closed state first.
+        'data-[status=initial]:transition-none data-[status=initial]:backdrop:transition-none',
         // Mobile closed state slides the whole sheet off-screen (no extra fade).
         'not-data-[status=open]:translate-y-full not-data-[status=open]:duration-200',
         // Desktop closed state is a subtle scale + fade.
