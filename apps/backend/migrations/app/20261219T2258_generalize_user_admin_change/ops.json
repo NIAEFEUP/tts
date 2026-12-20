@@ -1,0 +1,774 @@
+[
+  {
+    "id": "renameTable.UserRoleChange",
+    "label": "Rename table \"UserRoleChange\" to \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"UserRoleChange\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange\""]
+      },
+      {
+        "description": "ensure table \"UserAdminChange\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename table \"UserRoleChange\" to \"UserAdminChange\"",
+        "sql": "ALTER TABLE \"public\".\"UserRoleChange\" RENAME TO \"UserAdminChange\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"UserAdminChange\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange\""]
+      },
+      {
+        "description": "verify table \"UserRoleChange\" no longer exists",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange\""]
+      }
+    ]
+  },
+  {
+    "id": "primaryKey.public.UserAdminChange.UserRoleChange_pkey.rename",
+    "label": "Rename primary key \"UserRoleChange_pkey\" to \"UserAdminChange_pkey\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "primaryKey",
+        "name": "UserAdminChange_pkey",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserRoleChange_pkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_pkey", "public", "\"public\".\"UserAdminChange\""]
+      },
+      {
+        "description": "ensure constraint \"UserAdminChange_pkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_pkey", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename primary key \"UserRoleChange_pkey\" to \"UserAdminChange_pkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" RENAME CONSTRAINT \"UserRoleChange_pkey\" TO \"UserAdminChange_pkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_pkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_pkey", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.public.UserAdminChange.UserRoleChange_userId_fkey.rename",
+    "label": "Rename foreign key \"UserRoleChange_userId_fkey\" to \"UserAdminChange_userId_fkey\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "UserAdminChange_userId_fkey",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserRoleChange_userId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_userId_fkey", "public", "\"public\".\"UserAdminChange\""]
+      },
+      {
+        "description": "ensure constraint \"UserAdminChange_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_userId_fkey", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename foreign key \"UserRoleChange_userId_fkey\" to \"UserAdminChange_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" RENAME CONSTRAINT \"UserRoleChange_userId_fkey\" TO \"UserAdminChange_userId_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_userId_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_userId_fkey", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.public.UserAdminChange.UserRoleChange_changedById_fkey.rename",
+    "label": "Rename foreign key \"UserRoleChange_changedById_fkey\" to \"UserAdminChange_changedById_fkey\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "UserAdminChange_changedById_fkey",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserRoleChange_changedById_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_changedById_fkey", "public", "\"public\".\"UserAdminChange\""]
+      },
+      {
+        "description": "ensure constraint \"UserAdminChange_changedById_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_changedById_fkey", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename foreign key \"UserRoleChange_changedById_fkey\" to \"UserAdminChange_changedById_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" RENAME CONSTRAINT \"UserRoleChange_changedById_fkey\" TO \"UserAdminChange_changedById_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_changedById_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_changedById_fkey", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "index.public.UserAdminChange.UserRoleChange_changedById_createdAt_idx_21dfd83a.rename",
+    "label": "Rename index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" to \"UserAdminChange_changedById_createdAt_idx_21dfd83a\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserAdminChange_changedById_createdAt_idx_21dfd83a",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_changedById_createdAt_idx_21dfd83a\""]
+      },
+      {
+        "description": "ensure index \"UserAdminChange_changedById_createdAt_idx_21dfd83a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_changedById_createdAt_idx_21dfd83a\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename index \"UserRoleChange_changedById_createdAt_idx_21dfd83a\" to \"UserAdminChange_changedById_createdAt_idx_21dfd83a\"",
+        "sql": "ALTER INDEX \"public\".\"UserRoleChange_changedById_createdAt_idx_21dfd83a\" RENAME TO \"UserAdminChange_changedById_createdAt_idx_21dfd83a\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserAdminChange_changedById_createdAt_idx_21dfd83a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_changedById_createdAt_idx_21dfd83a\""]
+      }
+    ]
+  },
+  {
+    "id": "index.public.UserAdminChange.UserRoleChange_changedById_idx_d6e6aadb.rename",
+    "label": "Rename index \"UserRoleChange_changedById_idx_d6e6aadb\" to \"UserAdminChange_changedById_idx_d6e6aadb\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserAdminChange_changedById_idx_d6e6aadb",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_changedById_idx_d6e6aadb\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_changedById_idx_d6e6aadb\""]
+      },
+      {
+        "description": "ensure index \"UserAdminChange_changedById_idx_d6e6aadb\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_changedById_idx_d6e6aadb\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename index \"UserRoleChange_changedById_idx_d6e6aadb\" to \"UserAdminChange_changedById_idx_d6e6aadb\"",
+        "sql": "ALTER INDEX \"public\".\"UserRoleChange_changedById_idx_d6e6aadb\" RENAME TO \"UserAdminChange_changedById_idx_d6e6aadb\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserAdminChange_changedById_idx_d6e6aadb\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_changedById_idx_d6e6aadb\""]
+      }
+    ]
+  },
+  {
+    "id": "index.public.UserAdminChange.UserRoleChange_userId_createdAt_idx_f726f04a.rename",
+    "label": "Rename index \"UserRoleChange_userId_createdAt_idx_f726f04a\" to \"UserAdminChange_userId_createdAt_idx_f726f04a\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserAdminChange_userId_createdAt_idx_f726f04a",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_userId_createdAt_idx_f726f04a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_userId_createdAt_idx_f726f04a\""]
+      },
+      {
+        "description": "ensure index \"UserAdminChange_userId_createdAt_idx_f726f04a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_userId_createdAt_idx_f726f04a\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename index \"UserRoleChange_userId_createdAt_idx_f726f04a\" to \"UserAdminChange_userId_createdAt_idx_f726f04a\"",
+        "sql": "ALTER INDEX \"public\".\"UserRoleChange_userId_createdAt_idx_f726f04a\" RENAME TO \"UserAdminChange_userId_createdAt_idx_f726f04a\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserAdminChange_userId_createdAt_idx_f726f04a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_userId_createdAt_idx_f726f04a\""]
+      }
+    ]
+  },
+  {
+    "id": "index.public.UserAdminChange.UserRoleChange_userId_idx_a489d58a.rename",
+    "label": "Rename index \"UserRoleChange_userId_idx_a489d58a\" to \"UserAdminChange_userId_idx_a489d58a\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserAdminChange_userId_idx_a489d58a",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserRoleChange_userId_idx_a489d58a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserRoleChange_userId_idx_a489d58a\""]
+      },
+      {
+        "description": "ensure index \"UserAdminChange_userId_idx_a489d58a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_userId_idx_a489d58a\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename index \"UserRoleChange_userId_idx_a489d58a\" to \"UserAdminChange_userId_idx_a489d58a\"",
+        "sql": "ALTER INDEX \"public\".\"UserRoleChange_userId_idx_a489d58a\" RENAME TO \"UserAdminChange_userId_idx_a489d58a\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserAdminChange_userId_idx_a489d58a\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_userId_idx_a489d58a\""]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.public.UserAdminChange.UserRoleChange_fromRole_check_8a968ca6.rename",
+    "label": "Rename check constraint \"UserRoleChange_fromRole_check_8a968ca6\" to \"UserAdminChange_fromRole_check_8a968ca6\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_fromRole_check_8a968ca6",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserRoleChange_fromRole_check_8a968ca6\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_fromRole_check_8a968ca6", "public", "\"public\".\"UserAdminChange\""]
+      },
+      {
+        "description": "ensure constraint \"UserAdminChange_fromRole_check_8a968ca6\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_fromRole_check_8a968ca6", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename check constraint \"UserRoleChange_fromRole_check_8a968ca6\" to \"UserAdminChange_fromRole_check_8a968ca6\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" RENAME CONSTRAINT \"UserRoleChange_fromRole_check_8a968ca6\" TO \"UserAdminChange_fromRole_check_8a968ca6\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_fromRole_check_8a968ca6\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_fromRole_check_8a968ca6", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.public.UserAdminChange.UserRoleChange_toRole_check_22602f05.rename",
+    "label": "Rename check constraint \"UserRoleChange_toRole_check_22602f05\" to \"UserAdminChange_toRole_check_22602f05\" on \"UserAdminChange\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_toRole_check_22602f05",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserRoleChange_toRole_check_22602f05\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserRoleChange_toRole_check_22602f05", "public", "\"public\".\"UserAdminChange\""]
+      },
+      {
+        "description": "ensure constraint \"UserAdminChange_toRole_check_22602f05\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_toRole_check_22602f05", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "rename check constraint \"UserRoleChange_toRole_check_22602f05\" to \"UserAdminChange_toRole_check_22602f05\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" RENAME CONSTRAINT \"UserRoleChange_toRole_check_22602f05\" TO \"UserAdminChange_toRole_check_22602f05\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_toRole_check_22602f05\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_toRole_check_22602f05", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "column.public.UserAdminChange.action",
+    "label": "Add column \"action\" to \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "action",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"action\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "action"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"action\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD COLUMN \"action\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"action\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "action"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.UserAdminChange.courseId",
+    "label": "Add column \"courseId\" to \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "courseId",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"courseId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "courseId"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"courseId\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD COLUMN \"courseId\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"courseId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "courseId"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.UserAdminChange.occurrenceId",
+    "label": "Add column \"occurrenceId\" to \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "occurrenceId",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"occurrenceId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "occurrenceId"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"occurrenceId\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD COLUMN \"occurrenceId\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"occurrenceId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "occurrenceId"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.UserAdminChange.occurrenceYear",
+    "label": "Add column \"occurrenceYear\" to \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "occurrenceYear",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"occurrenceYear\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "occurrenceYear"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"occurrenceYear\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD COLUMN \"occurrenceYear\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"occurrenceYear\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "occurrenceYear"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.UserAdminChange.kind",
+    "label": "Add column \"kind\" to \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "kind",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"kind\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "kind"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"kind\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD COLUMN \"kind\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"kind\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "kind"]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-UserAdminChange-kind",
+    "label": "Data transform: backfill-UserAdminChange-kind",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-UserAdminChange-kind has work to do",
+        "sql": "SELECT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"UserAdminChange\" WHERE \"kind\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-UserAdminChange-kind",
+        "sql": "\n            UPDATE \"public\".\"UserAdminChange\"\n               SET \"kind\" = 'ROLE'\n             WHERE \"kind\" IS NULL\n          ",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-UserAdminChange-kind resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"UserAdminChange\" WHERE \"kind\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.setNotNull.UserAdminChange.kind",
+    "label": "Set NOT NULL on \"UserAdminChange\".\"kind\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "kind",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"kind\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "kind"]
+      },
+      {
+        "description": "ensure no NULL values in \"kind\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"public\".\"UserAdminChange\" WHERE \"kind\" IS NULL) AS \"result\"",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "set NOT NULL on \"kind\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ALTER COLUMN \"kind\" SET NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"kind\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "kind", "NO"]
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.dropNotNull.UserAdminChange.fromRole",
+    "label": "Drop NOT NULL on \"UserAdminChange\".\"fromRole\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "fromRole",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"fromRole\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "fromRole"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop NOT NULL on \"fromRole\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ALTER COLUMN \"fromRole\" DROP NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"fromRole\" is nullable",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "fromRole", "YES"]
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.dropNotNull.UserAdminChange.toRole",
+    "label": "Drop NOT NULL on \"UserAdminChange\".\"toRole\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "toRole",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"toRole\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "toRole"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop NOT NULL on \"toRole\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ALTER COLUMN \"toRole\" DROP NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"toRole\" is nullable",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": ["public", "UserAdminChange", "toRole", "YES"]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.UserAdminChange.UserAdminChange_action_check_003446ed",
+    "label": "Add check constraint \"UserAdminChange_action_check_003446ed\" on \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_action_check_003446ed",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserAdminChange_action_check_003446ed\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_action_check_003446ed", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"UserAdminChange_action_check_003446ed\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD CONSTRAINT \"UserAdminChange_action_check_003446ed\" CHECK (\"action\" IN ('GRANT', 'REVOKE'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_action_check_003446ed\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_action_check_003446ed", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.UserAdminChange.UserAdminChange_kind_check_276078f5",
+    "label": "Add check constraint \"UserAdminChange_kind_check_276078f5\" on \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_kind_check_276078f5",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserAdminChange_kind_check_276078f5\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_kind_check_276078f5", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"UserAdminChange_kind_check_276078f5\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD CONSTRAINT \"UserAdminChange_kind_check_276078f5\" CHECK (\"kind\" IN ('ROLE', 'COURSE_SCOPE', 'OCCURRENCE_SCOPE'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_kind_check_276078f5\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_kind_check_276078f5", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  }
+]

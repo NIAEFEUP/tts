@@ -1975,7 +1975,172 @@ Legacy mapping:
 
 ---
 
-## 13. WebSocket (collaborative planner sessions) — future reference
+## 13. Superuser user management
+
+Global role and scoped admin management for existing users (those who have
+signed in at least once). Only a `SUPERUSER` may call these endpoints: anonymous
+callers get `401 unauthorized`, and `USER`/`ADMIN` get `403 forbidden` (checked
+before request validation). Every successful role change or scope
+grant/revocation updates its table and appends a `UserAdminChange` audit row in
+the same transaction. Sessions resolve the role from the database on each
+request, so a role change takes effect on the user's next request.
+
+| Method   | Path                                                         | Auth      | Purpose                                     |
+| -------- | ------------------------------------------------------------ | --------- | ------------------------------------------- |
+| `GET`    | `/admin/users`                                               | superuser | Paginated list of existing users            |
+| `PATCH`  | `/admin/users/:id/role`                                      | superuser | Change a user's global role                 |
+| `GET`    | `/admin/users/:id/changes`                                   | superuser | Paginated audit trail of role/scope changes |
+| `GET`    | `/admin/users/:id/scopes`                                    | superuser | Courses and occurrences scoped to the user  |
+| `PUT`    | `/admin/users/:id/courses/:courseId`                         | superuser | Grant admin scope over a course             |
+| `DELETE` | `/admin/users/:id/courses/:courseId`                         | superuser | Revoke admin scope over a course            |
+| `PUT`    | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Grant admin scope over an occurrence        |
+| `DELETE` | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Revoke admin scope over an occurrence       |
+
+### `GET /admin/users` — query params and response
+
+- `page` (default `1`) and `page_size` (default `20`, maximum `100`)
+- `search` — case-insensitive match on NMEC (`id`), name or email.
+- `roles` — optional comma-separated role filter, e.g. `ADMIN,SUPERUSER`
+  (`USER`, `ADMIN`, `SUPERUSER`).
+
+Ordered deterministically by name, then `id`.
+
+```json
+{
+  "users": [
+    {
+      "id": "202301234",
+      "name": "Ana Silva",
+      "email": "up202301234@up.pt",
+      "role": "USER",
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "scopeCounts": {
+        "courses": 2,
+        "occurrences": 0
+      }
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+### `PATCH /admin/users/:id/role` — body and response
+
+Body: `{ "role": "USER" | "ADMIN" | "SUPERUSER" }`. Any existing user can be
+set to any role (no need to pass through `ADMIN` to grant `SUPERUSER`).
+Response `200` is the updated user (`id`, `name`, `email`, `role`,
+`createdAt`); `scopeCounts` is returned only by the user list.
+
+| Status | Code                     | When                                         |
+| ------ | ------------------------ | -------------------------------------------- |
+| `401`  | `unauthorized`           | No session                                   |
+| `403`  | `forbidden`              | Signed in, but not a `SUPERUSER`             |
+| `403`  | `cannot-change-own-role` | A `SUPERUSER` tries to change their own role |
+| `404`  | `user-not-found`         | Unknown user id                              |
+| `409`  | `role-unchanged`         | The target already has the requested role    |
+| `422`  | `validation-error`       | Unknown role or malformed body               |
+
+The actor's `SUPERUSER` role, self-change and same-role checks run in the
+transaction that writes the role and audit row. The role-change policy also
+keeps a last-superuser guard as a defense-in-depth safety net, but this feature
+cannot reach it: a superuser cannot change their own role and any actor changing
+another superuser's role is another superuser, so at least two exist.
+Concurrent demotions of different superusers are serialized, so only one can
+succeed when two are left; the losing request answers `403 forbidden` if its
+actor was demoted.
+Demoting a user to `USER` leaves any existing `AdminCourse` / `AdminOccurrence`
+rows unchanged; re-promoting restores the same scope.
+
+### `GET /admin/users/:id/changes` — query params and response
+
+Chronological audit trail across role and scope changes, newest first. `page`
+(default `1`) and `page_size` (default `20`, maximum `100`) paginate the list.
+`404 user-not-found` if the user does not exist. Each entry is discriminated by
+`kind`; `action` is present on scope entries and the scope ids are present on
+their respective kind:
+
+```json
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "kind": "COURSE_SCOPE",
+      "action": "GRANT",
+      "courseId": 22841,
+      "createdAt": "2026-12-19T10:10:00.000Z"
+    },
+    {
+      "id": "1a7f6b77-8b36-4e6e-9e51-5a6a7b4f2c3d",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "kind": "OCCURRENCE_SCOPE",
+      "action": "REVOKE",
+      "occurrenceId": 587177,
+      "occurrenceYear": 2025,
+      "createdAt": "2026-12-19T10:08:00.000Z"
+    },
+    {
+      "id": "2b8a7c88-9c47-4f7f-af62-6b7b8c5a3d4e",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "kind": "ROLE",
+      "fromRole": "USER",
+      "toRole": "ADMIN",
+      "createdAt": "2026-12-19T10:05:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 3,
+  "totalPages": 1
+}
+```
+
+### `GET /admin/users/:id/scopes` — response
+
+Returns the target user's `AdminCourse` and `AdminOccurrence` rows using the
+same course and occurrence shapes as `GET /admin/courses` and
+`GET /admin/occurrences`. `404 user-not-found` if the user does not exist.
+
+```json
+{
+  "courses": [],
+  "occurrences": []
+}
+```
+
+### `PUT` / `DELETE` course and occurrence scopes
+
+- `PUT /admin/users/:id/courses/:courseId` adds an `AdminCourse` row.
+- `DELETE /admin/users/:id/courses/:courseId` removes it.
+- `PUT /admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` adds an
+  `AdminOccurrence` row keyed by the `(occurrenceId, occurrenceYear)` pair.
+- `DELETE /admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` removes it.
+
+All four answer `204` on success. Grants are only allowed when the target is an
+`ADMIN` or `SUPERUSER`; a `USER` answers `409 user-not-admin`. Revocations are
+also allowed for a demoted `USER` so leftover scope rows can be cleaned up.
+Grant/revoke are idempotent: re-granting an existing scope or revoking a missing
+one answers `204` without writing an audit row. An actual change writes an
+`AdminCourse` / `AdminOccurrence` mutation and a `UserAdminChange` row with
+`kind` `COURSE_SCOPE` or `OCCURRENCE_SCOPE` and `action` `GRANT` or `REVOKE`
+in the same transaction.
+
+| Status | Code                   | When                                                      |
+| ------ | ---------------------- | --------------------------------------------------------- |
+| `401`  | `unauthorized`         | No session                                                |
+| `403`  | `forbidden`            | Signed in, but not a `SUPERUSER` (or actor was demoted)   |
+| `404`  | `user-not-found`       | Unknown target user id                                    |
+| `404`  | `course-not-found`     | Grant only: unknown course id                             |
+| `404`  | `occurrence-not-found` | Grant only: unknown `(occurrenceId, occurrenceYear)` pair |
+| `409`  | `user-not-admin`       | Grant only: target is a `USER`                            |
+| `422`  | `validation-error`     | Invalid id/path parameters                                |
+
+---
+
+## 14. WebSocket (collaborative planner sessions) — future reference
 
 > **Not implemented in the first backend iteration.** The frontend still has Socket.IO code, but the legacy ASGI app never mounted the server, so the feature is currently unreachable. This section documents the events for a future implementation.
 
@@ -1994,7 +2159,7 @@ Legacy mapping: the legacy backend had `university/socket/` routes; a future imp
 
 ---
 
-## 14. Compatibility-only / legacy endpoints
+## 15. Compatibility-only / legacy endpoints
 
 These are called by the current frontend but should be removed once the frontend is migrated.
 
@@ -2007,7 +2172,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 15. Full legacy-to-new route map
+## 16. Full legacy-to-new route map
 
 | Legacy route                                                                    | New route                                              | Notes                                                         |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
@@ -2071,7 +2236,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 16. Suggested implementation order
+## 17. Suggested implementation order
 
 1. **Auth**: `GET /auth/login`, `GET /auth/callback`, `GET /auth/me`
 2. **Catalog read-only**: `GET /faculties`, `GET /courses`, `GET /courses/:id/occurrences`, `GET /occurrences/:id/classes`, `GET /occurrences/hashes`
@@ -2086,7 +2251,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 17. Final implementation set
+## 18. Final implementation set
 
 Based on the decisions made while reviewing this document:
 
