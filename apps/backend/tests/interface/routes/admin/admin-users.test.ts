@@ -68,6 +68,9 @@ const unreachable: AdminUserRepository = {
   async listChanges() {
     throw new Error('the repository must not be called')
   },
+  async listAllChanges() {
+    throw new Error('the repository must not be called')
+  },
   async grantCourseScope() {
     throw new Error('the repository must not be called')
   },
