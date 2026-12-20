@@ -82,10 +82,7 @@ dev-only username/password login (see `POST /auth/dev-login` below).
 `POST /auth/dev-login` is enabled by `DEV_LOGIN_ENABLED` (default on, forced off
 when `NODE_ENV=production`). With no body it uses the configured
 `SIGARRA_USERNAME` / `SIGARRA_PASSWORD`; a `{ username, password }` body overrides
-them. It validates against Sigarra and sets the same session cookie as OIDC. The
-configured fallback refuses to sign in as a `SUPERUSER` (answer
-`401 invalid-credentials`); supplying explicit credentials still works for
-superuser accounts.
+them. It validates against Sigarra and sets the same session cookie as OIDC.
 
 ### `GET /auth/me` and `GET /users/me`
 

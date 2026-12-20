@@ -13,11 +13,6 @@ export type DevLoginResult =
  * credentials come from the request when given, otherwise from the configured
  * dev account (`SIGARRA_USERNAME` / `SIGARRA_PASSWORD`).
  *
- * The configured fallback refuses to mint a SUPERUSER session: on a dev server
- * reachable by someone who does not know the credentials, the fallback must not
- * hand out the new superuser user-management authority. Explicit credentials
- * still go through the normal Sigarra check for every role.
- *
  * The user's name is whatever Sigarra returned (falling back to the stored name,
  * then `Student`), so a seeded placeholder is replaced by the real name on the
  * first dev login.
@@ -30,11 +25,8 @@ export function createDevLogin(deps: {
   sessionTtlMs: number
 }) {
   return async function devLogin(override?: { username?: string; password?: string }): Promise<DevLoginResult> {
-    const suppliedUsername = override?.username?.trim()
-    const suppliedPassword = override?.password
-    const usingConfiguredCredentials = !suppliedUsername || !suppliedPassword
-    const username = normalizeNmec(suppliedUsername || deps.credentials.username)
-    const password = suppliedPassword || deps.credentials.password
+    const username = normalizeNmec(override?.username?.trim() || deps.credentials.username)
+    const password = override?.password || deps.credentials.password
 
     if (!username || !password) return { ok: false, reason: 'not-configured' }
 
@@ -49,10 +41,6 @@ export function createDevLogin(deps: {
     // when Sigarra gave us nothing, and the real name when it did.
     const user =
       existing && existing.name === name ? existing : await deps.users.upsertFromClaims({ nmec: username, name, email })
-
-    if (usingConfiguredCredentials && user.role === 'SUPERUSER') {
-      return { ok: false, reason: 'invalid-credentials' }
-    }
 
     const token = await deps.sessions.issue(user.id, deps.sessionTtlMs)
     return { ok: true, token, user }
