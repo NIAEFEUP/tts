@@ -9,6 +9,10 @@ updates:
       dependencies:
         patterns:
           - '*'
+        # Keep majors out of the group so Dependabot opens one PR per major.
+        update-types:
+          - 'minor'
+          - 'patch'
 
   - package-ecosystem: 'github-actions'
     directory: '/'
@@ -19,6 +23,9 @@ updates:
       github-actions:
         patterns:
           - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
 
   # Ignore all legacy Django/fetcher pip updates (version and security PRs).
   - package-ecosystem: 'pip'
