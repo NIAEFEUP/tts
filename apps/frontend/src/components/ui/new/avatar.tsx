@@ -1,6 +1,6 @@
 import { User } from 'lucide-react'
 import type { VariantProps } from 'cva'
-import { Children, cloneElement, isValidElement, useEffect, useId, useState } from 'react'
+import { Children, cloneElement, isValidElement, useId, useState } from 'react'
 import { cn, cva } from '@/lib/utils'
 
 const getInitials = (name: string | undefined) => {
@@ -52,13 +52,9 @@ interface AvatarImageProps extends React.ComponentPropsWithRef<'img'> {
 }
 
 const AvatarImage = ({ className, src, onError, ...props }: AvatarImageProps) => {
-  const [failed, setFailed] = useState(false)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
-  useEffect(() => {
-    setFailed(false)
-  }, [src])
-
-  if (!src || failed) return null
+  if (!src || failedSrc === src) return null
 
   return (
     <img
@@ -66,7 +62,7 @@ const AvatarImage = ({ className, src, onError, ...props }: AvatarImageProps) =>
       src={src}
       alt=""
       onError={(event) => {
-        setFailed(true)
+        setFailedSrc(src)
         onError?.(event)
       }}
       {...props}
