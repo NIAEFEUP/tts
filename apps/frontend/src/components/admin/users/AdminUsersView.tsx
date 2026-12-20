@@ -3,7 +3,7 @@ import SessionContext from '../../../contexts/SessionContext'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminUsers from '../../../hooks/admin/useAdminUsers'
 import type { AdminRole, AdminUser } from '../../../api/services/adminService'
-import { ChevronDown, Settings2 } from 'lucide-react'
+import { Check, ChevronDown, Settings2 } from 'lucide-react'
 import { Button } from '../../ui/new/button'
 import { Input } from '../../ui/new/input'
 import { Menu } from '../../ui/new/menu'
@@ -11,7 +11,7 @@ import { Badge } from '../../ui/new/badge'
 import { Spinner } from '../../ui/new/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import { AdminPagination } from '../AdminPagination'
-import { ADMIN_ROLES, ROLE_BADGE_VARIANTS, ROLE_LABELS, roleChangeActionLabel } from './userRoles'
+import { ADMIN_ROLES, ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
 import { ChangeRoleDialog } from './ChangeRoleDialog'
 import { AdminUserScopesDialog } from './AdminUserScopesDialog'
 
@@ -121,44 +121,55 @@ export const AdminUsersView = () => {
                       <TableCell>{targetUser.id}</TableCell>
                       <TableCell>{targetUser.email ?? '—'}</TableCell>
                       <TableCell>
-                        <Badge size="sm" variant={ROLE_BADGE_VARIANTS[targetUser.role]}>
-                          {ROLE_LABELS[targetUser.role]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
                         <Menu>
                           <Menu.Trigger asChild>
-                            <Button variant="outline" size="sm">
-                              Ações
-                              <ChevronDown size={16} className="text-muted-foreground" />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={isOwnRow}
+                              title={isOwnRow ? 'Não é possível alterar a sua própria função.' : undefined}
+                              aria-label={`Alterar função de ${targetUser.name}`}
+                              className="gap-2"
+                            >
+                              <Badge asChild size="sm" variant={ROLE_BADGE_VARIANTS[targetUser.role]}>
+                                <span>{ROLE_LABELS[targetUser.role]}</span>
+                              </Badge>
+                              <ChevronDown size={14} className="text-muted-foreground" />
                             </Button>
                           </Menu.Trigger>
                           <Menu.Items className="p-1">
-                            {isOwnRow ? (
-                              <Menu.Section>
-                                <Menu.Heading>A sua conta</Menu.Heading>
-                                <Menu.Item disabled>Não é possível alterar a própria função</Menu.Item>
-                              </Menu.Section>
-                            ) : (
-                              <Menu.Section>
-                                <Menu.Heading>Alterar função</Menu.Heading>
-                                {ADMIN_ROLES.filter((role) => role !== targetUser.role).map((role) => (
+                            <Menu.Section>
+                              <Menu.Heading>Alterar função</Menu.Heading>
+                              {ADMIN_ROLES.map((role) => {
+                                const isCurrentRole = role === targetUser.role
+                                return (
                                   <Menu.Item
                                     key={role}
+                                    disabled={isCurrentRole}
                                     onSelect={() => setPendingRole({ user: targetUser, toRole: role })}
                                   >
-                                    {roleChangeActionLabel(targetUser.role, role)}
+                                    <Badge size="xs" variant={ROLE_BADGE_VARIANTS[role]}>
+                                      {ROLE_LABELS[role]}
+                                    </Badge>
+                                    {isCurrentRole && <Check className="ml-auto size-4" />}
                                   </Menu.Item>
-                                ))}
-                              </Menu.Section>
-                            )}
-                            <Menu.Divider />
-                            <Menu.Item onSelect={() => setScopesUser(targetUser)}>
-                              <Settings2 size={16} />
-                              Gerir escopos
-                            </Menu.Item>
+                                )
+                              })}
+                            </Menu.Section>
                           </Menu.Items>
                         </Menu>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          square
+                          onClick={() => setScopesUser(targetUser)}
+                          aria-label={`Gerir escopos de ${targetUser.name}`}
+                          title="Gerir escopos"
+                        >
+                          <Settings2 size={16} />
+                        </Button>
                       </TableCell>
                     </TableRow>
                   )
