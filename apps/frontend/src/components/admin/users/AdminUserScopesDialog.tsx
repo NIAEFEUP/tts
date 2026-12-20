@@ -146,6 +146,13 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
     setDraftOccurrences((current) => current?.filter((occurrence) => occurrenceKey(occurrence) !== key) ?? current)
   }
 
+  const handleClearScopes = () => {
+    if (saving) return
+    setDraftCourses([])
+    setDraftOccurrences([])
+    setSelectedCourseId(null)
+  }
+
   const handleSave = async () => {
     if (saving) return
 
@@ -418,7 +425,20 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
             </Tabs>
 
             <div className="mt-3 flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-muted-foreground">{statusLabel}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">{statusLabel}</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleClearScopes}
+                  disabled={saving || (draftCourses.length === 0 && draftOccurrences.length === 0)}
+                  className="shrink-0 text-error hover:bg-error/10"
+                  title="Remover todos os escopos"
+                >
+                  <Trash2 size={14} />
+                  Limpar escopos
+                </Button>
+              </div>
               <div className="flex shrink-0 items-center justify-end gap-2">
                 <Button variant="destructive-outline" onClick={handleClose} disabled={saving}>
                   Cancelar
