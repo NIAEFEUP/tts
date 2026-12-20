@@ -247,7 +247,7 @@ const TabsItem = ({ children, asChild, onClick, onKeyDown, className, ...props }
       }}
       {...props}
     >
-      {typeof children === 'string' ? <span>{children}</span> : children}
+      {asChild ? children : <span className="relative z-10">{children}</span>}
       {isSelected && (
         <motion.span
           data-tab-indicator="true"
