@@ -198,6 +198,13 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
     }
   }
 
+  const statusLabel =
+    pendingCount === 0
+      ? 'Sem alterações por guardar.'
+      : pendingCount === 1
+        ? '1 alteração por guardar.'
+        : `${pendingCount} alterações por guardar.`
+
   return (
     <Dialog
       open={Boolean(user)}
@@ -205,16 +212,16 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
         if (!open) handleClose()
       }}
     >
-      <Dialog.Content className="w-full max-w-xl p-5 md:max-w-xl">
-        <div className="flex items-start justify-between gap-3">
+      <Dialog.Content className="flex h-[min(85dvh,30rem)] flex-col overflow-hidden md:h-[30rem] md:max-w-lg">
+        <div className="flex shrink-0 items-start justify-between gap-3">
           <div className="min-w-0">
-            <Dialog.Title className="pb-1">Gerir escopos</Dialog.Title>
+            <Dialog.Title className="pb-0 text-base font-semibold">Gerir escopos</Dialog.Title>
             {user && (
-              <Dialog.Description className="flex flex-wrap items-center gap-2 pb-0">
-                <span>
+              <Dialog.Description className="mt-0.5 flex flex-wrap items-center gap-1.5 pb-0 text-xs text-muted-foreground">
+                <span className="truncate">
                   {user.name} ({user.id})
                 </span>
-                <Badge size="sm" variant={ROLE_BADGE_VARIANTS[user.role]}>
+                <Badge size="xs" variant={ROLE_BADGE_VARIANTS[user.role]}>
                   {ROLE_LABELS[user.role]}
                 </Badge>
               </Dialog.Description>
@@ -228,27 +235,28 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
             disabled={saving}
             aria-label="Fechar"
             title="Fechar"
+            className="-mt-1 -mr-1"
           >
             <X size={18} />
           </Button>
         </div>
 
         {isUserRole && (
-          <p className="mt-2 mb-3 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+          <p className="mt-2 shrink-0 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
             Para conceder escopos, altere primeiro a função para Admin ou Superuser. Pode remover os escopos existentes.
           </p>
         )}
 
         {(scopesLoading || (scopes && !draftsReady)) && (
-          <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+          <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
             <Spinner size="sm" /> A carregar escopos…
-          </p>
+          </div>
         )}
 
         {scopesError && (
           <div
             role="alert"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-sm text-error"
+            className="m-auto flex max-w-sm flex-col items-center gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-center text-sm text-error"
           >
             <span>{scopesError instanceof Error ? scopesError.message : 'Erro ao carregar escopos.'}</span>
             <Button variant="outline" size="sm" onClick={() => mutateScopes()}>
@@ -259,150 +267,158 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
 
         {!scopesLoading && !scopesError && scopes && draftsReady && draftCourses && draftOccurrences && (
           <>
-            <Tabs>
-              <Tabs.Items className="mt-3 w-full">
-                <Tabs.Item className="flex-1">Cursos ({draftCourses.length})</Tabs.Item>
-                <Tabs.Item className="flex-1">Unidades curriculares ({draftOccurrences.length})</Tabs.Item>
+            <Tabs variant="underline" className="mt-2 flex min-h-0 flex-1 flex-col">
+              <Tabs.Items className="mb-3 w-full shrink-0">
+                <Tabs.Item className="flex-1 px-2 text-sm whitespace-nowrap">
+                  <span className="inline-flex items-baseline gap-1">
+                    Cursos
+                    <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                      {draftCourses.length}
+                    </span>
+                  </span>
+                </Tabs.Item>
+                <Tabs.Item className="flex-1 px-2 text-sm whitespace-nowrap">
+                  <span className="inline-flex items-baseline gap-1">
+                    Unidades curriculares
+                    <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                      {draftOccurrences.length}
+                    </span>
+                  </span>
+                </Tabs.Item>
               </Tabs.Items>
 
-              <Tabs.Panels>
-                <Tabs.Panel className="flex flex-col gap-3">
+              <Tabs.Panels className="flex min-h-0 flex-1 flex-col">
+                <Tabs.Panel className="flex min-h-0 flex-1 flex-col gap-2.5">
                   {!isUserRole && (
-                    <div className="flex flex-col gap-1.5">
-                      <p className="text-sm font-medium">Adicionar curso</p>
+                    <CourseMenu
+                      courses={courses}
+                      scopedCourseIds={scopedCourseIds}
+                      loading={coursesLoading}
+                      error={catalogError}
+                      onRetry={() => retryCatalog()}
+                      onSelect={handleAddCourse}
+                      placeholder="Adicionar curso…"
+                      disabled={saving}
+                    />
+                  )}
+
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
+                    {draftCourses.length === 0 ? (
+                      <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+                        Sem cursos atribuídos.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-border">
+                        {draftCourses.map((course) => (
+                          <li
+                            key={course.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
+                            title={`${course.acronym} — ${course.name}`}
+                          >
+                            <span className="min-w-0 truncate">
+                              <span className="font-medium">{course.acronym}</span>
+                              <span className="text-muted-foreground"> — {course.name}</span>
+                              {course.year !== undefined && (
+                                <span className="ml-1.5 text-xs text-muted-foreground">{course.year}</span>
+                              )}
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              square
+                              disabled={saving}
+                              onClick={() => handleRemoveCourse(course.id)}
+                              aria-label={`Remover curso ${course.acronym}`}
+                              title="Remover"
+                              className="size-9 shrink-0 text-muted-foreground hover:bg-error/10 hover:text-error"
+                            >
+                              <Trash2 size={15} />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </Tabs.Panel>
+
+                <Tabs.Panel className="flex min-h-0 flex-1 flex-col gap-2.5">
+                  {!isUserRole && (
+                    <div className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2">
                       <CourseMenu
                         courses={courses}
-                        scopedCourseIds={scopedCourseIds}
+                        selectedCourseId={selectedCourseId}
                         loading={coursesLoading}
                         error={catalogError}
                         onRetry={() => retryCatalog()}
-                        onSelect={handleAddCourse}
-                        placeholder="Selecionar curso"
+                        onSelect={(course) => setSelectedCourseId(course.id)}
+                        placeholder={selectedCourse ? `${selectedCourse.acronym} — ${selectedCourse.name}` : 'Curso…'}
                         disabled={saving}
+                      />
+                      <OccurrenceMenu
+                        occurrences={courseOccurrences ?? []}
+                        scopedKeys={scopedOccurrenceKeys}
+                        loading={occurrencesLoading}
+                        error={courseOccurrencesError ?? null}
+                        onRetry={() => retryCourseOccurrences()}
+                        onSelect={handleAddOccurrence}
+                        placeholder={selectedCourseId === null ? 'Primeiro o curso…' : 'Unidade curricular…'}
+                        disabled={selectedCourseId === null || saving}
                       />
                     </div>
                   )}
 
-                  {draftCourses.length === 0 ? (
-                    <p className="py-4 text-center text-sm text-muted-foreground">Sem cursos atribuídos.</p>
-                  ) : (
-                    <ul className="flex flex-col gap-1">
-                      {draftCourses.map((course) => (
-                        <li
-                          key={course.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"
-                        >
-                          <span className="min-w-0 truncate">
-                            <span className="font-medium">{course.acronym}</span> — {course.name}
-                            {course.year !== undefined && (
-                              <span className="ml-2 text-muted-foreground">{course.year}</span>
-                            )}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            disabled={saving}
-                            onClick={() => handleRemoveCourse(course.id)}
-                            aria-label={`Remover curso ${course.acronym}`}
-                          >
-                            <Trash2 size={14} />
-                            Remover
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Tabs.Panel>
-
-                <Tabs.Panel className="flex flex-col gap-3">
-                  {!isUserRole && (
-                    <div className="flex flex-col gap-1.5">
-                      <p className="text-sm font-medium">Adicionar unidade curricular</p>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <div className="flex flex-col gap-1">
-                          <label className="text-xs text-muted-foreground">Curso</label>
-                          <CourseMenu
-                            courses={courses}
-                            selectedCourseId={selectedCourseId}
-                            loading={coursesLoading}
-                            error={catalogError}
-                            onRetry={() => retryCatalog()}
-                            onSelect={(course) => setSelectedCourseId(course.id)}
-                            placeholder={
-                              selectedCourse ? `${selectedCourse.acronym} — ${selectedCourse.name}` : 'Selecionar curso'
-                            }
-                            disabled={saving}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label className="text-xs text-muted-foreground">Unidade curricular</label>
-                          <OccurrenceMenu
-                            occurrences={courseOccurrences ?? []}
-                            scopedKeys={scopedOccurrenceKeys}
-                            loading={occurrencesLoading}
-                            error={courseOccurrencesError ?? null}
-                            onRetry={() => retryCourseOccurrences()}
-                            onSelect={handleAddOccurrence}
-                            placeholder={
-                              selectedCourseId === null ? 'Escolha primeiro o curso' : 'Selecionar unidade curricular'
-                            }
-                            disabled={selectedCourseId === null || saving}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {draftOccurrences.length === 0 ? (
-                    <p className="py-4 text-center text-sm text-muted-foreground">
-                      Sem unidades curriculares atribuídas.
-                    </p>
-                  ) : (
-                    <ul className="max-h-64 flex flex-col gap-1 overflow-y-auto">
-                      {draftOccurrences.map((occurrence) => {
-                        const key = occurrenceKey(occurrence)
-                        return (
-                          <li
-                            key={key}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"
-                          >
-                            <span className="min-w-0 truncate">
-                              <span className="font-medium">{occurrence.acronym}</span> — {occurrence.name}
-                              <span className="ml-2 text-muted-foreground">
-                                {occurrence.year} · {occurrence.semester}º semestre
-                              </span>
-                            </span>
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              disabled={saving}
-                              onClick={() => handleRemoveOccurrence(key)}
-                              aria-label={`Remover unidade curricular ${occurrence.acronym}`}
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
+                    {draftOccurrences.length === 0 ? (
+                      <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+                        Sem unidades curriculares atribuídas.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-border">
+                        {draftOccurrences.map((occurrence) => {
+                          const key = occurrenceKey(occurrence)
+                          return (
+                            <li
+                              key={key}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
+                              title={`${occurrence.acronym} — ${occurrence.name}`}
                             >
-                              <Trash2 size={14} />
-                              Remover
-                            </Button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
+                              <span className="min-w-0">
+                                <span className="block truncate">
+                                  <span className="font-medium">{occurrence.acronym}</span>
+                                  <span className="text-muted-foreground"> — {occurrence.name}</span>
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {occurrence.year} · {occurrence.semester}º semestre
+                                </span>
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                square
+                                disabled={saving}
+                                onClick={() => handleRemoveOccurrence(key)}
+                                aria-label={`Remover unidade curricular ${occurrence.acronym}`}
+                                title="Remover"
+                                className="size-9 shrink-0 text-muted-foreground hover:bg-error/10 hover:text-error"
+                              >
+                                <Trash2 size={15} />
+                              </Button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </Tabs.Panel>
               </Tabs.Panels>
             </Tabs>
 
-            <Dialog.Actions className="mt-4 flex-row flex-wrap items-center justify-between gap-3 sm:justify-between">
-              <p className="text-xs text-muted-foreground">
-                {pendingCount === 0
-                  ? 'Sem alterações por guardar.'
-                  : pendingCount === 1
-                    ? '1 alteração por guardar.'
-                    : `${pendingCount} alterações por guardar.`}
-              </p>
-              <Button onClick={handleSave} isLoading={saving} disabled={saving}>
+            <div className="mt-3 flex shrink-0 items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">{statusLabel}</p>
+              <Button onClick={handleSave} isLoading={saving} disabled={saving || pendingCount === 0}>
                 Guardar
               </Button>
-            </Dialog.Actions>
+            </div>
           </>
         )}
       </Dialog.Content>

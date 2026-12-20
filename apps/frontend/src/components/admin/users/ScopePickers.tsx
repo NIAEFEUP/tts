@@ -48,12 +48,15 @@ export const CourseMenu = ({
       }}
     >
       <Menu.Trigger asChild disabled={disabled}>
-        <Button variant="outline" size="sm" className="w-full justify-between" role="combobox">
+        <Button variant="outline" size="md" className="w-full justify-between font-normal" role="combobox">
           <span className="truncate">{placeholder}</span>
           <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
         </Button>
       </Menu.Trigger>
-      <Menu.Items className="flex w-72 flex-col overflow-hidden p-0" onWheel={(event) => event.stopPropagation()}>
+      <Menu.Items
+        className="flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0"
+        onWheel={(event) => event.stopPropagation()}
+      >
         <Menu.SearchInput
           autoFocus
           placeholder="Pesquisar curso…"
@@ -139,12 +142,15 @@ export const OccurrenceMenu = ({
       }}
     >
       <Menu.Trigger asChild disabled={disabled}>
-        <Button variant="outline" size="sm" className="w-full justify-between" role="combobox">
+        <Button variant="outline" size="md" className="w-full justify-between font-normal" role="combobox">
           <span className="truncate">{placeholder}</span>
           <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
         </Button>
       </Menu.Trigger>
-      <Menu.Items className="flex w-72 flex-col overflow-hidden p-0" onWheel={(event) => event.stopPropagation()}>
+      <Menu.Items
+        className="flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0"
+        onWheel={(event) => event.stopPropagation()}
+      >
         <Menu.SearchInput
           autoFocus
           placeholder="Pesquisar unidade curricular…"
