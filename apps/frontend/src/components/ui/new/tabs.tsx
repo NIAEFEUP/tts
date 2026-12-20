@@ -311,7 +311,10 @@ const TabsPanel = ({ children, asChild, className, ...props }: TabsPanelProps) =
     <Comp
       id={getPanelId(id)}
       role="tabpanel"
-      className={cn('outline-none not-data-[selected]:hidden', className)}
+      className={cn(
+        'focus-visible:ring-(length:--ring-width) rounded-md ring-ring outline-none transition not-data-[selected]:hidden',
+        className,
+      )}
       aria-labelledby={getItemId(id)}
       aria-hidden={!isSelected}
       data-selected={isSelected || undefined}

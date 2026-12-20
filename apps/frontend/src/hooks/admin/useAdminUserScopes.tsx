@@ -7,7 +7,7 @@ import adminService, { type AdminUserScopes } from '../../api/services/adminServ
  * scopes dialog is open for a user.
  */
 export default (userId: string | null) => {
-  const { data, error, mutate } = useSWR<AdminUserScopes, Error>(
+  const { data, error, mutate, isValidating } = useSWR<AdminUserScopes, Error>(
     userId ? ['v1/admin/users', userId, 'scopes'] : null,
     () => adminService.getUserScopes(userId as string),
     { shouldRetryOnError: false },
@@ -17,6 +17,7 @@ export default (userId: string | null) => {
     scopes: data ?? null,
     error: error ?? null,
     loading: Boolean(userId) && !data && !error,
+    isValidating,
     mutate,
   }
 }

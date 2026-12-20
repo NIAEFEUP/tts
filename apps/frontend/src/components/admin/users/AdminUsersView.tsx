@@ -36,7 +36,10 @@ export const AdminUsersView = () => {
     const trimmed = searchInput.trim()
     const delay =
       trimmed.length === 0 ? 0 : trimmed.length >= SEARCH_MIN_LENGTH ? SEARCH_DEBOUNCE_MS : SHORT_SEARCH_DELAY_MS
-    const timer = setTimeout(() => setDebouncedSearch(searchInput), delay)
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput)
+      setPage(1)
+    }, delay)
     return () => clearTimeout(timer)
   }, [searchInput])
 
@@ -46,6 +49,14 @@ export const AdminUsersView = () => {
     search: debouncedSearch,
     roles: DEFAULT_ROLES,
   })
+
+  // A role change can remove the last row on the current page from the
+  // filtered results; move back to the last page that still has results.
+  useEffect(() => {
+    if (!loading && totalPages > 0 && page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [loading, page, totalPages])
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value)

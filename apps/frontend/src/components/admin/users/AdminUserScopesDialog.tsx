@@ -36,40 +36,124 @@ type DraftOccurrence = {
 
 const occurrenceKey = (occurrence: { id: number; year: number }) => `${occurrence.id}:${occurrence.year}`
 
+const toDraftCourses = (scopes: { courses: Array<DraftCourse> }): DraftCourse[] =>
+  scopes.courses.map((course) => ({
+    id: course.id,
+    acronym: course.acronym,
+    name: course.name,
+    year: course.year,
+  }))
+
+const toDraftOccurrences = (scopes: { occurrences: Array<DraftOccurrence> }): DraftOccurrence[] =>
+  scopes.occurrences.map((occurrence) => ({
+    id: occurrence.id,
+    year: occurrence.year,
+    semester: occurrence.semester,
+    acronym: occurrence.acronym,
+    name: occurrence.name,
+  }))
+
+const sameSet = (first: string[], second: string[]) =>
+  first.length === second.length && first.every((value) => second.includes(value))
+
 export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
   // Keep rendering the last user's content while the sheet animates out.
   const lastUserRef = useRef<AdminUser | null>(user)
   if (user) lastUserRef.current = user
   const displayUser = user ?? lastUserRef.current
   const userId = displayUser?.id ?? null
-  const { scopes, error: scopesError, loading: scopesLoading, mutate: mutateScopes } = useAdminUserScopes(userId)
+  const {
+    scopes,
+    error: scopesError,
+    loading: scopesLoading,
+    isValidating: scopesValidating,
+    mutate: mutateScopes,
+  } = useAdminUserScopes(userId)
 
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
   const [draftCourses, setDraftCourses] = useState<DraftCourse[] | null>(null)
   const [draftOccurrences, setDraftOccurrences] = useState<DraftOccurrence[] | null>(null)
+  // Snapshot the drafts were initialized from. Pending changes and mutations are
+  // computed against this baseline, not the live SWR data, so a background
+  // refresh never turns another superuser's change into local edits.
+  const [baselineCourses, setBaselineCourses] = useState<DraftCourse[] | null>(null)
+  const [baselineOccurrences, setBaselineOccurrences] = useState<DraftOccurrence[] | null>(null)
   const [saving, setSaving] = useState(false)
+  // Seed the drafts only after a fresh response for this user, never from an
+  // older cached snapshot that another superuser may have already changed.
+  const [freshScopesLoaded, setFreshScopesLoaded] = useState(false)
 
   useEffect(() => {
-    if (!scopes || draftCourses !== null || draftOccurrences !== null) return
+    if (!userId) return
+    let cancelled = false
+    setFreshScopesLoaded(false)
+    mutateScopes()
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setFreshScopesLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [userId, mutateScopes])
 
-    setDraftCourses(
-      scopes.courses.map((course) => ({
-        id: course.id,
-        acronym: course.acronym,
-        name: course.name,
-        year: course.year,
-      })),
-    )
-    setDraftOccurrences(
-      scopes.occurrences.map((occurrence) => ({
-        id: occurrence.id,
-        year: occurrence.year,
-        semester: occurrence.semester,
-        acronym: occurrence.acronym,
-        name: occurrence.name,
-      })),
-    )
-  }, [scopes, draftCourses, draftOccurrences])
+  useEffect(() => {
+    if (!scopes || scopesError || scopesValidating || !freshScopesLoaded) return
+
+    const nextCourses = toDraftCourses(scopes)
+    const nextOccurrences = toDraftOccurrences(scopes)
+
+    if (
+      draftCourses === null ||
+      draftOccurrences === null ||
+      baselineCourses === null ||
+      baselineOccurrences === null
+    ) {
+      setDraftCourses(nextCourses)
+      setDraftOccurrences(nextOccurrences)
+      setBaselineCourses(nextCourses)
+      setBaselineOccurrences(nextOccurrences)
+      return
+    }
+
+    // While the drafts are untouched, keep them in sync with fresh data so what
+    // is shown always matches the baseline it will be compared against.
+    const untouched =
+      sameSet(
+        draftCourses.map((course) => String(course.id)),
+        baselineCourses.map((course) => String(course.id)),
+      ) &&
+      sameSet(
+        draftOccurrences.map((occurrence) => occurrenceKey(occurrence)),
+        baselineOccurrences.map((occurrence) => occurrenceKey(occurrence)),
+      )
+    if (!untouched) return
+
+    const nextMatchesBaseline =
+      sameSet(
+        nextCourses.map((course) => String(course.id)),
+        baselineCourses.map((course) => String(course.id)),
+      ) &&
+      sameSet(
+        nextOccurrences.map((occurrence) => occurrenceKey(occurrence)),
+        baselineOccurrences.map((occurrence) => occurrenceKey(occurrence)),
+      )
+    if (nextMatchesBaseline) return
+
+    setDraftCourses(nextCourses)
+    setDraftOccurrences(nextOccurrences)
+    setBaselineCourses(nextCourses)
+    setBaselineOccurrences(nextOccurrences)
+  }, [
+    scopes,
+    scopesError,
+    scopesValidating,
+    freshScopesLoaded,
+    draftCourses,
+    draftOccurrences,
+    baselineCourses,
+    baselineOccurrences,
+  ])
 
   const {
     data: catalogCourses,
@@ -98,19 +182,20 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
   const isUserRole = displayUser?.role === 'USER'
   const coursesLoading = Boolean(userId) && !catalogCourses && !catalogError
   const occurrencesLoading = selectedCourseId !== null && !courseOccurrences && !courseOccurrencesError
-  const draftsReady = draftCourses !== null && draftOccurrences !== null
+  const draftsReady =
+    draftCourses !== null && draftOccurrences !== null && baselineCourses !== null && baselineOccurrences !== null
 
   const draftCourseIds = new Set((draftCourses ?? []).map((course) => course.id))
   const draftOccurrenceKeys = new Set((draftOccurrences ?? []).map((occurrence) => occurrenceKey(occurrence)))
-  const initialCourseIds = new Set((scopes?.courses ?? []).map((course) => course.id))
-  const initialOccurrenceKeys = new Set((scopes?.occurrences ?? []).map((occurrence) => occurrenceKey(occurrence)))
+  const baselineCourseIds = new Set((baselineCourses ?? []).map((course) => course.id))
+  const baselineOccurrenceKeys = new Set((baselineOccurrences ?? []).map((occurrence) => occurrenceKey(occurrence)))
   const hasDraftScopes = (draftCourses?.length ?? 0) + (draftOccurrences?.length ?? 0) > 0
 
   const pendingCount =
-    [...initialCourseIds].filter((id) => !draftCourseIds.has(id)).length +
-    [...draftCourseIds].filter((id) => !initialCourseIds.has(id)).length +
-    [...initialOccurrenceKeys].filter((key) => !draftOccurrenceKeys.has(key)).length +
-    [...draftOccurrenceKeys].filter((key) => !initialOccurrenceKeys.has(key)).length
+    [...baselineCourseIds].filter((id) => !draftCourseIds.has(id)).length +
+    [...draftCourseIds].filter((id) => !baselineCourseIds.has(id)).length +
+    [...baselineOccurrenceKeys].filter((key) => !draftOccurrenceKeys.has(key)).length +
+    [...draftOccurrenceKeys].filter((key) => !baselineOccurrenceKeys.has(key)).length
 
   const handleClose = () => {
     if (saving) return
@@ -158,30 +243,30 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
   const handleSave = async () => {
     if (saving) return
 
-    if (!userId || !scopes || !draftCourses || !draftOccurrences) {
+    if (!userId || !draftCourses || !draftOccurrences || !baselineCourses || !baselineOccurrences) {
       onClose()
       return
     }
 
     const operations: Array<() => Promise<void>> = []
 
-    for (const course of scopes.courses) {
+    for (const course of baselineCourses) {
       if (!draftCourseIds.has(course.id)) {
         operations.push(() => adminService.revokeCourseScope(userId, course.id))
       }
     }
-    for (const occurrence of scopes.occurrences) {
+    for (const occurrence of baselineOccurrences) {
       if (!draftOccurrenceKeys.has(occurrenceKey(occurrence))) {
         operations.push(() => adminService.revokeOccurrenceScope(userId, occurrence.id, occurrence.year))
       }
     }
     for (const course of draftCourses) {
-      if (!initialCourseIds.has(course.id)) {
+      if (!baselineCourseIds.has(course.id)) {
         operations.push(() => adminService.grantCourseScope(userId, course.id))
       }
     }
     for (const occurrence of draftOccurrences) {
-      if (!initialOccurrenceKeys.has(occurrenceKey(occurrence))) {
+      if (!baselineOccurrenceKeys.has(occurrenceKey(occurrence))) {
         operations.push(() => adminService.grantOccurrenceScope(userId, occurrence.id, occurrence.year))
       }
     }
@@ -202,9 +287,30 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
       toast({ title: 'Alterações guardadas.', variant: 'positive' })
       onClose()
     } catch (caughtError) {
+      // Earlier operations may already be committed, so reload the stored
+      // scopes and refresh the list before letting the admin carry on.
+      let reloaded = false
+      try {
+        const freshScopes = await mutateScopes()
+        if (freshScopes) {
+          const nextCourses = toDraftCourses(freshScopes)
+          const nextOccurrences = toDraftOccurrences(freshScopes)
+          setDraftCourses(nextCourses)
+          setDraftOccurrences(nextOccurrences)
+          setBaselineCourses(nextCourses)
+          setBaselineOccurrences(nextOccurrences)
+          reloaded = true
+        }
+      } catch {
+        reloaded = false
+      }
+      await Promise.resolve(onChanged?.()).catch(() => undefined)
+
+      const message =
+        caughtError instanceof Error && caughtError.message ? caughtError.message : 'Erro de rede. Tente novamente.'
       toast({
-        title:
-          caughtError instanceof Error && caughtError.message ? caughtError.message : 'Erro de rede. Tente novamente.',
+        title: message,
+        description: reloaded ? undefined : 'Não foi possível recarregar os escopos. Feche e reabra o diálogo.',
         variant: 'negative',
       })
     } finally {
@@ -276,7 +382,7 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
           </p>
         )}
 
-        {(scopesLoading || (scopes && !draftsReady)) && (
+        {(scopesLoading || (scopes && !draftsReady && !scopesError)) && (
           <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
             <Spinner size="sm" /> A carregar escopos…
           </div>
