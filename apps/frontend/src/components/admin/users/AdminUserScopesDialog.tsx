@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { Trash2, X } from 'lucide-react'
 import adminService, { type AdminUser, type CatalogCourseOccurrence } from '../../../api/services/adminService'
@@ -36,7 +36,11 @@ type DraftOccurrence = {
 const occurrenceKey = (occurrence: { id: number; year: number }) => `${occurrence.id}:${occurrence.year}`
 
 export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
-  const userId = user?.id ?? null
+  // Keep rendering the last user's content while the sheet animates out.
+  const lastUserRef = useRef<AdminUser | null>(user)
+  if (user) lastUserRef.current = user
+  const displayUser = user ?? lastUserRef.current
+  const userId = displayUser?.id ?? null
   const { scopes, error: scopesError, loading: scopesLoading, mutate: mutateScopes } = useAdminUserScopes(userId)
 
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
@@ -90,7 +94,7 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
     [draftOccurrences],
   )
 
-  const isUserRole = user?.role === 'USER'
+  const isUserRole = displayUser?.role === 'USER'
   const coursesLoading = Boolean(userId) && !catalogCourses && !catalogError
   const occurrencesLoading = selectedCourseId !== null && !courseOccurrences && !courseOccurrencesError
   const draftsReady = draftCourses !== null && draftOccurrences !== null
@@ -216,13 +220,13 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
         <div className="flex shrink-0 items-start justify-between gap-3">
           <div className="min-w-0">
             <Dialog.Title className="pb-0 text-base font-semibold">Gerir escopos</Dialog.Title>
-            {user && (
+            {displayUser && (
               <Dialog.Description className="mt-0.5 flex flex-wrap items-center gap-1.5 pb-0 text-xs text-muted-foreground">
                 <span className="truncate">
-                  {user.name} ({user.id})
+                  {displayUser.name} ({displayUser.id})
                 </span>
-                <Badge size="xs" variant={ROLE_BADGE_VARIANTS[user.role]}>
-                  {ROLE_LABELS[user.role]}
+                <Badge size="xs" variant={ROLE_BADGE_VARIANTS[displayUser.role]}>
+                  {ROLE_LABELS[displayUser.role]}
                 </Badge>
               </Dialog.Description>
             )}
@@ -413,11 +417,16 @@ export const AdminUserScopesDialog = ({ user, onClose }: Props) => {
               </Tabs.Panels>
             </Tabs>
 
-            <div className="mt-3 flex shrink-0 items-center justify-between gap-3">
+            <div className="mt-3 flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground">{statusLabel}</p>
-              <Button onClick={handleSave} isLoading={saving} disabled={saving || pendingCount === 0}>
-                Guardar
-              </Button>
+              <div className="flex shrink-0 items-center justify-end gap-2">
+                <Button variant="destructive-outline" onClick={handleClose} disabled={saving}>
+                  Cancelar
+                </Button>
+                <Button onClick={handleSave} isLoading={saving} disabled={saving || pendingCount === 0}>
+                  Guardar
+                </Button>
+              </div>
             </div>
           </>
         )}
