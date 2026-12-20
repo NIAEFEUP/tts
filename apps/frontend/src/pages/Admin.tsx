@@ -50,7 +50,7 @@ const AdminPage = ({ page }: Props) => {
   return (
     <SidebarProvider>
       <AdminSidebar />
-      <main className="m-8 w-full">
+      <main className="min-w-0 flex-1 p-4 md:m-8 md:p-0">
         {page === 'pedidos' && <AdminMainContent />}
         {page === 'settings' && <AdminExchangeSettings />}
         {page === 'statistics' && <AdminStatisticsView />}
