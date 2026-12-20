@@ -1343,7 +1343,8 @@ Accepts the caller's side of the swap the offer produced. There is no body. The
 optional `cycleId` query parameter names the swap to accept; if another claim has
 replaced it, the route answers `409 claim-changed` and changes nothing.
 Only the creator or the claimer/assignee may accept; admins cannot accept on a
-student's behalf.
+student's behalf. This is checked against the current swap before `cycleId`, so a
+claimer who was replaced by another student gets `403`.
 
 One acceptance covers all of the caller's moves: it sets `acceptedAt` on their
 `ExchangeParticipant` row and sets their items to `ACCEPTED` with the same
@@ -1390,12 +1391,12 @@ of two participants accepts:
 }
 ```
 
-| Status | Code(s)                                                                     |
-| ------ | --------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                              |
-| `403`  | `forbidden` (not a participant)                                             |
-| `404`  | `not-found`                                                                 |
-| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
+| Status | Code(s)                                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                  |
+| `403`  | `forbidden` (not a participant)                                                                                                 |
+| `404`  | `not-found`                                                                                                                     |
+| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled), `claim-changed` (another claim replaced `cycleId`) |
 
 ### `GET /exchanges/:id/related`
 
@@ -1468,8 +1469,8 @@ error includes these ids:
 
 Re-checks the swap that a claimed offer (or an admin assignment) materialised
 against the participants' **current enrollments**. There is no body. The optional
-`cycleId` query parameter works as in
-[accept](#post-exchangesidaccept).
+`cycleId` query parameter works as in [accept](#post-exchangesidaccept), including
+the `403` for a claimer who was replaced by another student.
 
 `:id` is the **offer** id even though the check is cycle-level: an offer that
 was never claimed has no swap to validate. The participants (creator and
@@ -1634,12 +1635,12 @@ The student UI and the admin panel each decide what to show and what to block.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                             |
-| ------ | ------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                      |
-| `403`  | `forbidden` (not a participant; admins may revalidate)                                                              |
-| `404`  | `not-found`                                                                                                         |
-| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `cycle-accepted` (everyone already accepted) |
+| Status | Code(s)                                                                                                                                                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                                                          |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                  |
+| `404`  | `not-found`                                                                                                                                                             |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted) |
 
 Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
 swap can no longer be invalidated and answers `cycle-accepted`.

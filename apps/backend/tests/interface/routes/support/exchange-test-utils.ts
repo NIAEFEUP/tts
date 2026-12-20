@@ -119,7 +119,7 @@ function buildCycle(
   const now = new Date('2026-11-30T10:00:00.000Z')
   const move = { occurrenceId: offer.occurrenceId, occurrenceYear: offer.occurrenceYear }
   return {
-    id: `cycle-${offer.id}`,
+    id: offer.cycle ? `${offer.cycle.id}-reclaimed` : `cycle-${offer.id}`,
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin,

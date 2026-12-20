@@ -149,8 +149,9 @@ export function createRevalidateExchange(deps: {
       case 'offer-not-found':
         return { kind: 'not-found' }
       case 'no-live-cycle':
-      case 'cycle-changed':
         return { kind: 'no-pending-cycle' }
+      case 'cycle-changed':
+        return { kind: cycleId === undefined ? 'no-pending-cycle' : 'claim-changed' }
       case 'cycle-accepted':
         return { kind: 'cycle-accepted' }
     }
