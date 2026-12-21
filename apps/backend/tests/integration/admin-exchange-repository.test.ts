@@ -660,6 +660,35 @@ describeDb('admin exchange repository against the database', () => {
     expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
   })
 
+  it('refuses decisions when any occurrence in the cycle is outside admin scope', async () => {
+    await addOffer({
+      id: 'bundle-out-of-scope',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    const sources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'bundle-out-of-scope' })
+      .select('cycleId')
+      .all()
+    await db.orm.public.ExchangeItem.create({
+      cycleId: sources[0]!.cycleId,
+      userId: CREATOR_ID,
+      occurrenceId: outOfScopeOccurrence.id,
+      occurrenceYear: outOfScopeOccurrence.year,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+    })
+
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'bundle-out-of-scope')).toEqual({ kind: 'forbidden' })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'bundle-out-of-scope')).toEqual({ kind: 'forbidden' })
+    expect(await repository.markAwaitingInformationForAdmin(ADMIN_ID, 'bundle-out-of-scope')).toEqual({
+      kind: 'forbidden',
+    })
+  })
+
   it('lets admins still decide a live cycle after every participant accepted', async () => {
     await db.orm.public.Enrollment.createAll([
       { userId: CREATOR_ID, classId: primaryClasses[0]!.id },

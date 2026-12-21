@@ -1798,8 +1798,10 @@ All paths are relative to `/v1`. Every route requires an authenticated `ADMIN`
 or `SUPERUSER`; anonymous callers get `401 unauthorized` and a signed-in `USER`
 gets `403 forbidden`. Scope comes from `AdminCourse` / `AdminOccurrence` rows,
 and an occurrence is matched by both `id` and `year`. The read endpoints answer
-with empty data when the admin has no scope; a decision or assignment on an
-offer outside the admin's scope answers `403 forbidden`.
+with empty data when the admin has no scope. A decision must cover the offer's
+occurrence and every occurrence in its cycle's moves; any occurrence outside
+the admin's scope answers `403 forbidden`. Assignment checks the offer's
+occurrence.
 
 > **Post-#966 model.** `ExchangeRequest` is an **offer** and carries
 > `ExchangeOfferStatus` (`OPEN | MATCHED | CANCELLED | EXPIRED`). A claimed or

@@ -226,8 +226,12 @@ async function loadScopedDecisionTarget(
   if (!offer) return { kind: 'not-found' }
 
   const scoped = await scopedOccurrences(db, adminUserId)
-  const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
-  if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
+  const scopedKeys = new Set((scoped ?? []).map((occurrence) => `${occurrence.id}:${occurrence.year}`))
+  if (!scopedKeys.has(`${offer.occurrenceId}:${offer.occurrenceYear}`)) return { kind: 'forbidden' }
+  if (
+    offer.cycle !== null &&
+    offer.cycle.items.some((item) => !scopedKeys.has(`${item.occurrenceId}:${item.occurrenceYear}`))
+  ) {
     return { kind: 'forbidden' }
   }
 
@@ -266,13 +270,17 @@ async function lockScopedDecisionCycle(
   if (!offer) return { kind: 'not-found' }
 
   const scoped = await scopedOccurrences(db, adminUserId)
-  const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
-  if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
-    return { kind: 'forbidden' }
-  }
+  const scopedKeys = new Set((scoped ?? []).map((occurrence) => `${occurrence.id}:${occurrence.year}`))
+  if (!scopedKeys.has(`${offer.occurrenceId}:${offer.occurrenceYear}`)) return { kind: 'forbidden' }
 
   const live = await lockLiveCycle(db, offer.id)
   if (!live) return { kind: 'no-pending-cycle' }
+  const cycleItems = await db.orm.public.ExchangeItem.where({ cycleId: live.id })
+    .select('occurrenceId', 'occurrenceYear')
+    .all()
+  if (cycleItems.some((item) => !scopedKeys.has(`${item.occurrenceId}:${item.occurrenceYear}`))) {
+    return { kind: 'forbidden' }
+  }
   if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: live.id }
 
   const cycle = await db.orm.public.ExchangeCycle.where({ id: live.id }).select('status', 'adminState').first()
