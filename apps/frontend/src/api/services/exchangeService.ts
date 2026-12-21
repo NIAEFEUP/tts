@@ -32,6 +32,8 @@ export type MyExchange = {
 }
 
 type MyExchangeDto = NonNullable<Awaited<ReturnType<typeof client.v1.users.me.exchanges.get>>['data']>['data'][number]
+type OccurrenceClasses = Awaited<ReturnType<typeof occurrenceService.getClasses>>
+
 export type MyExchangePage = {
   data: MyExchange[]
   page: {
@@ -42,10 +44,9 @@ export type MyExchangePage = {
   failedCount: number
 }
 
-const getClassName = (course: Awaited<ReturnType<typeof occurrenceService.getClasses>>, classId: number) => {
-  const foundClass = course.classes?.find(({ id }) => id === classId)
-  if (!foundClass) throw new Error(`Class ${classId} was not found for occurrence ${course.id}`)
-  return foundClass.name
+const getClassName = (course: OccurrenceClasses | undefined, classId: number) => {
+  const foundClass = course?.classes?.find(({ id }) => id === classId)
+  return foundClass?.name ?? `Turma ${classId}`
 }
 
 const toExchangeStatus = (exchange: MyExchangeDto): ExchangeStatus => {
@@ -59,8 +60,8 @@ const toExchangeStatus = (exchange: MyExchangeDto): ExchangeStatus => {
 
 const toMyExchange = async (
   exchange: MyExchangeDto,
-  profileCache: Map<string, Promise<{ name: string }>>,
-  occurrenceCache: Map<string, Promise<Awaited<ReturnType<typeof occurrenceService.getClasses>>>>,
+  profileCache: Map<string, Promise<string>>,
+  occurrenceCache: Map<string, Promise<OccurrenceClasses | null>>,
 ): Promise<MyExchange> => {
   const moves = exchange.cycle?.items.length
     ? exchange.cycle.items
@@ -82,17 +83,15 @@ const toMyExchange = async (
     })
   }
 
-  const getProfile = (userId: string) => {
+  const getProfileName = (userId: string) => {
     const cached = profileCache.get(userId)
     if (cached) return cached
 
     const request = client.v1
       .students({ nmec: userId })
       .get()
-      .then(({ data, error }) => {
-        if (error) throw error
-        return { name: data.name }
-      })
+      .then(({ data, error }) => (error ? userId : data.name))
+      .catch(() => userId)
     profileCache.set(userId, request)
     return request
   }
@@ -102,14 +101,14 @@ const toMyExchange = async (
     const cached = occurrenceCache.get(key)
     if (cached) return cached
 
-    const request = occurrenceService.getClasses(occurrence.id, occurrence.year)
+    const request = occurrenceService.getClasses(occurrence.id, occurrence.year).catch(() => null)
     occurrenceCache.set(key, request)
     return request
   }
 
   const userIds = new Set([exchange.creatorId, ...moves.map((move) => move.userId)])
   const [profiles, occurrences] = await Promise.all([
-    Promise.all(Array.from(userIds, async (userId) => [userId, await getProfile(userId)] as const)),
+    Promise.all(Array.from(userIds, async (userId) => [userId, await getProfileName(userId)] as const)),
     Promise.all(
       Array.from(occurrenceKeys, async ([key, occurrence]) => [key, await getOccurrence(occurrence)] as const),
     ),
@@ -123,7 +122,7 @@ const toMyExchange = async (
     id: exchange.id,
     type: exchange.type,
     issuerId: exchange.creatorId,
-    issuerName: profilesByUser.get(exchange.creatorId)?.name ?? exchange.creatorId,
+    issuerName: profilesByUser.get(exchange.creatorId) ?? exchange.creatorId,
     cycleId: exchange.cycle?.id ?? null,
     createdAt: exchange.createdAt,
     offerStatus: exchange.status,
@@ -134,13 +133,12 @@ const toMyExchange = async (
     items: exchange.cycle?.items.map(({ userId, status }) => ({ userId, status })) ?? [],
     moves: moves.map((move) => {
       const course = coursesByOccurrence.get(`${move.occurrenceId}:${move.occurrenceYear}`)
-      if (!course) throw new Error(`Occurrence ${move.occurrenceId} was not loaded`)
 
       return {
         userId: move.userId,
-        userName: profilesByUser.get(move.userId)?.name ?? move.userId,
-        course: course.acronym,
-        courseName: course.name,
+        userName: profilesByUser.get(move.userId) ?? move.userId,
+        course: course?.acronym ?? `#${move.occurrenceId}`,
+        courseName: course?.name ?? '',
         fromClass: getClassName(course, move.fromClassId),
         toClass: getClassName(course, move.toClassId),
       }
@@ -162,8 +160,8 @@ const getMyExchanges = async ({
   })
 
   if (error) throw error
-  const profileCache = new Map<string, Promise<{ name: string }>>()
-  const occurrenceCache = new Map<string, Promise<Awaited<ReturnType<typeof occurrenceService.getClasses>>>>()
+  const profileCache = new Map<string, Promise<string>>()
+  const occurrenceCache = new Map<string, Promise<OccurrenceClasses | null>>()
   const mapped = await Promise.allSettled(
     data.data.map((exchange) => toMyExchange(exchange, profileCache, occurrenceCache)),
   )
