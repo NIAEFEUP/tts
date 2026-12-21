@@ -12,7 +12,6 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
-import { integerParam } from '@/interface/validators/integer-param.validator'
 import { scheduleEntrySchema } from '../users/schemas'
 import { studentCourseMetadataSchema, studentProfileSchema } from './students.schemas'
 
@@ -138,7 +137,7 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
           return result.metadata
         },
         {
-          params: t.Object({ nmec: t.String(), courseId: integerParam }),
+          params: t.Object({ nmec: t.String(), courseId: t.Integer() }),
           response: { 200: studentCourseMetadataSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
           detail: { tags: ['students'], summary: "Get a student's course metadata" },
         },
