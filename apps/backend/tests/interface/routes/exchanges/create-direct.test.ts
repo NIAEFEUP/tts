@@ -7,8 +7,8 @@ import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
 
 import { TEST_USER } from '../support/auth-test-utils'
 import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
-import { CLAIMER, OPEN_PERIODS, createExchangesApp } from '../support/exchange-test-utils'
-import { VALIDATION_ERROR_BODY } from '../support/http-test-utils'
+import { CLAIMER, OPEN_PERIODS, OTHER_ADMIN, STRANGER, createExchangesApp } from '../support/exchange-test-utils'
+import { FORBIDDEN_BODY, VALIDATION_ERROR_BODY } from '../support/http-test-utils'
 
 // Two course units, each with two classes: BD (587177/2025) and a second unit
 // (587179/2025). TEST_USER holds the first class of each, CLAIMER the second.
@@ -361,13 +361,34 @@ describe('create direct exchange route', () => {
   })
 
   it('refuses to withdraw a direct exchange as if it were a claim', async () => {
-    const { post, del, store } = createApp()
-    await postDirect(post, directBody())
+    const creatorApp = createApp()
+    await postDirect(creatorApp.post, directBody())
+
+    for (const actor of [TEST_USER, CLAIMER, OTHER_ADMIN]) {
+      const { del, store } = createApp({
+        sessionUser: actor,
+        offers: [...creatorApp.store.values()],
+      })
+      const { status, body } = await del('/v1/exchanges/offer-1/claim')
+
+      expect(status).toBe(409)
+      expect(body).toMatchObject({ code: 'direct-exchange' })
+      expect(store.get('offer-1')).toMatchObject({ status: 'MATCHED' })
+    }
+  })
+
+  it('forbids a stranger from withdrawing a direct exchange as if it were a claim', async () => {
+    const creatorApp = createApp()
+    await postDirect(creatorApp.post, directBody())
+    const { del, store } = createApp({
+      sessionUser: STRANGER,
+      offers: [...creatorApp.store.values()],
+    })
 
     const { status, body } = await del('/v1/exchanges/offer-1/claim')
 
-    expect(status).toBe(409)
-    expect(body).toMatchObject({ code: 'direct-exchange' })
+    expect(status).toBe(403)
+    expect(body).toEqual(FORBIDDEN_BODY)
     expect(store.get('offer-1')).toMatchObject({ status: 'MATCHED' })
   })
 })

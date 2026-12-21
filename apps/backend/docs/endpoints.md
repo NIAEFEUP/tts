@@ -1435,12 +1435,15 @@ offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
 
 | Offer state                      | Result                                             |
 | -------------------------------- | -------------------------------------------------- |
+| `DIRECT` (any state)             | `409 direct-exchange` (cancel it instead)          |
 | `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
 | `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
 | `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
 
-`no-pending-cycle` is checked before who is asking, so a claimer who withdraws
-twice gets `409` the second time, not `403`.
+A direct exchange has no claim: its creator, target or an admin gets
+`409 direct-exchange`, and anyone else still gets `403`. For the other offer
+types, `no-pending-cycle` is checked before who is asking, so a claimer who
+withdraws twice gets `409` the second time, not `403`.
 
 Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
 `Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
