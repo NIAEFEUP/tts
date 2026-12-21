@@ -222,7 +222,7 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
   }
 }
 
-/** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
+/** Cancels the whole offer (creator, admin, or the direct exchange recipient declining). Not for backing out of a claim: see `withdrawClaim`. */
 const cancelOffer = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).delete()
   if (error) throwExchangeError(error)
