@@ -2,6 +2,7 @@ import { ArchiveBoxIcon, ChevronDownIcon, ChevronUpIcon } from '@heroicons/react
 import { Button } from '../../../../ui/new/button'
 import { CardDescription, CardHeader, CardTitle } from '../../../../ui/card'
 import { Tooltip } from '../../../../ui/new/tooltip'
+import { Avatar } from '../../../../ui/new/avatar'
 import RequestCardClassBadge from './RequestCardClassBadge'
 import { useContext, useEffect } from 'react'
 import { StudentRequestCardStatus } from '../../../../../utils/requests'
@@ -60,7 +61,10 @@ export const CommonCardHeader = ({
 
   return (
     <CardHeader className="flex flex-row gap-x-2 items-center p-4">
-      <img className="w-10 h-10 rounded-full shadow-md" src={studentInfoService.getStudentPictureUrl(username)}></img>
+      <Avatar className="shrink-0 shadow-md">
+        <Avatar.Image src={studentInfoService.getStudentPictureUrl(username)} />
+        <Avatar.Fallback>{name}</Avatar.Fallback>
+      </Avatar>
       <div className="flex flex-row justify-between items-center w-full">
         <div className="flex flex-col w-full text-left">
           <div className="flex flex-row justify-between w-full items-center">
