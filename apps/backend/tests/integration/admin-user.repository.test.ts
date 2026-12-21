@@ -6,6 +6,7 @@ import { db } from '@/infrastructure/database/prisma'
 import { createAdminRepository } from '@/infrastructure/database/repositories/prisma-admin.repository'
 import { createPrismaAdminUserRepository } from '@/infrastructure/database/repositories/prisma-admin-user.repository'
 
+import { expectRejects } from '../support/promise-assertions'
 import { deleteTestUsers, describeDb, listOccurrenceDetails } from './support/db-test-utils'
 
 // Exercises the Prisma admin-user repository against real PostgreSQL: search
@@ -170,9 +171,10 @@ describeDb('admin user repository against the database', () => {
   })
 
   it('rejects without writing when the actor user is missing', async () => {
-    await expect(
+    await expectRejects(
       adminUsers.changeRole({ actorId: MISSING_ACTOR_ID, targetUserId: TARGET_ID, role: 'ADMIN' }),
-    ).rejects.toThrow()
+      `User ${MISSING_ACTOR_ID} not found`,
+    )
 
     const unchanged = await db.orm.public.User.where({ id: TARGET_ID }).select('role').first()
     expect(unchanged?.role).toBe('USER')

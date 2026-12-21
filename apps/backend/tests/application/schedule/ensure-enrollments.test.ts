@@ -205,7 +205,7 @@ describe('ensure enrollments use case', () => {
 
     // A manual refresh completed while the older auto-fill was still fetching.
     initialized = true
-    await expect(ensure('202012345')).resolves.toEqual({ kind: 'initialized' })
+    expect(await ensure('202012345')).toEqual({ kind: 'initialized' })
 
     release()
     await first
