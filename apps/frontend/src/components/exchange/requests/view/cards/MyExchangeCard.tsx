@@ -30,15 +30,18 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
   const acceptedByMe = myItems.length > 0 && myItems.every((item) => item.status === 'ACCEPTED')
   const awaitingOthers = acceptedByMe && exchange.status === 'pending'
 
-  const handleCancel = async () => {
+  const handleCancel = async (
+    successTitle = 'Pedido cancelado com sucesso.',
+    errorTitle = 'Erro ao cancelar o pedido.',
+  ) => {
     setSaving(true)
     try {
       await exchangeRequestService.cancelOffer(exchange.id)
-      toast({ title: 'Pedido cancelado com sucesso.' })
+      toast({ title: successTitle })
       await onChanged?.()
     } catch (error) {
       console.error(error)
-      toast({ title: 'Erro ao cancelar o pedido.', variant: 'negative' })
+      toast({ title: errorTitle, variant: 'negative' })
     } finally {
       setSaving(false)
     }
@@ -75,6 +78,7 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
 
   const showAccept = exchange.status === 'pending' && Boolean(exchange.cycleId) && !acceptedByMe
   const showCancel = role === 'sent' && exchange.status === 'pending'
+  const showDecline = role === 'received' && exchange.type === 'DIRECT' && exchange.status === 'pending'
 
   return (
     <Card>
@@ -145,14 +149,24 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
           )}
         </div>
       </CardContent>
-      {(showCancel || showAccept || awaitingOthers) && (
+      {(showCancel || showDecline || showAccept || awaitingOthers) && (
         <CardFooter className="px-4 pb-4">
           {awaitingOthers && (
             <p className="text-sm text-muted-foreground">Aceite. A aguardar os outros participantes.</p>
           )}
           {showCancel && (
-            <Button variant="destructive" size="sm" disabled={saving} onClick={handleCancel}>
+            <Button variant="destructive" size="sm" disabled={saving} onClick={() => handleCancel()}>
               {saving ? <MoonLoader size={16} /> : 'Cancelar'}
+            </Button>
+          )}
+          {showDecline && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              onClick={() => handleCancel('Recusaste a troca.', 'Erro ao recusar a troca.')}
+            >
+              {saving ? <MoonLoader size={16} /> : 'Recusar'}
             </Button>
           )}
           {showAccept && (
