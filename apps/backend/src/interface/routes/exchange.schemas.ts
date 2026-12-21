@@ -52,10 +52,16 @@ const exchangeMoveSchema = t.Object({
 })
 
 /**
- * Body of `POST /exchanges`. Both supported types carry exactly one move and
- * flatten it onto the offer. `DIRECT` is accepted by the schema only so the
- * route can answer `400 type-not-supported` instead of a schema-shaped 422; it
- * is never written here (#867 owns direct exchanges).
+ * Most moves a direct exchange may carry: two students over every course unit
+ * a semester plausibly holds. It only bounds the validation work per request.
+ */
+export const MAX_DIRECT_EXCHANGE_ITEMS = 32
+
+/**
+ * Body of `POST /exchanges`. `MARKETPLACE` and `URGENT` carry exactly one move
+ * and flatten it onto the offer. `DIRECT` carries every move of the swap — one
+ * per participant per course unit — and a move without `userId` belongs to
+ * the session user.
  */
 export const createExchangeBodySchema = t.Union([
   t.Object({
@@ -68,7 +74,11 @@ export const createExchangeBodySchema = t.Union([
     message: t.String({ minLength: 1, maxLength: 2048 }),
     items: t.Array(exchangeMoveSchema, { minItems: 1, maxItems: 1 }),
   }),
-  t.Object({ type: t.Literal('DIRECT') }),
+  t.Object({
+    type: t.Literal('DIRECT'),
+    message: t.Optional(t.Null()),
+    items: t.Array(exchangeMoveSchema, { minItems: 2, maxItems: MAX_DIRECT_EXCHANGE_ITEMS }),
+  }),
 ])
 
 /**
@@ -139,6 +149,16 @@ export const exchangeCycleSchema = t.Object({
   createdAt: t.String({ format: 'date-time' }),
   updatedAt: t.String({ format: 'date-time' }),
   items: t.Array(exchangeItemSchema),
+})
+
+/**
+ * A direct exchange as `POST /exchanges` answers it: the flat offer, the other
+ * student, and the cycle with every move of the bundle.
+ */
+export const directExchangeSchema = t.Object({
+  ...exchangeOfferSchema.properties,
+  targetUserId: t.String(),
+  cycle: exchangeCycleSchema,
 })
 
 export function serializeCycle(cycle: ExchangeCycle) {

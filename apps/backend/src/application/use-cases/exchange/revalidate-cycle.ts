@@ -47,30 +47,67 @@ type MoveSnapshot = {
 
 /** The clashes the swap would create, per participant, from an already-read snapshot. */
 function findConflicts(moves: readonly MoveSnapshot[]): ExchangeConflict[] {
+  const movesByUser = new Map<string, MoveSnapshot[]>()
+  for (const move of moves) {
+    const current = movesByUser.get(move.item.userId)
+    if (current) current.push(move)
+    else movesByUser.set(move.item.userId, [move])
+  }
+
   const conflicts: ExchangeConflict[] = []
 
-  for (const { item, joined, enrolled } of moves) {
-    if (joined === null) continue
+  for (const userMoves of movesByUser.values()) {
+    const first = userMoves[0]
+    if (first === undefined) continue
 
-    const held = enrolled.flatMap((enrollment) =>
-      enrollment.class.slots.map((slot) => ({
-        ...slot,
-        occurrenceId: enrollment.occurrence.id,
-        occurrenceYear: enrollment.occurrence.year,
-        classId: enrollment.class.id,
-        className: enrollment.class.name,
-      })),
-    )
+    type HeldSlot = ClassSlot & HeldLessonOrigin
+    const toHeld = (slots: readonly ClassSlot[], origin: HeldLessonOrigin): HeldSlot[] =>
+      slots.map((slot) => ({ ...slot, ...origin }))
 
-    conflicts.push(
-      ...findTimetableConflicts({
-        userId: item.userId,
-        occurrenceId: item.occurrenceId,
-        occurrenceYear: item.occurrenceYear,
-        taken: joined.slots,
-        held,
-      }),
-    )
+    // Every class this participant gives up is outgoing: the same student can
+    // move several course units in a direct swap, so filter by fromClassId
+    // rather than dropping every enrollment in a moved occurrence.
+    const outgoingClassIds = new Set(userMoves.map(({ item }) => item.fromClassId))
+    const kept = first.enrolled
+      .filter((enrollment) => !outgoingClassIds.has(enrollment.class.id))
+      .flatMap((enrollment) =>
+        toHeld(enrollment.class.slots, {
+          occurrenceId: enrollment.occurrence.id,
+          occurrenceYear: enrollment.occurrence.year,
+          classId: enrollment.class.id,
+          className: enrollment.class.name,
+        }),
+      )
+
+    const joined: Array<{ move: ExchangeItem; slots: HeldSlot[] }> = []
+    for (const { item, joined: joinedClass } of userMoves) {
+      if (joinedClass === null) continue
+      joined.push({
+        move: item,
+        slots: toHeld(joinedClass.slots, {
+          occurrenceId: item.occurrenceId,
+          occurrenceYear: item.occurrenceYear,
+          classId: joinedClass.id,
+          className: joinedClass.name,
+        }),
+      })
+    }
+
+    // Compare each destination against the classes the student keeps and the
+    // other destinations of the same swap. Earlier destinations only, so an
+    // overlap between two joined classes is reported once.
+    joined.forEach(({ move, slots }, index) => {
+      const earlierDestinations = joined.slice(0, index).flatMap((destination) => destination.slots)
+      conflicts.push(
+        ...findTimetableConflicts({
+          userId: move.userId,
+          occurrenceId: move.occurrenceId,
+          occurrenceYear: move.occurrenceYear,
+          taken: slots,
+          held: [...kept, ...earlierDestinations],
+        }),
+      )
+    })
   }
 
   return conflicts
@@ -114,11 +151,17 @@ export function createRevalidateExchange(deps: {
     // clashes must describe the same timetable. Re-reading after the write
     // could report clashes from a schedule the verdict never saw.
     const moves: MoveSnapshot[] = []
+    const enrolledByUser = new Map<string, StudentEnrollment[]>()
     for (const item of offer.cycle.items) {
+      let enrolled = enrolledByUser.get(item.userId)
+      if (enrolled === undefined) {
+        enrolled = await deps.enrollments.findByUserId(item.userId)
+        enrolledByUser.set(item.userId, enrolled)
+      }
       moves.push({
         item,
         joined: await deps.classes.findById(item.toClassId),
-        enrolled: await deps.enrollments.findByUserId(item.userId),
+        enrolled,
       })
     }
 

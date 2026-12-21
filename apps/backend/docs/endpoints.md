@@ -982,9 +982,10 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
 > admin decision (`adminState`). Browse (#865), create and detail (#866),
-> claim, cancel and accept (#868), and related offers and email verification
-> (#870) are implemented. The remaining routes are finalised by #867, #869
-> and #871–#874.
+> claim, cancel and accept (#868), direct creation (#867), and related offers
+> and email verification (#870) are implemented. The remaining routes are
+> finalised by #869 and #871–#874. A `DIRECT` exchange is the one flow whose
+> cycle is created together with the offer.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
@@ -995,7 +996,7 @@ mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 | Method   | Path                        | Auth    | Purpose                                        |
 | -------- | --------------------------- | ------- | ---------------------------------------------- |
 | `GET`    | `/exchanges`                | `?`     | List exchange requests                         |
-| `POST`   | `/exchanges`                | `?`     | Create a marketplace or URGENT offer           |
+| `POST`   | `/exchanges`                | `?`     | Create a direct exchange or an offer           |
 | `GET`    | `/exchanges/:id`            | `?`     | Single exchange offer                          |
 | `DELETE` | `/exchanges/:id`            | `?`     | Cancel the whole offer                         |
 | `PUT`    | `/exchanges/:id/message`    | `?`     | Update the message of my URGENT request        |
@@ -1100,8 +1101,8 @@ Urgent request, with its justification:
 }
 ```
 
-- `type` — **required**, `MARKETPLACE` or `URGENT`. `DIRECT` is answered with
-  `400 type-not-supported`; direct exchanges are handled by #867.
+- `type` — **required**, `MARKETPLACE` or `URGENT` here; `DIRECT` has its own
+  body, see [`POST /exchanges` with `type: DIRECT`](#post-exchanges-with-type-direct--body).
 - `items` — **required**, exactly one move.
   - `occurrenceId` / `occurrenceYear` — the occurrence the move belongs to.
   - `fromClassId` / `toClassId` — the classes the creator leaves and joins.
@@ -1138,19 +1139,144 @@ array, no cycle, and no `adminState`:
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                         |
-| ------ | ------------------------------------------------------------------------------- |
-| `400`  | `type-not-supported`, `invalid-class`, `exchange-period-closed`, `not-enrolled` |
-| `401`  | `unauthorized`                                                                  |
-| `403`  | `forbidden` (a body `userId` other than the session user)                       |
-| `404`  | `not-found` (unknown occurrence)                                                |
-| `409`  | `duplicate-request`                                                             |
-| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules)      |
+| Status | Code(s)                                                                    |
+| ------ | -------------------------------------------------------------------------- |
+| `400`  | `invalid-class`, `exchange-period-closed`, `not-enrolled`                  |
+| `401`  | `unauthorized`                                                             |
+| `403`  | `forbidden` (a body `userId` other than the session user)                  |
+| `404`  | `not-found` (unknown occurrence)                                           |
+| `409`  | `duplicate-request`                                                        |
+| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules) |
+
+### `POST /exchanges` with `type: DIRECT` — body
+
+Proposes a swap between the session user and one named student. Unlike
+`MARKETPLACE` and `URGENT`, the swap is known at creation, so the offer, its
+`ExchangeCycle` (`origin = DIRECT`, `status = PENDING`,
+`adminState = UNTREATED`), one `ExchangeParticipant` per student and every
+`ExchangeItem` are written **in one transaction**: either all of them exist or
+none does.
+
+`items` lists **every** move: one per participant per course unit. A
+two-student swap over one course unit is two items, over two course units four.
+A move without `userId` belongs to the session user.
+
+```json
+{
+  "type": "DIRECT",
+  "items": [
+    { "occurrenceId": 586982, "occurrenceYear": 2026, "fromClassId": 6, "toClassId": 5 },
+    { "userId": "202303999", "occurrenceId": 586982, "occurrenceYear": 2026, "fromClassId": 5, "toClassId": 6 }
+  ]
+}
+```
+
+- `type` — **required**, `DIRECT`.
+- `items` — **required**, 2 to 32 moves (`userId?`, `occurrenceId`,
+  `occurrenceYear`, `fromClassId`, `toClassId`).
+- `message` — omitted or `null`.
+- `replace` (query, `?replace=true`) — cancel an identical pending direct
+  exchange **you created** (offer, cycle and items → `CANCELLED`) before
+  creating the new one.
+
+Every move is validated against live data, and one failing move rejects the
+whole request — nothing is written, so with two course units the valid one is
+not applied either. The checks, in order:
+
+1. The moves involve exactly two students, one of them the session user
+   (`400 invalid-participants`). Swaps between more students belong to #993.
+2. No move leaves and joins the same class (`400 invalid-class`).
+3. Every occurrence exists (`404 not-found`).
+4. Both classes of every move belong to its occurrence (`400 invalid-class`).
+5. The moves are a closed swap per occurrence: every class given up is taken
+   by the other student, nobody moves twice in one occurrence
+   (`400 invalid-permutation`).
+6. Every occurrence involved has an `ExchangePeriod` covering `now`
+   (`400 exchange-period-closed`, naming the occurrence).
+7. The other student exists (`404 not-found`).
+8. Each student is enrolled in every class they give up (`400 not-enrolled`).
+9. Basic overlap check: no student ends up with two lessons of different course
+   units at the same time. Lectures (`T`) and optional lessons (`O`) are
+   ignored, as in the legacy backend (`400 classes-overlap`).
+
+A pending direct exchange involving the session user with exactly the same
+moves (in any order, whoever created it) is a duplicate:
+`409 duplicate-request`. `replace=true` never cancels the other student's
+request.
+
+### `POST /exchanges` with `type: DIRECT` — response
+
+`201` with the offer (`status = MATCHED`, the session user's first move flat on
+it), the other student as `targetUserId`, and the cycle with every item:
+
+```json
+{
+  "id": "1f0c7c2e-5a55-4c1e-9d0b-0d4f3b8a2a10",
+  "type": "DIRECT",
+  "status": "MATCHED",
+  "message": null,
+  "occurrenceId": 586982,
+  "occurrenceYear": 2026,
+  "fromClassId": 6,
+  "toClassId": 5,
+  "createdAt": "2026-12-13T16:06:41.910Z",
+  "targetUserId": "202303999",
+  "cycle": {
+    "id": "8a1d2f9e-3b7c-4e0a-a6d1-5c2b9f7e4d33",
+    "status": "PENDING",
+    "adminState": "UNTREATED",
+    "origin": "DIRECT",
+    "lastValidatedAt": null,
+    "createdAt": "2026-12-13T16:06:41.910Z",
+    "updatedAt": "2026-12-13T16:06:41.910Z",
+    "items": [
+      {
+        "userId": "202301234",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 6,
+        "toClassId": 5,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      },
+      {
+        "userId": "202303999",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 5,
+        "toClassId": 6,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      }
+    ]
+  }
+}
+```
+
+Both students then accept with
+[`POST /exchanges/:id/accept`](#post-exchangesidaccept): one acceptance covers
+all of that student's items, and the cycle becomes `ACCEPTED` only once every
+item is. The creator, the recipient or an admin cancels it with
+[`DELETE /exchanges/:id`](#delete-exchangesid); a direct exchange has no claim
+to withdraw.
+
+| Status | Code(s)                                                                                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `invalid-participants`, `invalid-class`, `invalid-permutation`, `exchange-period-closed`, `not-enrolled`, `classes-overlap` |
+| `401`  | `unauthorized`                                                                                                              |
+| `404`  | `not-found` (unknown occurrence or student)                                                                                 |
+| `409`  | `duplicate-request`                                                                                                         |
+| `422`  | `validation-error` (fewer than 2 or more than 32 items, a message, bad shape)                                               |
 
 ### `GET /exchanges/:id`
 
-Returns the same flat offer representation, whether it was created as
-`MARKETPLACE` or `URGENT`. Authentication is required.
+Authentication is required. A `MARKETPLACE` or `URGENT` offer returns the flat
+offer representation. A `DIRECT` exchange returns the same representation as
+[`POST /exchanges` with `type: DIRECT`](#post-exchanges-with-type-direct--response):
+the flat offer plus `targetUserId` and the `cycle` with every move, so a
+participant reloading by id can see the other student and the moves.
 
 - The creator, the target user (`targetUserId`), and admins (`ADMIN`/`SUPERUSER`)
   may read it.
@@ -1262,9 +1388,10 @@ Errors use the standard `{ error, code }` body:
 
 ### `DELETE /exchanges/:id`
 
-Cancels an offer and the swap it produced, if any. There is no body. Only the
-creator or an admin may cancel; the claimer/assignee gets `403`. No row is
-deleted: everything ends with a `CANCELLED` status.
+Cancels an offer and the swap it produced, if any. There is no body. The
+creator or an admin may cancel any offer; the recipient of a `DIRECT` exchange
+may also cancel (decline) it. A claimer/assignee of a `MARKETPLACE` or `URGENT`
+offer gets `403`. No row is deleted: everything ends with a `CANCELLED` status.
 
 | Offer state                 | Result                                                  |
 | --------------------------- | ------------------------------------------------------- |
@@ -1273,8 +1400,8 @@ deleted: everything ends with a `CANCELLED` status.
 | `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
 | `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
 
-Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
-`Cancelled by an admin`.
+Each cancelled item gets a `statusReason`: `Cancelled by the offer creator`,
+`Cancelled by the direct exchange recipient` or `Cancelled by an admin`.
 
 ### `DELETE /exchanges/:id` — response
 
@@ -1294,12 +1421,12 @@ Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
 }
 ```
 
-| Status | Code(s)                                   |
-| ------ | ----------------------------------------- |
-| `401`  | `unauthorized`                            |
-| `403`  | `forbidden` (not the creator or an admin) |
-| `404`  | `not-found`                               |
-| `409`  | `offer-closed`, `cycle-accepted`          |
+| Status | Code(s)                                                                  |
+| ------ | ------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                                                           |
+| `403`  | `forbidden` (not the creator, the direct exchange recipient or an admin) |
+| `404`  | `not-found`                                                              |
+| `409`  | `offer-closed`, `cycle-accepted`                                         |
 
 ### `DELETE /exchanges/:id/claim`
 
@@ -1312,12 +1439,15 @@ offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
 
 | Offer state                      | Result                                             |
 | -------------------------------- | -------------------------------------------------- |
+| `DIRECT` (any state)             | `409 direct-exchange` (cancel it instead)          |
 | `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
 | `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
 | `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
 
-`no-pending-cycle` is checked before who is asking, so a claimer who withdraws
-twice gets `409` the second time, not `403`.
+A direct exchange has no claim: its creator, target or an admin gets
+`409 direct-exchange`, and anyone else still gets `403`. For the other offer
+types, `no-pending-cycle` is checked before who is asking, so a claimer who
+withdraws twice gets `409` the second time, not `403`.
 
 Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
 `Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
@@ -1330,12 +1460,12 @@ replaced cannot cancel the new claimer's swap.
 
 `200` with the offer, in the same shape as `GET /exchanges/:id`, now `OPEN`.
 
-| Status | Code(s)                                                |
-| ------ | ------------------------------------------------------ |
-| `401`  | `unauthorized`                                         |
-| `403`  | `forbidden` (not the claimer, the creator or an admin) |
-| `404`  | `not-found`                                            |
-| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`  |
+| Status | Code(s)                                                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                                                                                                                 |
+| `403`  | `forbidden` (not the claimer, the creator or an admin)                                                                         |
+| `404`  | `not-found`                                                                                                                    |
+| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`, `direct-exchange` (a `DIRECT` exchange has no claim; cancel it instead) |
 
 ### `POST /exchanges/:id/accept`
 
@@ -1586,13 +1716,14 @@ previous successful check recorded (`null` when the swap was never valid).
 #### What `conflicts` contains
 
 `conflicts` lists the timetable clashes the swap would create for each
-participant, computed from the **current** class slots after the swap is
-applied: the lessons of the class the student joins (`toClassId`) against the
-lessons of every other class they are enrolled in. A pair is reported when both
-lessons are on the same `dayOfWeek` and their intervals intersect
-(`start < otherEnd && otherStart < end`). Pairs from the same occurrence are
-skipped, because that is the same course unit and its shared lecture is not a
-clash the student chooses.
+participant, computed from the **resulting** timetable after every move of the
+swap is applied: the classes the student keeps plus every destination class
+(`toClassId`). Classes the student gives up (`fromClassId`) are excluded, so a
+multi-course-unit direct swap does not report a destination against an outgoing
+class. A pair is reported when both lessons are on the same `dayOfWeek` and
+their intervals intersect (`start < otherEnd && otherStart < end`). Pairs from
+the same occurrence are skipped, because that is the same course unit and its
+shared lecture is not a clash the student chooses.
 
 ```json
 {

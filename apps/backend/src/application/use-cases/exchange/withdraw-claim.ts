@@ -6,6 +6,8 @@ export type WithdrawClaimFailure =
   | { kind: 'claim-changed' }
   | { kind: 'no-pending-cycle' }
   | { kind: 'cycle-accepted' }
+  /** A direct exchange has no claim: its swap was proposed with the other student named. */
+  | { kind: 'direct-exchange' }
 
 export type WithdrawClaimResult = { kind: 'ok'; offer: ExchangeRequest } | WithdrawClaimFailure
 
@@ -22,6 +24,16 @@ export function createWithdrawClaim(deps: { exchanges: ExchangeRepository }) {
   ): Promise<WithdrawClaimResult> {
     const offer = await deps.exchanges.findById(offerId)
     if (!offer) return { kind: 'not-found' }
+
+    // Reopening a direct exchange would turn it into an offer anyone could
+    // claim; it is cancelled instead (DELETE /exchanges/:id). Only its
+    // participants and admins may learn that from this route, so the actor
+    // check runs first: a stranger always gets 403.
+    if (offer.type === 'DIRECT') {
+      const isParticipant = offer.creatorId === actor.id || offer.targetUserId === actor.id
+      if (!isParticipant && !actor.isAdmin) return { kind: 'forbidden' }
+      return { kind: 'direct-exchange' }
+    }
 
     // Checked before the actor: once the claim is gone the claimer is no
     // longer the claimer, so a repeated withdrawal answers 409, not 403.

@@ -8,7 +8,7 @@ import { Card, CardContent, CardFooter } from '../../../../ui/card'
 import { CommonCardHeader } from './CommonCardHeader'
 import { ListRequestChanges } from './ListRequestChanges'
 import useAcceptDirectExchange from '../../../../../hooks/exchange/useAcceptDirectExchange'
-import useWithdrawExchangeClaim from '../../../../../hooks/exchange/useWithdrawExchangeClaim'
+import useCancelExchange from '../../../../../hooks/exchange/useCancelExchange'
 import { MoonLoader } from 'react-spinners'
 import { SWRInfiniteKeyedMutator } from 'swr/infinite'
 import { toast } from '../../../../ui/new/toaster'
@@ -38,8 +38,8 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
   const { trigger: acceptDirectExchange, isMutating: isAcceptingDirectExchange } = useAcceptDirectExchange(
     String(request?.id),
   )
-  // Backs out of the swap through the claim route. Cancelling the offer itself is the creator's call.
-  const { trigger: withdrawClaim, isMutating: isWithdrawingClaim } = useWithdrawExchangeClaim(String(request?.id))
+  // Declines the direct exchange by cancelling the whole offer.
+  const { trigger: cancelExchange, isMutating: isCancellingExchange } = useCancelExchange(String(request?.id))
 
   const showActions = !request?.accepted && !request?.canceled && requestStatus !== StudentRequestCardStatus.CANCELED
 
@@ -99,7 +99,7 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
                   <Button
                     type="submit"
                     size="md"
-                    disabled={isAcceptingDirectExchange || isWithdrawingClaim}
+                    disabled={isAcceptingDirectExchange || isCancellingExchange}
                     onClick={async (e) => {
                       e.preventDefault()
 
@@ -129,12 +129,12 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
                   <Button
                     variant="outline"
                     size="md"
-                    disabled={isAcceptingDirectExchange || isWithdrawingClaim}
+                    disabled={isAcceptingDirectExchange || isCancellingExchange}
                     onClick={async (e) => {
                       e.preventDefault()
 
                       try {
-                        await withdrawClaim()
+                        await cancelExchange()
                         toast({ title: 'Recusaste a troca.' })
 
                         setRequestStatus(StudentRequestCardStatus.CANCELED)
@@ -148,7 +148,7 @@ export const ReceivedRequestCard = ({ request, mutate }: Props) => {
                       }
                     }}
                   >
-                    {isWithdrawingClaim ? <MoonLoader size={20} /> : <span>Recusar</span>}
+                    {isCancellingExchange ? <MoonLoader size={20} /> : <span>Recusar</span>}
                   </Button>
                 )}
               </form>
