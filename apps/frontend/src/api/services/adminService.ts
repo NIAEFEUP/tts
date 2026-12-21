@@ -3,6 +3,119 @@ import { edenErrorMessage } from '../errors'
 
 type AdminCourse = NonNullable<Awaited<ReturnType<typeof client.v1.admin.courses.get>>['data']>[number]
 type AdminOccurrence = NonNullable<Awaited<ReturnType<typeof client.v1.admin.occurrences.get>>['data']>[number]
+type AdminUserPage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.users.get>>['data']>
+type AdminUserListItem = AdminUserPage['users'][number]
+type AdminUser = Omit<AdminUserListItem, 'scopeCounts'>
+type AdminRole = AdminUser['role']
+type AdminUserScopes = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof client.v1.admin.users>['scopes']['get']>>['data']
+>
+type CatalogCourseOccurrence = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof client.v1.courses>['occurrences']['get']>>['data']
+>[number]
+
+const USER_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
+  forbidden: 'Não tem permissão para gerir utilizadores.',
+  'user-not-found': 'Utilizador não encontrado.',
+  'validation-error': 'Os dados enviados não são válidos.',
+}
+
+const ROLE_ERROR_MESSAGES: Record<string, string> = {
+  ...USER_ERROR_MESSAGES,
+  'cannot-change-own-role': 'Não é possível alterar a sua própria função.',
+  'role-unchanged': 'O utilizador já tem essa função.',
+  'last-superuser': 'Não é possível despromover o último superuser.',
+}
+
+const SCOPE_ERROR_MESSAGES: Record<string, string> = {
+  ...USER_ERROR_MESSAGES,
+  'user-not-admin': 'Este utilizador não é admin. Altere primeiro a função para Admin ou Superuser.',
+  'course-not-found': 'O curso selecionado já não existe.',
+  'occurrence-not-found': 'A unidade curricular selecionada já não existe.',
+}
+
+/** Paginated existing users — `GET /v1/admin/users`. */
+const listUsers = async ({
+  page,
+  pageSize,
+  search,
+  roles,
+}: {
+  page: number
+  pageSize: number
+  search?: string
+  roles?: AdminRole[]
+}): Promise<AdminUserPage> => {
+  const { data, error } = await client.v1.admin.users.get({
+    query: {
+      page,
+      page_size: pageSize,
+      ...(search ? { search } : {}),
+      ...(roles?.length ? { roles: roles.join(',') } : {}),
+    },
+  })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar utilizadores.', USER_ERROR_MESSAGES))
+  return data
+}
+
+/** Changes a user's global role — `PATCH /v1/admin/users/:id/role`. */
+const changeUserRole = async (userId: string, role: AdminRole): Promise<AdminUser> => {
+  const { data, error } = await client.v1.admin.users({ id: userId }).role.patch({ role })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao alterar a função do utilizador.', ROLE_ERROR_MESSAGES))
+  return data
+}
+
+/** Courses and occurrences scoped to a user — `GET /v1/admin/users/:id/scopes`. */
+const getUserScopes = async (userId: string): Promise<AdminUserScopes> => {
+  const { data, error } = await client.v1.admin.users({ id: userId }).scopes.get()
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar os escopos do utilizador.', USER_ERROR_MESSAGES))
+  return data
+}
+
+/** Grants a user admin scope over a course — `PUT /v1/admin/users/:id/courses/:courseId`. */
+const grantCourseScope = async (userId: string, courseId: number): Promise<void> => {
+  const { error } = await client.v1.admin.users({ id: userId }).courses({ courseId }).put()
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao conceder o escopo do curso.', SCOPE_ERROR_MESSAGES))
+}
+
+/** Revokes a user's admin scope over a course — `DELETE /v1/admin/users/:id/courses/:courseId`. */
+const revokeCourseScope = async (userId: string, courseId: number): Promise<void> => {
+  const { error } = await client.v1.admin.users({ id: userId }).courses({ courseId }).delete()
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao revogar o escopo do curso.', SCOPE_ERROR_MESSAGES))
+}
+
+/** Grants a user admin scope over an occurrence — `PUT /v1/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear`. */
+const grantOccurrenceScope = async (userId: string, occurrenceId: number, occurrenceYear: number): Promise<void> => {
+  const { error } = await client.v1.admin.users({ id: userId }).occurrences({ occurrenceId })({ occurrenceYear }).put()
+
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao conceder o escopo da unidade curricular.', SCOPE_ERROR_MESSAGES))
+}
+
+/** Revokes a user's admin scope over an occurrence — `DELETE /v1/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear`. */
+const revokeOccurrenceScope = async (userId: string, occurrenceId: number, occurrenceYear: number): Promise<void> => {
+  const { error } = await client.v1.admin
+    .users({ id: userId })
+    .occurrences({ occurrenceId })({ occurrenceYear })
+    .delete()
+
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao revogar o escopo da unidade curricular.', SCOPE_ERROR_MESSAGES))
+}
+
+/** Every occurrence of a course across academic years and semesters — `GET /v1/courses/:id/occurrences`. */
+const listCourseOccurrences = async (courseId: number): Promise<CatalogCourseOccurrence[]> => {
+  const { data, error } = await client.v1.courses({ id: courseId }).occurrences.get()
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar as unidades curriculares do curso.'))
+  return data
+}
 
 /** The wire payload every exchange-period write sends. */
 type PeriodRange = {
@@ -102,7 +215,24 @@ const adminService = {
   updatePeriod,
   deletePeriod,
   createCoursePeriod,
+  listUsers,
+  changeUserRole,
+  getUserScopes,
+  grantCourseScope,
+  revokeCourseScope,
+  grantOccurrenceScope,
+  revokeOccurrenceScope,
+  listCourseOccurrences,
 }
 
-export type { AdminCourse, AdminOccurrence }
+export type {
+  AdminCourse,
+  AdminOccurrence,
+  AdminRole,
+  AdminUser,
+  AdminUserListItem,
+  AdminUserPage,
+  AdminUserScopes,
+  CatalogCourseOccurrence,
+}
 export default adminService
