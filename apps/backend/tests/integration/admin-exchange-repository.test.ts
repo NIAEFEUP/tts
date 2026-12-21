@@ -88,20 +88,23 @@ describeDb('admin exchange repository against the database', () => {
       .select('id')
       .all()
     const requestIds = requests.map((request) => request.id)
-    if (requestIds.length === 0) return
 
-    const sources = await db.orm.public.ExchangeCycleSource.where((source) => source.requestId.in(requestIds))
-      .select('cycleId')
-      .all()
-    const cycleIds = [...new Set(sources.map((source) => source.cycleId))]
+    if (requestIds.length > 0) {
+      const sources = await db.orm.public.ExchangeCycleSource.where((source) => source.requestId.in(requestIds))
+        .select('cycleId')
+        .all()
+      const cycleIds = [...new Set(sources.map((source) => source.cycleId))]
 
-    await db.orm.public.ExchangeCycleSource.where((source) => source.requestId.in(requestIds)).deleteAll()
-    if (cycleIds.length > 0) {
-      await db.orm.public.ExchangeItem.where((item) => item.cycleId.in(cycleIds)).deleteAll()
-      await db.orm.public.ExchangeParticipant.where((participant) => participant.cycleId.in(cycleIds)).deleteAll()
-      await db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(cycleIds)).deleteAll()
+      await db.orm.public.ExchangeCycleSource.where((source) => source.requestId.in(requestIds)).deleteAll()
+      if (cycleIds.length > 0) {
+        await db.orm.public.ExchangeItem.where((item) => item.cycleId.in(cycleIds)).deleteAll()
+        await db.orm.public.ExchangeParticipant.where((participant) => participant.cycleId.in(cycleIds)).deleteAll()
+        await db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(cycleIds)).deleteAll()
+      }
+      await db.orm.public.ExchangeRequest.where((request) => request.id.in(requestIds)).deleteAll()
     }
-    await db.orm.public.ExchangeRequest.where((request) => request.id.in(requestIds)).deleteAll()
+
+    await db.orm.public.Enrollment.where((enrollment) => enrollment.userId.in(TEST_USER_IDS)).deleteAll()
   }
 
   beforeAll(async () => {
@@ -527,6 +530,265 @@ describeDb('admin exchange repository against the database', () => {
     const paged = await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters({ pageSize: 2 }))
     expect(marketplaceIdsOf(paged)).toEqual(['market-treated', 'market-second-open'])
     expect(paged).toMatchObject({ total: 3, totalPages: 2 })
+  })
+
+  it('accepts a scoped direct cycle atomically and applies both moves', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'direct-accept',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+
+    const outcome = await repository.acceptForAdmin(ADMIN_ID, 'direct-accept')
+
+    expect(outcome.kind).toBe('ok')
+    if (outcome.kind !== 'ok') return
+    expect(outcome.cycle.adminState).toBe('TREATED')
+    expect(outcome.cycle.status).toBe('PENDING')
+
+    const creatorEnrollments = await db.orm.public.Enrollment.where({ userId: CREATOR_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    const targetEnrollments = await db.orm.public.Enrollment.where({ userId: TARGET_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+
+    expect(creatorEnrollments.map((row) => row.classId)).toEqual([primaryClasses[1]!.id])
+    expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
+  })
+
+  it('rejects an invalid approval without writing any enrollment changes', async () => {
+    await db.orm.public.Enrollment.create({ userId: CREATOR_ID, classId: primaryClasses[0]!.id })
+    // target is missing the fromClass enrollment, so the cycle is invalid
+    await addOffer({
+      id: 'direct-invalid',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+
+    const outcome = await repository.acceptForAdmin(ADMIN_ID, 'direct-invalid')
+
+    expect(outcome).toEqual({
+      kind: 'invalid-items',
+      items: [
+        {
+          userId: TARGET_ID,
+          occurrenceId: primaryOccurrence.id,
+          occurrenceYear: primaryOccurrence.year,
+          reason: 'Participant is no longer enrolled in the class they give up',
+        },
+      ],
+    })
+
+    const creatorEnrollments = await db.orm.public.Enrollment.where({ userId: CREATOR_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    const targetEnrollments = await db.orm.public.Enrollment.where({ userId: TARGET_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    const invalidSources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'direct-invalid' })
+      .select('cycleId')
+      .all()
+    const cycle = await db.orm.public.ExchangeCycle.where((row) =>
+      row.id.in(invalidSources.map((source) => source.cycleId)),
+    )
+      .select('adminState')
+      .first()
+
+    expect(creatorEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
+    expect(targetEnrollments).toEqual([])
+    expect(cycle?.adminState).toBe('UNTREATED')
+  })
+
+  it('rolls back the whole approval when a mid-write failure happens', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'direct-rollback',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+
+    const originalTransaction = db.transaction.bind(db)
+    let creates = 0
+    ;(db as unknown as { transaction: typeof db.transaction }).transaction = (async (fn: (tx: any) => Promise<any>) =>
+      originalTransaction(async (tx: any) => {
+        const originalCreate = tx.orm.public.Enrollment.create.bind(tx.orm.public.Enrollment)
+        tx.orm.public.Enrollment.create = async (...args: any[]) => {
+          creates++
+          if (creates === 2) throw new Error('forced-mid-write-failure')
+          return originalCreate(...args)
+        }
+        return fn(tx)
+      })) as typeof db.transaction
+
+    try {
+      await expect(repository.acceptForAdmin(ADMIN_ID, 'direct-rollback')).rejects.toThrow('forced-mid-write-failure')
+    } finally {
+      ;(db as unknown as { transaction: typeof db.transaction }).transaction = originalTransaction
+    }
+
+    const creatorEnrollments = await db.orm.public.Enrollment.where({ userId: CREATOR_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    const targetEnrollments = await db.orm.public.Enrollment.where({ userId: TARGET_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    const rollbackSources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'direct-rollback' })
+      .select('cycleId')
+      .all()
+    const cycle = await db.orm.public.ExchangeCycle.where((row) =>
+      row.id.in(rollbackSources.map((source) => source.cycleId)),
+    )
+      .select('adminState')
+      .first()
+
+    expect(creatorEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
+    expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[1]!.id])
+    expect(cycle?.adminState).toBe('UNTREATED')
+  })
+
+  it('refuses forbidden, missing, cycle-changed and not-decidable approvals without writing', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'out-of-scope-direct',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'accepted-cycle',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'ACCEPTED', adminState: 'TREATED', itemStatuses: ['ACCEPTED', 'ACCEPTED'] },
+    })
+    await addOffer({
+      id: 'treated-cycle',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'unclaimed-offer',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'cycle-changed',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'out-of-scope-direct')).toEqual({ kind: 'forbidden' })
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'accepted-cycle')).toEqual({ kind: 'no-pending-cycle' })
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'unclaimed-offer')).toEqual({ kind: 'no-pending-cycle' })
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'treated-cycle')).toEqual({ kind: 'not-decidable' })
+
+    const originalTransaction = db.transaction.bind(db)
+    let swapped = false
+    ;(db as unknown as { transaction: typeof db.transaction }).transaction = (async (fn: (tx: any) => Promise<any>) => {
+      if (!swapped) {
+        swapped = true
+        const sources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'cycle-changed' })
+          .select('cycleId')
+          .all()
+        const oldCycleId = sources[0]!.cycleId
+        await db.orm.public.ExchangeCycle.where({ id: oldCycleId }).update({ status: 'CANCELLED' })
+        const replacement = await db.orm.public.ExchangeCycle.create({
+          status: 'PENDING',
+          adminState: 'UNTREATED',
+          origin: 'DIRECT',
+        })
+        await db.orm.public.ExchangeCycleSource.create({ cycleId: replacement.id, requestId: 'cycle-changed' })
+        await db.orm.public.ExchangeParticipant.createAll([
+          { cycleId: replacement.id, userId: CREATOR_ID },
+          { cycleId: replacement.id, userId: TARGET_ID },
+        ])
+        await db.orm.public.ExchangeItem.createAll([
+          {
+            cycleId: replacement.id,
+            userId: CREATOR_ID,
+            occurrenceId: primaryOccurrence.id,
+            occurrenceYear: primaryOccurrence.year,
+            fromClassId: primaryClasses[0]!.id,
+            toClassId: primaryClasses[1]!.id,
+            status: 'PENDING',
+          },
+          {
+            cycleId: replacement.id,
+            userId: TARGET_ID,
+            occurrenceId: primaryOccurrence.id,
+            occurrenceYear: primaryOccurrence.year,
+            fromClassId: primaryClasses[1]!.id,
+            toClassId: primaryClasses[0]!.id,
+            status: 'PENDING',
+          },
+        ])
+      }
+      return originalTransaction(fn)
+    }) as typeof db.transaction
+
+    let cycleChanged: unknown
+    try {
+      cycleChanged = await repository.acceptForAdmin(ADMIN_ID, 'cycle-changed')
+    } finally {
+      ;(db as unknown as { transaction: typeof db.transaction }).transaction = originalTransaction
+    }
+
+    expect(cycleChanged).toMatchObject({ kind: 'cycle-changed' })
+
+    const creatorEnrollments = await db.orm.public.Enrollment.where({ userId: CREATOR_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    const targetEnrollments = await db.orm.public.Enrollment.where({ userId: TARGET_ID })
+      .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
+      .select('classId')
+      .all()
+    expect(creatorEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
+    expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[1]!.id])
   })
 
   it('returns a stable newest-first page with totals across all matching rows', async () => {

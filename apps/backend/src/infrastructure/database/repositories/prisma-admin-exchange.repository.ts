@@ -1,5 +1,6 @@
 import type {
   AdminExchangeCycleSummary,
+  AdminExchangeDecision,
   AdminExchangeFilters,
   AdminExchangeListItem,
   AdminExchangePage,
@@ -13,10 +14,17 @@ import type {
   ExchangeCycle,
   ExchangeRequest,
   ExchangeType,
+  RevalidatedInvalidItem,
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
-import { EXCHANGE_ITEM_COLUMNS, mapExchangeRequest } from './prisma-exchange.repository'
+import {
+  EXCHANGE_ITEM_COLUMNS,
+  loadCycle,
+  loadOffer,
+  lockLiveCycle,
+  mapExchangeRequest,
+} from './prisma-exchange.repository'
 
 type ScopedOccurrence = {
   id: number
@@ -69,7 +77,9 @@ function emptyStatistics(): AdminExchangeStatistics {
  * says nothing about its occurrences. The id/year pair is the key, since
  * Sigarra reuses occurrence ids across academic years.
  */
-async function scopedOccurrences(db: Db, adminUserId: string): Promise<ScopedOccurrence[] | null> {
+type DbLike = Pick<Db, 'orm'>
+
+async function scopedOccurrences(db: DbLike, adminUserId: string): Promise<ScopedOccurrence[] | null> {
   const links = await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
   if (links.length === 0) return null
 
@@ -111,7 +121,7 @@ function requireCreatorName(row: { id: string; creator: { id: string; name: stri
  * cannot disagree on what "in the admin's scope" means. Cycles are hydrated
  * here because `adminState` lives on them, not on the offer.
  */
-async function loadScopedRequests(db: Db, adminUserId: string): Promise<ScopedRequest[] | null> {
+async function loadScopedRequests(db: DbLike, adminUserId: string): Promise<ScopedRequest[] | null> {
   const occurrences = await scopedOccurrences(db, adminUserId)
   if (occurrences === null) return null
 
@@ -184,6 +194,44 @@ function toMarketplaceItem({ request, creatorName }: ScopedRequest): AdminMarket
     fromClassId: request.fromClassId,
     toClassId: request.toClassId,
     createdAt: request.createdAt,
+  }
+}
+
+/**
+ * The admin decides the live cycle that belongs to the offer. The read before
+ * the lock answers forbidden / not-decidable without taking a row lock.
+ */
+async function loadScopedDecisionTarget(
+  db: Db,
+  adminUserId: string,
+  offerId: string,
+): Promise<
+  { kind: 'not-found' | 'forbidden' | 'no-pending-cycle' | 'not-decidable' } | { kind: 'ok'; cycleId: string }
+> {
+  const offer = await loadOffer(db, offerId)
+  if (!offer) return { kind: 'not-found' }
+
+  const scoped = await scopedOccurrences(db, adminUserId)
+  const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
+  if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
+    return { kind: 'forbidden' }
+  }
+
+  if (offer.cycle === null || offer.cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
+  if (offer.cycle.adminState === 'TREATED' || offer.cycle.adminState === 'REJECTED') return { kind: 'not-decidable' }
+  return { kind: 'ok', cycleId: offer.cycle.id }
+}
+
+function revalidatedInvalidItem(item: {
+  userId: string
+  occurrenceId: number
+  occurrenceYear: number
+}): RevalidatedInvalidItem {
+  return {
+    userId: item.userId,
+    occurrenceId: item.occurrenceId,
+    occurrenceYear: item.occurrenceYear,
+    reason: 'Participant is no longer enrolled in the class they give up',
   }
 }
 
@@ -276,6 +324,81 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
         total,
         totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
       }
+    },
+
+    async acceptForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
+      const target = await loadScopedDecisionTarget(db, adminUserId, offerId)
+      if (target.kind !== 'ok') return target
+
+      return db.transaction(async (tx): Promise<AdminExchangeDecision> => {
+        const offer = await tx.orm.public.ExchangeRequest.where({ id: offerId })
+          .forNoKeyUpdate()
+          .select('id', 'occurrenceId', 'occurrenceYear')
+          .first()
+        if (!offer) return { kind: 'not-found' }
+
+        const scoped = await scopedOccurrences(tx, adminUserId)
+        const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
+        if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
+          return { kind: 'forbidden' }
+        }
+
+        const live = await lockLiveCycle(tx, offer.id)
+        if (!live) return { kind: 'no-pending-cycle' }
+        if (live.id !== target.cycleId) return { kind: 'cycle-changed', cycleId: target.cycleId }
+
+        const cycle = await tx.orm.public.ExchangeCycle.where({ id: live.id })
+          .select('id', 'status', 'adminState')
+          .first()
+        if (!cycle || cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
+        if (cycle.adminState === 'TREATED' || cycle.adminState === 'REJECTED') return { kind: 'not-decidable' }
+
+        const items = await tx.orm.public.ExchangeItem.where({ cycleId: live.id })
+          .select('userId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
+          .all()
+
+        const invalidItems: RevalidatedInvalidItem[] = []
+        for (const item of items) {
+          const fromEnrollment = await tx.orm.public.Enrollment.where({
+            userId: item.userId,
+            classId: item.fromClassId,
+          })
+            .forNoKeyUpdate()
+            .select('classId')
+            .first()
+          if (!fromEnrollment) invalidItems.push(revalidatedInvalidItem(item))
+        }
+
+        // Revalidation is all-or-nothing: any invalid move means no writes at all.
+        if (invalidItems.length > 0) return { kind: 'invalid-items', items: invalidItems }
+
+        for (const item of items) {
+          const removed = await tx.orm.public.Enrollment.where({
+            userId: item.userId,
+            classId: item.fromClassId,
+          }).deleteAndCount()
+          if (removed !== 1) {
+            throw new Error(`Expected to remove one enrollment for ${item.userId} in class ${item.fromClassId}`)
+          }
+
+          const existingTarget = await tx.orm.public.Enrollment.where({
+            userId: item.userId,
+            classId: item.toClassId,
+          })
+            .forNoKeyUpdate()
+            .select('classId')
+            .first()
+          if (!existingTarget) {
+            await tx.orm.public.Enrollment.create({ userId: item.userId, classId: item.toClassId })
+          }
+        }
+
+        await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ adminState: 'TREATED' })
+
+        const updated = await loadCycle(tx, live.id)
+        if (!updated) throw new Error(`Exchange cycle ${live.id} not found after admin acceptance`)
+        return { kind: 'ok', cycle: updated }
+      })
     },
   }
 }

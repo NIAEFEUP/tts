@@ -58,7 +58,7 @@ export type Repositories = {
   // Grows to the full port as the admin exchange commits add methods.
   adminExchangeRepository: Pick<
     AdminExchangeRepository,
-    'findForAdmin' | 'getStatisticsForAdmin' | 'findMarketplaceForAdmin'
+    'findForAdmin' | 'getStatisticsForAdmin' | 'findMarketplaceForAdmin' | 'acceptForAdmin'
   >
 }
 

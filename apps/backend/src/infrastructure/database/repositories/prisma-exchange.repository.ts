@@ -144,7 +144,7 @@ export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
  * Loads one offer with its cycle (when present). Extracted so creation and
  * detail reads hydrate through the same mapper as the list endpoints.
  */
-async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest | null> {
+export async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest | null> {
   const row = await client.orm.public.ExchangeRequest.where({ id })
     .include('cycles', (sources) =>
       sources.include('cycle', (cycle) => cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))),
@@ -155,7 +155,7 @@ async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest
 }
 
 /** Loads one cycle with the items the API exposes. */
-async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle | null> {
+export async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle | null> {
   const row = await client.orm.public.ExchangeCycle.where({ id })
     .include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))
     .first()
@@ -167,7 +167,7 @@ async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle |
  * Locks the live cycle after the caller has locked its offer. Email verification
  * takes the cycle lock directly and never needs an offer lock.
  */
-async function lockLiveCycle(client: OrmClient, requestId: string) {
+export async function lockLiveCycle(client: OrmClient, requestId: string) {
   const sources = await client.orm.public.ExchangeCycleSource.where({ requestId }).select('cycleId').all()
   if (sources.length === 0) return null
 
