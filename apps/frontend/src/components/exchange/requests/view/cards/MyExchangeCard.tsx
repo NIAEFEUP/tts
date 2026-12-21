@@ -142,7 +142,14 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
             ) : (
               <div className="flex items-start gap-2 pt-2">
                 <p className="flex-1">{exchange.message}</p>
-                <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDraftMessage(exchange.message ?? '')
+                    setEditing(true)
+                  }}
+                >
                   Editar
                 </Button>
               </div>
