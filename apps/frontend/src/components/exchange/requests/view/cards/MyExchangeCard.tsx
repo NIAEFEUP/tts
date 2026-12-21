@@ -42,69 +42,60 @@ export const MyExchangeCard = ({ exchange, role, previewed, onTogglePreview, onH
   const acceptedByMe = myItems.length > 0 && myItems.every((item) => item.status === 'ACCEPTED')
   const awaitingOthers = acceptedByMe && exchange.status === 'pending'
 
-  const handleCancel = async (
-    successTitle = 'Pedido cancelado com sucesso.',
-    errorTitle = 'Erro ao cancelar o pedido.',
+  const performChange = async (
+    applyChange: () => Promise<unknown>,
+    successTitle: string,
+    errorTitle: string,
+    onSuccess?: () => void,
   ) => {
     setSaving(true)
     try {
-      await exchangeRequestService.cancelOffer(exchange.id)
+      await applyChange()
       toast({ title: successTitle })
-      await onChanged?.()
+      onSuccess?.()
     } catch (error) {
       console.error(error)
       toast({ title: errorTitle, variant: 'negative' })
-    } finally {
       setSaving(false)
+      return
     }
-  }
 
-  const handleAccept = async () => {
-    setSaving(true)
     try {
-      await exchangeRequestService.acceptExchange(exchange.id, exchange.cycleId ?? undefined)
-      toast({ title: 'Troca aceite com sucesso.' })
       await onChanged?.()
     } catch (error) {
       console.error(error)
-      toast({ title: 'Erro ao aceitar a troca.', variant: 'negative' })
     } finally {
       setSaving(false)
     }
   }
 
-  const handleWithdrawClaim = async () => {
-    setSaving(true)
-    try {
-      await exchangeRequestService.withdrawClaim(exchange.id)
-      toast({
-        title: exchange.type === 'URGENT' ? 'Recusaste a troca.' : 'Proposta retirada com sucesso.',
-      })
-      await onChanged?.()
-    } catch (error) {
-      console.error(error)
-      toast({ title: 'Erro ao retirar a proposta.', variant: 'negative' })
-    } finally {
-      setSaving(false)
-    }
-  }
+  const handleCancel = (successTitle = 'Pedido cancelado com sucesso.', errorTitle = 'Erro ao cancelar o pedido.') =>
+    performChange(() => exchangeRequestService.cancelOffer(exchange.id), successTitle, errorTitle)
 
-  const handleSaveMessage = async () => {
+  const handleAccept = () =>
+    performChange(
+      () => exchangeRequestService.acceptExchange(exchange.id, exchange.cycleId ?? undefined),
+      'Troca aceite com sucesso.',
+      'Erro ao aceitar a troca.',
+    )
+
+  const handleWithdrawClaim = () =>
+    performChange(
+      () => exchangeRequestService.withdrawClaim(exchange.id),
+      exchange.type === 'URGENT' ? 'Recusaste a troca.' : 'Proposta retirada com sucesso.',
+      'Erro ao retirar a proposta.',
+    )
+
+  const handleSaveMessage = () => {
     const message = draftMessage.trim()
     if (!message) return
 
-    setSaving(true)
-    try {
-      await exchangeRequestService.updateExchangeMessage(exchange.id, message)
-      toast({ title: 'Mensagem atualizada com sucesso.' })
-      setEditing(false)
-      await onChanged?.()
-    } catch (error) {
-      console.error(error)
-      toast({ title: 'Erro ao atualizar a mensagem.', variant: 'negative' })
-    } finally {
-      setSaving(false)
-    }
+    return performChange(
+      () => exchangeRequestService.updateExchangeMessage(exchange.id, message),
+      'Mensagem atualizada com sucesso.',
+      'Erro ao atualizar a mensagem.',
+      () => setEditing(false),
+    )
   }
 
   const showAccept = exchange.status === 'pending' && Boolean(exchange.cycleId) && !acceptedByMe
