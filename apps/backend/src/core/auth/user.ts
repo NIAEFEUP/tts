@@ -16,3 +16,8 @@ export type AuthUser = {
 export function isAdmin(user: AuthUser): boolean {
   return user.role !== 'USER'
 }
+
+/** Only a SUPERUSER may manage global user roles. */
+export function isSuperuser(user: AuthUser): boolean {
+  return user.role === 'SUPERUSER'
+}

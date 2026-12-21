@@ -16,6 +16,7 @@ import {
   createUnconfiguredScheduleSync,
 } from '@/infrastructure/external/sigarra-schedule-sync'
 import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
+import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -23,6 +24,7 @@ import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/en
 import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
 
 /**
  * Dependencies the interface layer receives from the composition root. Every
@@ -37,6 +39,7 @@ export type AppDependencies = {
   scheduleSync?: ScheduleSync
   classesRefresh?: EnsureOccurrenceClasses
   classesRefreshWaitMs?: number
+  studentPhotos?: StudentPhotoSource
 }
 
 /**
@@ -102,13 +105,19 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
-  // The same Sigarra account backs the dev login, schedule refresh and lazy class refresh.
+  // The same Sigarra account backs the dev login, schedule refresh, lazy class refresh and photos.
   const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
   const ensureEnrollments = createEnsureEnrollments({
     sync: scheduleSync,
     enrollments: repositories.enrollmentRepository,
   })
   const classesRefresh = createClassesRefresh(config.devAccount, dependencies.classesRefresh)
+  const studentPhotos =
+    dependencies.studentPhotos ??
+    createSigarraStudentPhotoSource({
+      username: config.devAccount.username,
+      password: config.devAccount.password,
+    })
 
   const app = new Elysia({ adapter: 'Bun' in globalThis ? undefined : node() })
     // Composition root: the interface layer gets its dependencies from the
@@ -138,6 +147,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         ensureEnrollments,
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
+        studentPhotos,
       }),
     )
     .get('/', () => ({ message: 'Hello from tts-be!' }))

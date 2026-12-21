@@ -71,4 +71,15 @@ describe('exchange accept routes', () => {
     expect(status).toBe(409)
     expect(body).toMatchObject({ code: 'no-pending-cycle' })
   })
+
+  it('accepts only the swap the caller names', async () => {
+    const { post, store } = createExchangesApp({ offers: [buildClaimedOffer()] })
+
+    expect(await post(`${ACCEPT_PATH}?cycleId=replaced-cycle`)).toMatchObject({
+      status: 409,
+      body: { code: 'claim-changed' },
+    })
+    expect(store.get('offer-1')?.cycle).toMatchObject({ items: [{ status: 'PENDING' }, { status: 'PENDING' }] })
+    expect((await post(`${ACCEPT_PATH}?cycleId=cycle-offer-1`)).status).toBe(200)
+  })
 })

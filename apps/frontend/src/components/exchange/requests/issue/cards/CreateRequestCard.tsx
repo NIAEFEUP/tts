@@ -23,7 +23,9 @@ export const CreateRequestCard = ({
   setSelectedCourseUnits,
   requestsHook,
 }: Props) => {
-  const { data: requestMetadata } = useRequestCardCourseMetadata(courseInfo)
+  const { data: requestMetadata } = useRequestCardCourseMetadata(courseInfo?.id, courseInfo?.occurrenceYear, {
+    includeStudents: hasStudentToExchange,
+  })
   const [requests, setRequests] = requestsHook
   const [issuerOriginClass, setIssuerOriginClass] = useState<ClassInfo | null>(null)
   const [issuerOriginClassName, setIssuerOriginClassName] = useState<string | null>(null)
@@ -100,6 +102,8 @@ export const CreateRequestCard = ({
     const currentRequest: CreateRequestData = {
       courseUnitId: courseInfo.id,
       courseUnitName: courseInfo.name,
+      courseUnitAcronym: courseInfo.acronym,
+      classIdRequesterGoesFrom: issuerOriginClass?.id,
       classNameRequesterGoesFrom: issuerOriginClassName,
       classNameRequesterGoesTo: destinationClassName,
       other_student: selectedDestinationStudent,
@@ -214,7 +218,7 @@ export const CreateRequestCard = ({
                     <CommandGroup>
                       {requestMetadata?.students?.map((student) => (
                         <CommandItem
-                          key={'dropdown-student-' + student.name}
+                          key={'dropdown-student-' + student.mecNumber}
                           className="w-full"
                           onSelect={() => {
                             if (requests.get(courseInfo.id)) {

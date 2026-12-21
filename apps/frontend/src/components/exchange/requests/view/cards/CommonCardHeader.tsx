@@ -1,5 +1,4 @@
 import { ArchiveBoxIcon, ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
-import { DirectExchangeRequest, MarketplaceRequest } from '../../../../../@types'
 import { Button } from '../../../../ui/new/button'
 import { CardDescription, CardHeader, CardTitle } from '../../../../ui/card'
 import { Tooltip } from '../../../../ui/new/tooltip'
@@ -7,7 +6,10 @@ import RequestCardClassBadge from './RequestCardClassBadge'
 import { useContext, useEffect } from 'react'
 import { StudentRequestCardStatus } from '../../../../../utils/requests'
 import { RequestCardStatus } from './RequestCardStatus'
-import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeRequestCommonContext'
+import { DirectExchangeRequest } from '../../../../../@types'
+import ExchangeRequestCommonContext, {
+  CommonExchangeRequest,
+} from '../../../../../contexts/ExchangeRequestCommonContext'
 import { RequestCardPendingMotive } from './RequestCardPendingMotive'
 import studentInfoService from '../../../../../api/services/studentInfo'
 
@@ -15,7 +17,7 @@ type Props = {
   name: string
   username: string
   hovered: boolean
-  request: MarketplaceRequest | DirectExchangeRequest
+  request: CommonExchangeRequest
   openHook: [boolean, React.Dispatch<React.SetStateAction<boolean>>]
   showRequestStatus?: boolean
   hideAbility?: boolean

@@ -1,6 +1,8 @@
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { Dispatch, SetStateAction, useContext, useRef, useState } from 'react'
-import { DirectExchangeRequest, MarketplaceRequest } from '../../../../@types'
+import { MarketplaceRequest } from '../../../../@types'
+import { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
+import { CommonExchangeRequest } from '../../../../contexts/ExchangeRequestCommonContext'
 import ScheduleContext from '../../../../contexts/ScheduleContext'
 import useMarketplaceRequests from '../../../../hooks/useMarketplaceRequests'
 import { Desert } from '../../../svgs'
@@ -8,9 +10,9 @@ import { Button } from '../../../ui/new/button'
 import { Skeleton } from '../../../ui/skeleton'
 import { Tabs } from '../../../ui/new/tabs'
 import { CommonRequestCard } from './cards/CommonRequestCard'
+import { MarketplaceOfferCard } from './cards/MarketplaceOfferCard'
 import { MineRequestCard } from './cards/MineRequestCard'
 import { ReceivedRequestCard } from './cards/ReceivedRequestCard'
-import { RequestCard } from './cards/RequestCard'
 import { ViewRequestsFilters } from './ViewRequestsFilters'
 import { ExchangeSidebarStatus } from '../../../../pages/Exchange'
 import { MoonLoader } from 'react-spinners'
@@ -21,7 +23,7 @@ type Props = {
 
 const requestTypeFilters = ['all', 'mine', 'received']
 
-const isRequestVisible = (request: MarketplaceRequest | DirectExchangeRequest, filter: string) => {
+const isRequestVisible = (request: CommonExchangeRequest, filter: string) => {
   if (filter === 'all') return true
   if (filter === 'accepted') return request.accepted && !request.canceled
   if (filter === 'canceled') return request.canceled
@@ -32,7 +34,7 @@ const EmptyRequestGuard = ({
   requests,
   children,
 }: {
-  requests: Array<MarketplaceRequest | DirectExchangeRequest>
+  requests: Array<CommonExchangeRequest | MarketplaceOffer>
   children: React.ReactNode
 }) => {
   return (
@@ -46,6 +48,17 @@ const EmptyRequestGuard = ({
         <>{children}</>
       )}
     </>
+  )
+}
+
+const RequestErrorState = ({ onRetry }: { onRetry: () => void }) => {
+  return (
+    <div className="flex flex-col items-center gap-3 py-6 text-center">
+      <p className="text-sm text-muted-foreground">Não foi possível carregar os pedidos.</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Tentar novamente
+      </Button>
+    </div>
   )
 }
 
@@ -99,14 +112,14 @@ const ViewMoreButton = ({
 export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
   const { originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const requestCardsContainerRef = useRef(null)
-  const [hiddenRequests, setHiddenRequests] = useState<Set<number>>(new Set())
+  const [hiddenRequests, setHiddenRequests] = useState<Set<string | number>>(new Set())
   const [currentRequestTypeFilter, setCurrentRequestTypeFilter] = useState<number>(0)
   const [filterCourseUnitNames, setFilterCourseUnitNames] = useState<Set<number>>(new Set())
   const [classesFilter, setClassesFilter] = useState<Map<string, Set<string>>>(new Map())
   const [requestStateFilter, setRequestStateFilter] = useState<string>('all')
-  const [chosenRequest, setChosenRequest] = useState<MarketplaceRequest | null>(null)
+  const [chosenRequest, setChosenRequest] = useState<CommonExchangeRequest | null>(null)
 
-  const { requests, size, setSize, isLoading, hasNext, isValidating, mutate } = useMarketplaceRequests(
+  const { requests, size, setSize, isLoading, hasNext, isValidating, error, mutate } = useMarketplaceRequests(
     filterCourseUnitNames,
     requestTypeFilters[currentRequestTypeFilter],
     classesFilter,
@@ -149,29 +162,25 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div ref={requestCardsContainerRef} className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
-                <>
-                  {
-                    <EmptyRequestGuard requests={requests}>
-                      {requests
-                        ?.filter((request) => request !== undefined)
-                        .map((request: MarketplaceRequest) => (
-                          <CommonRequestCard
-                            key={request?.id}
-                            request={request}
-                            hiddenRequests={hiddenRequests}
-                            setHiddenRequests={setHiddenRequests}
-                            setChosenRequest={setChosenRequest}
-                            chosenRequest={chosenRequest}
-                            type={request.type}
-                          >
-                            <RequestCard mutate={mutate} />
-                          </CommonRequestCard>
-                        ))}
-                      <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
-                    </EmptyRequestGuard>
-                  }
-                </>
+                <EmptyRequestGuard requests={requests}>
+                  {requests
+                    ?.filter((offer): offer is MarketplaceOffer => Boolean(offer?.id) && 'occurrenceId' in offer)
+                    .map((offer) => (
+                      <MarketplaceOfferCard
+                        key={offer.id}
+                        offer={offer}
+                        hiddenRequests={hiddenRequests}
+                        setHiddenRequests={setHiddenRequests}
+                        setChosenRequest={setChosenRequest}
+                        chosenRequest={chosenRequest}
+                        onClaimed={() => mutate()}
+                      />
+                    ))}
+                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                </EmptyRequestGuard>
               )}
             </div>
           </Tabs.Panel>
@@ -187,6 +196,8 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
                 <EmptyRequestGuard requests={requests}>
                   {requests
@@ -221,6 +232,8 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
                 <EmptyRequestGuard requests={requests}>
                   {requests

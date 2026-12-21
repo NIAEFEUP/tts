@@ -246,4 +246,34 @@ describe('exchange revalidate routes', () => {
     expect(status).toBe(404)
     expect(body).toMatchObject({ code: 'not-found' })
   })
+
+  it('revalidates only the swap the caller names', async () => {
+    const { post, store } = revalidateApp()
+
+    expect(await post(`${REVALIDATE_PATH}?cycleId=replaced-cycle`)).toMatchObject({
+      status: 409,
+      body: { code: 'claim-changed' },
+    })
+    expect(store.get('offer-1')?.cycle).toMatchObject({ status: 'PENDING', lastValidatedAt: null })
+    expect((await post(`${REVALIDATE_PATH}?cycleId=cycle-offer-1`)).status).toBe(200)
+  })
+
+  it.each([
+    ['?cycleId=cycle-offer-1', 'claim-changed'],
+    ['', 'no-pending-cycle'],
+  ])('answers a swap replaced during the timetable reads with query "%s" as %s', async (query, code) => {
+    const { post, store } = revalidateApp({
+      enrollments: {
+        ...BASE_ENROLLMENTS,
+        get [TEST_USER.id]() {
+          const offer = store.get('offer-1')
+          if (offer?.cycle) store.set(offer.id, { ...offer, cycle: { ...offer.cycle, id: 'replacement' } })
+          return BASE_ENROLLMENTS[TEST_USER.id]
+        },
+      },
+    })
+
+    expect(await post(`${REVALIDATE_PATH}${query}`)).toMatchObject({ status: 409, body: { code } })
+    expect(store.get('offer-1')?.cycle).toMatchObject({ id: 'replacement', status: 'PENDING', lastValidatedAt: null })
+  })
 })
