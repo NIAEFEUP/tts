@@ -6,7 +6,6 @@ import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
 import { HttpError, httpError } from '@/interface/errors/errors'
-import { integerParam } from '@/interface/validators/integer-param.validator'
 import { classWithSlotsSchema, enrolledStudentSchema } from './users/schemas'
 
 type ClassDependencies = {
@@ -44,7 +43,7 @@ export const classRoutes = ({ sessions }: ClassRoutesDeps) =>
       },
       {
         response: { 200: classWithSlotsSchema, 404: 'ApiError' },
-        params: t.Object({ id: integerParam }),
+        params: t.Object({ id: t.Integer() }),
         detail: { tags: ['classes'], summary: 'Get one class' },
       },
     )
@@ -61,7 +60,7 @@ export const classRoutes = ({ sessions }: ClassRoutesDeps) =>
       },
       {
         response: { 200: t.Array(enrolledStudentSchema), 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
-        params: t.Object({ id: integerParam }),
+        params: t.Object({ id: t.Integer() }),
         detail: { tags: ['classes'], summary: 'List students enrolled in a class' },
       },
     )
