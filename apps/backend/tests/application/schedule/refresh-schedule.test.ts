@@ -4,6 +4,8 @@ import { createRefreshSchedule } from '@/application/use-cases/schedule/refresh-
 import type { ReplaceEnrollmentsResult } from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
 
+import { expectRejects } from '../../support/promise-assertions'
+
 const latest: ScheduleEnrollment[] = [{ occurrenceId: 12345, occurrenceYear: 2025, className: '1LEIC01' }]
 
 describe('refresh schedule use case', () => {
@@ -20,7 +22,7 @@ describe('refresh schedule use case', () => {
       },
     })
 
-    await expect(refresh('202012345')).resolves.toEqual({ kind: 'ok', enrollmentCount: 1 })
+    expect(await refresh('202012345')).toEqual({ kind: 'ok', enrollmentCount: 1 })
     expect(replacedWith).toEqual(latest)
   })
 
@@ -32,7 +34,7 @@ describe('refresh schedule use case', () => {
       enrollments: { replaceForUser: async () => missing },
     })
 
-    await expect(refresh('202012345')).resolves.toEqual(missing)
+    expect(await refresh('202012345')).toEqual(missing)
   })
 
   it('never replaces anything when the Sigarra fetch fails', async () => {
@@ -53,7 +55,7 @@ describe('refresh schedule use case', () => {
       },
     })
 
-    await expect(refresh('202012345')).rejects.toThrow('Sigarra is down')
+    await expectRejects(refresh('202012345'), 'Sigarra is down')
     expect(replaceCalls).toBe(0)
   })
 })
