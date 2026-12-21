@@ -3,6 +3,7 @@ import occurrenceService from '@/api/services/occurrenceService'
 
 export type ExchangeRole = 'sent' | 'received'
 export type ExchangeStatus = 'pending' | 'accepted' | 'canceled'
+export type ExchangeItemStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED' | 'INVALID'
 
 export type ExchangeMove = {
   userId: string
@@ -24,6 +25,7 @@ export type MyExchange = {
   accepted: boolean
   canceled: boolean
   message: string | null
+  items: Array<{ userId: string; status: ExchangeItemStatus }>
   moves: ExchangeMove[]
 }
 
@@ -126,6 +128,7 @@ const toMyExchange = async (
     accepted: status === 'accepted',
     canceled: status === 'canceled',
     message: exchange.message,
+    items: exchange.cycle?.items.map(({ userId, status }) => ({ userId, status })) ?? [],
     moves: moves.map((move) => {
       const course = coursesByOccurrence.get(`${move.occurrenceId}:${move.occurrenceYear}`)
       if (!course) throw new Error(`Occurrence ${move.occurrenceId} was not loaded`)

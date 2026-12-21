@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { MoonLoader } from 'react-spinners'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../../../../ui/card'
 import { Button } from '../../../../ui/new/button'
@@ -6,6 +6,7 @@ import { toast } from '../../../../ui/new/toaster'
 import type { MyExchange } from '../../../../../api/services/exchangeService'
 import exchangeRequestService from '../../../../../api/services/exchangeRequestService'
 import api from '../../../../../api/backend'
+import SessionContext from '../../../../../contexts/SessionContext'
 
 const statusLabels = {
   pending: 'Pendente',
@@ -20,9 +21,14 @@ type Props = {
 }
 
 export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
+  const { user } = useContext(SessionContext)
   const [editing, setEditing] = useState(false)
   const [draftMessage, setDraftMessage] = useState(exchange.message ?? '')
   const [saving, setSaving] = useState(false)
+
+  const myItems = exchange.items.filter((item) => item.userId === user?.username)
+  const acceptedByMe = myItems.length > 0 && myItems.every((item) => item.status === 'ACCEPTED')
+  const awaitingOthers = acceptedByMe && exchange.status === 'pending'
 
   const handleCancel = async () => {
     setSaving(true)
@@ -67,7 +73,8 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
     }
   }
 
-  const showAccept = role === 'received' && exchange.status === 'pending' && Boolean(exchange.cycleId)
+  const showAccept =
+    role === 'received' && exchange.status === 'pending' && Boolean(exchange.cycleId) && !acceptedByMe
   const showCancel = role === 'sent' && exchange.status === 'pending'
 
   return (
@@ -139,8 +146,11 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
           )}
         </div>
       </CardContent>
-      {(showCancel || showAccept) && (
+      {(showCancel || showAccept || awaitingOthers) && (
         <CardFooter className="px-4 pb-4">
+          {awaitingOthers && (
+            <p className="text-sm text-muted-foreground">Aceite. A aguardar os outros participantes.</p>
+          )}
           {showCancel && (
             <Button variant="destructive" size="sm" disabled={saving} onClick={handleCancel}>
               {saving ? <MoonLoader size={16} /> : 'Cancelar'}
