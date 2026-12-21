@@ -22,7 +22,7 @@ import {
 
 const LIST = '/v1/admin/exchanges'
 const STATISTICS = `${LIST}/statistics`
-const MARKETPLACE = '/v1/admin/marketplace'
+const MARKETPLACE = '/v1/admin/exchanges/marketplace'
 
 const decisionPath = (action: 'accept' | 'reject' | 'awaiting-information', id: string) => `${LIST}/${id}/${action}`
 const assignPath = (id: string) => `${LIST}/${id}/assign`

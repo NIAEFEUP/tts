@@ -1813,7 +1813,7 @@ occurrence.
 | ------ | ------------------------------------------- | ----- | ------------------------------------ |
 | `GET`  | `/admin/exchanges`                          | admin | Scoped list of exchange offers       |
 | `GET`  | `/admin/exchanges/statistics`               | admin | Dashboard statistics                 |
-| `GET`  | `/admin/marketplace`                        | admin | Scoped marketplace admin view        |
+| `GET`  | `/admin/exchanges/marketplace`              | admin | Scoped marketplace admin view        |
 | `POST` | `/admin/exchanges/:id/accept`               | admin | Approve a pending cycle              |
 | `POST` | `/admin/exchanges/:id/reject`               | admin | Reject a pending cycle               |
 | `POST` | `/admin/exchanges/:id/awaiting-information` | admin | Mark a cycle as awaiting information |
@@ -1894,7 +1894,7 @@ match the filters.
 offers that have a cycle, so its values can sum to less than `total`: an `OPEN`
 offer is still awaiting a claim or assignment and has no decision to count.
 
-### `GET /admin/marketplace` — query params and response
+### `GET /admin/exchanges/marketplace` — query params and response
 
 The scoped counterpart of `GET /exchanges`. It lists only `MARKETPLACE` offers
 inside the admin's scope; `status` is optional and omitting it includes all
@@ -1991,7 +1991,7 @@ Legacy mapping:
 
 - `GET /exchange/direct/?page=&page_size=` → `GET /admin/exchanges?type=DIRECT&page=&page_size=`
 - `GET /exchange/urgent/?page=&page_size=` → `GET /admin/exchanges?type=URGENT&page=&page_size=`
-- `GET /exchange/admin/marketplace?page=&page_size=` → `GET /admin/marketplace?page=&page_size=`
+- `GET /exchange/admin/marketplace?page=&page_size=` → `GET /admin/exchanges/marketplace?page=&page_size=`
 - `GET /exchange/admin/statistics/` → `GET /admin/exchanges/statistics`
 - `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/` → `POST /admin/exchanges/:id/accept`
 - `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/` → `POST /admin/exchanges/:id/reject`
@@ -2582,7 +2582,7 @@ These are called by the current frontend but should be removed once the frontend
 | `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                               |
 | `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                                           |
 | `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                               |
-| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/marketplace`                            | Scoped alias, `MARKETPLACE` only                              |
+| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges/marketplace`                  | Scoped alias, `MARKETPLACE` only                              |
 | `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                                           |
 | `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                                           |
 | `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                               |
@@ -2605,7 +2605,7 @@ These are called by the current frontend but should be removed once the frontend
 3. **Student state**: `GET /users/me/schedule`, `PUT /users/me/schedule/refresh`, `GET /users/me/enrollments`, `GET /users/me/eligible-occurrences`, `GET /users/me/exchange-eligible-occurrences`
 4. **Planner state**: `GET /users/me/planner-state/:year`, `PUT /users/me/planner-state/:year`
 5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`, `DELETE /exchanges/:id/claim`
-6. **Admin**: `GET /admin/exchanges`, `GET /admin/marketplace`, `GET /admin/exchanges/statistics`, `POST /admin/exchanges/:id/accept|reject|awaiting-information|assign`
+6. **Admin**: `GET /admin/exchanges`, `GET /admin/exchanges/marketplace`, `GET /admin/exchanges/statistics`, `POST /admin/exchanges/:id/accept|reject|awaiting-information|assign`
 7. **Enrollment requests**: `POST /enrollment-requests`, `GET /admin/enrollment-requests`, admin accept/reject
 8. **Period management**: `POST /occurrences/:id/periods`, `POST /courses/:id/periods`
 9. **Compatibility shims**: `/oidc-auth/*`, `/sigarra_login/` (only if frontend is not migrated yet)

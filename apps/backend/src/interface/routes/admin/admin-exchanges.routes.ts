@@ -159,7 +159,7 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
       },
     )
     .get(
-      '/marketplace',
+      '/exchanges/marketplace',
       async ({ repositories, user, query }) => {
         requireAdmin(user)
 
