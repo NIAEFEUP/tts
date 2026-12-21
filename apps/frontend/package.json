@@ -62,7 +62,7 @@
     "html-to-image": "^1.11.11",
     "js-cookie": "^3.0.5",
     "lucide-react": "^1.94.0",
-    "motion": "^12.35.1",
+    "motion": "^15.0.3",
     "node-fetch": "^3.2.8",
     "plausible-tracker": "^0.3.9",
     "react": "19.3.1",
