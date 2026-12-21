@@ -1,4 +1,4 @@
-import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData, MarketplaceRequest } from '../../@types'
+import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
@@ -144,18 +144,6 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
-const retrieveMarketplaceRequest = async (url: string): Promise<MarketplaceRequest[]> => {
-  return fetch(url, { credentials: 'include' })
-    .then(async (res) => {
-      const json = await res.json()
-      return json
-    })
-    .catch((e) => {
-      console.error(e)
-      return []
-    })
-}
-
 const adminRejectExchangeRequest = async (requestType: AdminRequestType, id: number) => {
   return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/reject/`, {
     method: 'PUT',
@@ -243,6 +231,12 @@ const acceptExchange = async (id: string, cycleId?: string) => {
   return data
 }
 
+const updateExchangeMessage = async (id: string, message: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).message.put({ message })
+  if (error) throwExchangeError(error)
+  return data
+}
+
 /** Claims a marketplace offer for the session user. */
 const claimOffer = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).claim.post()
@@ -262,7 +256,6 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
-  retrieveMarketplaceRequest,
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
@@ -270,6 +263,7 @@ const exchangeRequestService = {
   cancelOffer,
   withdrawClaim,
   acceptExchange,
+  updateExchangeMessage,
   claimOffer,
   revalidate,
   isDirectExchange,

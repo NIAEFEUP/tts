@@ -292,7 +292,7 @@ describeDb('admin exchange repository against the database', () => {
     await addOffer({
       id: 'reclaimed-cancelled',
       type: 'URGENT',
-      status: 'OPEN',
+      status: 'MATCHED',
       occurrence: primaryOccurrence,
       fromClassId: primaryClasses[0]!.id,
       toClassId: primaryClasses[1]!.id,

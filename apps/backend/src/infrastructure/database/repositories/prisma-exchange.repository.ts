@@ -119,17 +119,18 @@ export function mapExchangeCycle(row: ExchangeCycleRow): ExchangeCycle {
 
 export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
   // An offer can cite an older cancelled cycle and a newer live one after a
-  // re-claim. Prefer the live cycle so reads show the swap that matters; when
-  // every cycle was cancelled, pick the newest so reads are deterministic.
+  // re-claim. Prefer the live cycle so reads show the swap that matters; a
+  // reopened OPEN offer has no swap even when it still cites a cancelled cycle.
+  // With no live cycle, pick the newest cancelled one so reads are deterministic.
   const cycles = row.cycles.flatMap((source) => (source.cycle === null ? [] : [source.cycle]))
-  const live = cycles.find((candidate) => candidate.status !== 'CANCELLED')
+  const liveCycle = cycles.find((candidate) => candidate.status !== 'CANCELLED')
   const cancelled = cycles
     .filter((candidate) => candidate.status === 'CANCELLED')
     .sort(
       (first, second) =>
         second.createdAt.epochMilliseconds - first.createdAt.epochMilliseconds || second.id.localeCompare(first.id),
     )
-  const cycle = live ?? cancelled[0] ?? null
+  const cycle = liveCycle ?? (row.status === 'OPEN' ? null : (cancelled[0] ?? null))
 
   return {
     id: row.id,
