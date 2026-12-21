@@ -125,9 +125,9 @@ back to. For example, the committed chain drops `CourseUnit.semester` and `Excha
 If either drop is pending and an image still relies on the column, schedule it separately after
 deploying compatible code. Rolling back the image alone cannot restore a dropped column. A
 failed init container prevents the new pod from starting while the previous pod keeps serving.
-Read the init container's log to know the database state: if `migrate` failed, none of the run's
-migrations were applied; if schema verification failed, the listed migrations were committed (or
-none were pending) and the live schema differs from the contract, so fix that drift before retrying.
+Do not infer the database state from the failure alone (the process can die after the commit):
+run `migrate:show` and `db:verify -- --strict` against the database to see which migrations are
+applied and whether the live schema drifted, then fix that before retrying.
 
 **Repair curricular years only after the relevant backfill.** If
 `20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the
