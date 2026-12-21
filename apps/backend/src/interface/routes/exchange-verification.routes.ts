@@ -1,4 +1,4 @@
-import { Elysia, t } from 'elysia'
+import { Elysia, status, t } from 'elysia'
 
 import { createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
@@ -29,7 +29,12 @@ export const exchangeVerificationRoutes = new Elysia<'/v1/exchanges', ExchangeVe
         case 'token-not-found':
           throw new HttpError('verification-token-not-found', 'The exchange verification token was not found', 404)
         case 'token-expired':
-          throw new HttpError('verification-token-expired', 'The exchange verification token has expired', 410)
+          return status(410, {
+            error: 'The exchange verification token has expired',
+            code: 'verification-token-expired',
+            exchangeId: result.exchangeId,
+            cycleId: result.cycleId,
+          })
         case 'token-used':
           throw new HttpError('verification-token-used', 'This participation has already been confirmed', 409)
         case 'cycle-unavailable':
@@ -42,7 +47,7 @@ export const exchangeVerificationRoutes = new Elysia<'/v1/exchanges', ExchangeVe
         200: t.Object({ verified: t.Literal(true) }),
         404: 'ApiError',
         409: 'ApiError',
-        410: 'ApiError',
+        410: t.Object({ error: t.String(), code: t.String(), exchangeId: t.String(), cycleId: t.String() }),
         422: 'ApiError',
       },
       detail: { tags: ['exchanges'], summary: 'Confirm participation using an email link' },

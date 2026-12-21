@@ -1,5 +1,4 @@
 import { Dispatch, SetStateAction, useMemo } from 'react'
-import { SWRInfiniteKeyedMutator } from 'swr/infinite'
 import { ClassInfo, V1MarketplaceRequest } from '../../../../../@types'
 import { ExchangeMetadata, MarketplaceOffer } from '../../../../../api/services/exchangeRequestService'
 import { CommonExchangeRequest } from '../../../../../contexts/ExchangeRequestCommonContext'
@@ -15,7 +14,7 @@ type Props = {
   setHiddenRequests: Dispatch<SetStateAction<Set<string | number>>>
   chosenRequest: CommonExchangeRequest | null
   setChosenRequest: Dispatch<SetStateAction<CommonExchangeRequest | null>>
-  mutate?: SWRInfiniteKeyedMutator<any>
+  onClaimed?: () => void
 }
 
 const fallbackClass = (classId: number): ClassInfo => ({
@@ -55,7 +54,7 @@ export const MarketplaceOfferCard = ({
   setHiddenRequests,
   chosenRequest,
   setChosenRequest,
-  mutate,
+  onClaimed,
 }: Props) => {
   const {
     data: metadata,
@@ -76,7 +75,7 @@ export const MarketplaceOfferCard = ({
         setChosenRequest={setChosenRequest}
         type={request.type}
       >
-        <RequestCard mutate={mutate} />
+        <RequestCard onClaimed={onClaimed} />
       </CommonRequestCard>
     )
   }

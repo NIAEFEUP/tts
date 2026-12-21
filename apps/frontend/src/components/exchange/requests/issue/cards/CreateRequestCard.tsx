@@ -102,6 +102,8 @@ export const CreateRequestCard = ({
     const currentRequest: CreateRequestData = {
       courseUnitId: courseInfo.id,
       courseUnitName: courseInfo.name,
+      courseUnitAcronym: courseInfo.acronym,
+      classIdRequesterGoesFrom: issuerOriginClass?.id,
       classNameRequesterGoesFrom: issuerOriginClassName,
       classNameRequesterGoesTo: destinationClassName,
       other_student: selectedDestinationStudent,

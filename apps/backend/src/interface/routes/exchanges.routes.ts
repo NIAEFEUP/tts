@@ -198,6 +198,12 @@ function toCancelHttpError(failure: CancelExchangeFailure, id: string): HttpErro
   }
 }
 
+const claimChanged = () =>
+  new HttpError('claim-changed', 'The claim on this offer changed; reload it and try again', 409)
+
+/** Names the swap the caller is acting on, so a claim that replaced it is left alone. */
+const cycleQuerySchema = t.Object({ cycleId: t.Optional(t.String({ minLength: 1 })) })
+
 /** Turns a withdraw-claim failure into the matching HTTP error. */
 function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): HttpError {
   switch (failure.kind) {
@@ -206,7 +212,7 @@ function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): Ht
     case 'forbidden':
       return httpError.forbidden()
     case 'claim-changed':
-      return new HttpError('claim-changed', 'The claim on this offer changed; reload it and try again', 409)
+      return claimChanged()
     case 'no-pending-cycle':
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to withdraw', 409)
     case 'cycle-accepted':
@@ -241,6 +247,8 @@ function toAcceptHttpError(failure: AcceptExchangeFailure, id: string): HttpErro
       return httpError.forbidden()
     case 'no-pending-cycle':
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to accept', 409)
+    case 'claim-changed':
+      return claimChanged()
   }
 }
 
@@ -253,6 +261,8 @@ function toRevalidateHttpError(failure: RevalidateExchangeFailure, id: string): 
       return httpError.forbidden()
     case 'no-pending-cycle':
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to revalidate', 409)
+    case 'claim-changed':
+      return claimChanged()
     case 'cycle-accepted':
       return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
   }
@@ -501,17 +511,18 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
     )
     .post(
       '/:id/accept',
-      async ({ user, params, repositories }) => {
+      async ({ user, params, query, repositories }) => {
         if (!user) throw httpError.unauthorized()
 
         const acceptExchange = createAcceptExchange({ exchanges: repositories.exchangeRepository })
-        const result = await acceptExchange(params.id, user.id)
+        const result = await acceptExchange(params.id, user.id, query.cycleId)
         if (result.kind !== 'ok') throw toAcceptHttpError(result, params.id)
 
         return serializeCycle(result.cycle)
       },
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
+        query: cycleQuerySchema,
         response: {
           200: exchangeCycleSchema,
           401: 'ApiError',
@@ -525,7 +536,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
     )
     .post(
       '/:id/revalidate',
-      async ({ user, params, repositories }) => {
+      async ({ user, params, query, repositories }) => {
         if (!user) throw httpError.unauthorized()
 
         const revalidateExchange = createRevalidateExchange({
@@ -533,7 +544,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           enrollments: repositories.enrollmentRepository,
           classes: repositories.classRepository,
         })
-        const result = await revalidateExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
+        const result = await revalidateExchange(params.id, { id: user.id, isAdmin: isAdmin(user) }, query.cycleId)
 
         switch (result.kind) {
           case 'validated':
@@ -549,12 +560,14 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
       },
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
+        query: cycleQuerySchema,
         response: {
           200: exchangeRevalidationSchema,
           401: 'ApiError',
           403: 'ApiError',
           404: 'ApiError',
           409: 'ApiError',
+          422: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Revalidate a claimed exchange against current enrollments' },
       },
