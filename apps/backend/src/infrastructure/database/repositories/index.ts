@@ -64,6 +64,7 @@ export type Repositories = {
     | 'acceptForAdmin'
     | 'rejectForAdmin'
     | 'markAwaitingInformationForAdmin'
+    | 'resolveUrgentAssignmentTarget'
   >
 }
 

@@ -914,6 +914,77 @@ describeDb('admin exchange repository against the database', () => {
     expect((await cycleOf('state-rejected'))?.adminState).toBe('REJECTED')
   })
 
+  it('resolves urgent assignment targets only inside admin scope', async () => {
+    await addOffer({
+      id: 'assign-open',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'assign-cancelled-cycle',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'CANCELLED', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'assign-matched',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'assign-marketplace',
+      type: 'MARKETPLACE',
+      status: 'OPEN',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'assign-closed-offer',
+      type: 'URGENT',
+      status: 'CANCELLED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'assign-out-of-scope',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+    })
+
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'assign-open')).toEqual({ kind: 'ok' })
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'assign-cancelled-cycle')).toEqual({ kind: 'ok' })
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'assign-matched')).toEqual({
+      kind: 'already-materialised',
+    })
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'assign-marketplace')).toEqual({
+      kind: 'not-urgent',
+      offerType: 'MARKETPLACE',
+    })
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'assign-closed-offer')).toEqual({
+      kind: 'not-open',
+      status: 'CANCELLED',
+    })
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'assign-out-of-scope')).toEqual({
+      kind: 'forbidden',
+    })
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
+  })
+
   it('returns a stable newest-first page with totals across all matching rows', async () => {
     for (const [id, createdAt] of [
       ['first', '2026-03-01T00:00:00Z'],

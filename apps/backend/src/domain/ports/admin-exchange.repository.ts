@@ -116,6 +116,21 @@ export type AdminExchangeDecision =
   | { kind: 'cycle-changed'; cycleId: string }
   | { kind: 'invalid-items'; items: RevalidatedInvalidItem[] }
 
+/**
+ * Assignment is checked before the shared materialisation use case is called:
+ * scope first, then the offer's type and assignability. The use case repeats
+ * the state checks under the write lock for the concurrent-assign race.
+ */
+export type AdminUrgentAssignmentTarget =
+  | { kind: 'ok' }
+  | { kind: 'not-found' }
+  | { kind: 'forbidden' }
+  | { kind: 'not-urgent'; offerType: ExchangeType }
+  | { kind: 'already-materialised' }
+  | { kind: 'not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
+
+export type AdminUrgentAssignmentFailure = Exclude<AdminUrgentAssignmentTarget, { kind: 'ok' }>
+
 export type AdminExchangeRepository = {
   findForAdmin(adminUserId: string, filters: AdminExchangeFilters): Promise<AdminExchangePage>
   getStatisticsForAdmin(adminUserId: string): Promise<AdminExchangeStatistics>
@@ -123,4 +138,5 @@ export type AdminExchangeRepository = {
   acceptForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision>
   rejectForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision>
   markAwaitingInformationForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision>
+  resolveUrgentAssignmentTarget(adminUserId: string, offerId: string): Promise<AdminUrgentAssignmentTarget>
 }

@@ -8,6 +8,7 @@ import type {
   AdminMarketplaceFilters,
   AdminMarketplaceItem,
   AdminMarketplacePage,
+  AdminUrgentAssignmentTarget,
 } from '@/domain/ports/admin-exchange.repository'
 import type {
   AdminValidationState,
@@ -451,6 +452,26 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
 
     async markAwaitingInformationForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
       return decideCycleAdminState(db, adminUserId, offerId, 'AWAITING_INFORMATION')
+    },
+
+    async resolveUrgentAssignmentTarget(adminUserId: string, offerId: string): Promise<AdminUrgentAssignmentTarget> {
+      const offer = await loadOffer(db, offerId)
+      if (!offer) return { kind: 'not-found' }
+
+      const scoped = await scopedOccurrences(db, adminUserId)
+      const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
+      // Scope first: an admin outside it cannot learn the offer's state.
+      if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
+        return { kind: 'forbidden' }
+      }
+
+      if (offer.type !== 'URGENT') return { kind: 'not-urgent', offerType: offer.type }
+      // A cancelled cycle does not block assigning the open offer again.
+      if (offer.status === 'MATCHED' || (offer.cycle !== null && offer.cycle.status !== 'CANCELLED')) {
+        return { kind: 'already-materialised' }
+      }
+      if (offer.status !== 'OPEN') return { kind: 'not-open', status: offer.status }
+      return { kind: 'ok' }
     },
   }
 }
