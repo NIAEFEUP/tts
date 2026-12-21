@@ -285,6 +285,33 @@ describeDb('admin exchange repository against the database', () => {
     expect(page.requests[1]?.cycle).toBeNull()
   })
 
+  it('shows the newest cancelled cycle when an offer has no live cycle', async () => {
+    await addOffer({
+      id: 'reclaimed-cancelled',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    for (const [adminState, createdAt] of [
+      ['REJECTED', '2026-01-01T00:00:00Z'],
+      ['AWAITING_INFORMATION', '2026-02-01T00:00:00Z'],
+    ] as const) {
+      const cycle = await db.orm.public.ExchangeCycle.create({
+        status: 'CANCELLED',
+        adminState,
+        origin: 'URGENT',
+        createdAt: Temporal.Instant.from(createdAt),
+      })
+      await db.orm.public.ExchangeCycleSource.create({ cycleId: cycle.id, requestId: 'reclaimed-cancelled' })
+    }
+
+    const page = await repository.findForAdmin(ADMIN_ID, filters())
+
+    expect(page.requests[0]?.cycle).toMatchObject({ status: 'CANCELLED', adminState: 'AWAITING_INFORMATION' })
+  })
+
   it('regression #874: ignores offers whose occurrence id is reused in an unscoped year', async () => {
     const original = await db.orm.public.Occurrence.where({
       id: primaryOccurrence.id,
