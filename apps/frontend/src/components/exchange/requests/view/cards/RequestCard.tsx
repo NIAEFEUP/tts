@@ -9,14 +9,12 @@ import ConflictsContext from '../../../../../contexts/ConflictsContext'
 import { toast } from '../../../../ui/new/toaster'
 import useMarketplaceAcceptExchange from '../../../../../hooks/useMarketplaceAcceptExchange'
 import { MoonLoader } from 'react-spinners'
-import { SWRInfiniteKeyedMutator } from 'swr/infinite'
-import { MarketplaceRequest } from '../../../../../@types'
 
 type Props = {
-  mutate?: SWRInfiniteKeyedMutator<Promise<MarketplaceRequest[]>[]>
+  onClaimed?: () => void
 }
 
-export const RequestCard = ({ mutate }: Props) => {
+export const RequestCard = ({ onClaimed }: Props) => {
   const {
     chosenRequest,
     hiddenRequests,
@@ -58,7 +56,7 @@ export const RequestCard = ({ mutate }: Props) => {
       // Closing restores the schedule before the card is hidden and refetched away.
       setOpen(false)
       setHiddenRequests((hidden) => new Set(hidden).add(request.id))
-      mutate?.()
+      onClaimed?.()
     } catch (error) {
       toast({
         title: 'Erro ao propor a troca.',
@@ -92,7 +90,7 @@ export const RequestCard = ({ mutate }: Props) => {
           <CardContent className={`p-0 px-4 ${open ? '' : 'hidden'}`}>
             {request.options?.map((option) => (
               <ListRequestChanges
-                key={crypto.randomUUID()}
+                key={`${request.id}-${option.course_info?.id ?? option.course_unit_id}`}
                 option={option}
                 selectedOptionsHook={[selectedOptions, setSelectedOptions]}
                 setSelectAll={setSelectAll}

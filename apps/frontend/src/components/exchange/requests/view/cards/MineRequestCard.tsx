@@ -6,7 +6,7 @@ import { Card, CardContent, CardFooter } from '../../../../ui/card'
 import { CommonCardHeader } from './CommonCardHeader'
 import { ListRequestChanges } from './ListRequestChanges'
 import { Button } from '../../../../ui/new/button'
-import useCancelMarketplaceExchange from '../../../../../hooks/exchange/useCancelMarketplaceExchange'
+import useCancelExchange from '../../../../../hooks/exchange/useCancelExchange'
 import { MoonLoader } from 'react-spinners'
 import { StudentRequestCardStatus } from '../../../../../utils/requests'
 import { toast } from '../../../../ui/new/toaster'
@@ -84,9 +84,7 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
     }
   }
 
-  const { trigger: cancelMarketplaceExchange, isMutating: cancelingMarketplaceExchange } = useCancelMarketplaceExchange(
-    String(request.id),
-  )
+  const { trigger: cancelExchange, isMutating: isCancellingExchange } = useCancelExchange(String(request.id))
 
   const { user } = useContext(SessionContext)
   const isIssuer = user.username === request.issuer_nmec
@@ -191,10 +189,10 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
           <Button
             variant="destructive"
             size="md"
-            disabled={cancelingMarketplaceExchange}
+            disabled={isCancellingExchange}
             onClick={async () => {
               try {
-                await cancelMarketplaceExchange()
+                await cancelExchange()
                 setRequestStatus(StudentRequestCardStatus.CANCELED)
                 mutate()
               } catch (error) {
@@ -206,7 +204,7 @@ export const MineRequestCard = ({ request, mutate }: Props) => {
               }
             }}
           >
-            {cancelingMarketplaceExchange ? <MoonLoader size={20} /> : 'Cancelar'}
+            {isCancellingExchange ? <MoonLoader size={20} /> : 'Cancelar'}
           </Button>
         )}
       </CardFooter>

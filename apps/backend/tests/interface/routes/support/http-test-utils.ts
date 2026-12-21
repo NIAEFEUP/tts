@@ -31,6 +31,8 @@ export type ApiResponse = {
   location: string | null
   /** Parsed JSON, or `null` when the response carries no JSON body (`204`, HTML error pages). */
   body: unknown
+  /** Raw response bytes, or `null` when the body is empty. */
+  bytes: Uint8Array | null
 }
 
 export type RequestOptions = {
@@ -71,6 +73,8 @@ export async function request(app: HttpApp, path: string, options: RequestOption
   )
 
   const contentType = response.headers.get('content-type') ?? ''
+  const buffer = await response.arrayBuffer()
+  const bytes = buffer.byteLength > 0 ? new Uint8Array(buffer) : null
 
   return {
     status: response.status,
@@ -78,8 +82,12 @@ export async function request(app: HttpApp, path: string, options: RequestOption
     headers: response.headers,
     location: response.headers.get('location'),
     // Only parse what claims to be JSON: an empty 204 or an HTML error page
-    // would make `response.json()` throw and hide the real assertion failure.
-    body: contentType.startsWith('application/json') ? ((await response.json()) as unknown) : null,
+    // would make `JSON.parse` throw and hide the real assertion failure.
+    body:
+      contentType.startsWith('application/json') && bytes
+        ? (JSON.parse(new TextDecoder().decode(bytes)) as unknown)
+        : null,
+    bytes,
   }
 }
 

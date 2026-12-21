@@ -4,8 +4,10 @@ import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enr
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type {
   ExchangeCycle,
+  ExchangeItem,
   ExchangeRepository,
   ExchangeRequest,
+  RelatedOfferFilters,
   NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
 import { createApp } from '@/main'
@@ -44,6 +46,15 @@ export const CLOSED_PERIODS: ExchangePeriod[] = OCCURRENCES.map((occurrence) => 
   startsAt: new Date('1990-01-01T00:00:00.000Z'),
   endsAt: new Date('1991-01-01T00:00:00.000Z'),
 }))
+
+type DirectMove = Pick<ExchangeItem, 'userId' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'>
+
+/** Order-independent identity of a set of direct exchange moves. */
+const directKey = (moves: readonly DirectMove[]) =>
+  moves
+    .map((move) => `${move.userId}|${move.occurrenceId}|${move.occurrenceYear}|${move.fromClassId}|${move.toClassId}`)
+    .sort()
+    .join(';')
 
 function makeOffer(input: NewExchangeOffer, id: string): ExchangeRequest {
   const now = new Date('2026-11-29T10:00:00.000Z')
@@ -118,7 +129,7 @@ function buildCycle(
   const now = new Date('2026-11-30T10:00:00.000Z')
   const move = { occurrenceId: offer.occurrenceId, occurrenceYear: offer.occurrenceYear }
   return {
-    id: `cycle-${offer.id}`,
+    id: offer.cycle ? `${offer.cycle.id}-reclaimed` : `cycle-${offer.id}`,
     status: 'PENDING',
     adminState: 'UNTREATED',
     origin,
@@ -158,35 +169,59 @@ export type ExchangesAppOptions = {
   sessionUser?: AuthUser
   offers?: ExchangeRequest[]
   exchangePeriods?: ExchangePeriod[]
+  verifyCycleParticipant?: ExchangeRepository['verifyCycleParticipant']
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
   /** Full enrollments per user, with slots, for the revalidation timetable check. */
   enrollments?: Record<string, StudentEnrollment[]>
-  /** Classes the revalidation joins, with their slots. */
+  /** Classes the revalidation and direct creation read, with their slots. */
   classes?: ClassWithSlots[]
+  /** Users the fake user repository knows besides the session user. */
+  knownUsers?: AuthUser[]
 }
 
 export function createExchangesApp({
   sessionUser = TEST_USER,
   offers = [],
   exchangePeriods = OPEN_PERIODS,
+  verifyCycleParticipant = async () => ({ kind: 'token-not-found' }),
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
+  knownUsers = [],
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
+  const relatedCalls: RelatedOfferFilters[] = []
   let nextId = store.size + 1
   // The ExchangeItem.statusReason the fake cancel wrote, by cycle id; the
   // domain `ExchangeItem` does not expose it.
   const cancelReasons = new Map<string, string>()
 
   const exchangeRepository: ExchangeRepository = {
+    verifyCycleParticipant,
     async findForUser(userId) {
       const data = [...store.values()].filter((offer) => offer.creatorId === userId || offer.targetUserId === userId)
       return { current: 1, hasNext: false, hasPrevious: false, data }
     },
     async findMarketplace(filters) {
       return { current: filters.page, hasNext: false, hasPrevious: filters.page > 1, data: [] }
+    },
+    async findRelated(filters) {
+      relatedCalls.push(filters)
+      const data = [...store.values()]
+        .filter((offer) => offer.id !== filters.offer.id)
+        .map(({ id, type, creatorId, status, occurrenceId, occurrenceYear, fromClassId, toClassId, createdAt }) => ({
+          id,
+          type,
+          status,
+          occurrenceId,
+          occurrenceYear,
+          fromClassId,
+          toClassId,
+          createdAt,
+          creator: { id: creatorId, name: creatorId },
+        }))
+      return { current: filters.page, hasNext: false, hasPrevious: filters.page > 1, data }
     },
     async findById(id) {
       return store.get(id) ?? null
@@ -220,6 +255,56 @@ export function createExchangesApp({
       const offer = makeOffer(input, `offer-${nextId++}`)
       store.set(offer.id, offer)
       return { kind: 'created', offer }
+    },
+    // Writes the offer and its cycle in one step. The duplicate rule is owned
+    // by the Prisma repository and covered in tests/integration; this fake only
+    // answers `duplicate` for an exact repeat by the same creator, so the
+    // route's 409 mapping can be asserted.
+    async createDirectExchange(input) {
+      const key = directKey(input.items)
+      const repeat = [...store.values()].find(
+        (offer) =>
+          offer.type === 'DIRECT' &&
+          offer.creatorId === input.creatorId &&
+          offer.cycle?.status === 'PENDING' &&
+          directKey(offer.cycle.items) === key,
+      )
+      if (repeat && !input.replace) return { kind: 'duplicate' }
+      if (repeat?.cycle) {
+        repeat.status = 'CANCELLED'
+        repeat.cycle.status = 'CANCELLED'
+        for (const item of repeat.cycle.items) item.status = 'CANCELLED'
+      }
+
+      const [first] = input.items
+      const id = `offer-${nextId++}`
+      const now = new Date('2026-12-13T10:00:00.000Z')
+      const offer: ExchangeRequest = {
+        id,
+        creatorId: input.creatorId,
+        targetUserId: input.targetUserId,
+        type: 'DIRECT',
+        status: 'MATCHED',
+        message: null,
+        occurrenceId: first.occurrenceId,
+        occurrenceYear: first.occurrenceYear,
+        fromClassId: first.fromClassId,
+        toClassId: first.toClassId,
+        createdAt: now,
+        updatedAt: now,
+        cycle: {
+          id: `cycle-${id}`,
+          status: 'PENDING',
+          adminState: 'UNTREATED',
+          origin: 'DIRECT',
+          lastValidatedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          items: input.items.map((item) => ({ ...item, status: 'PENDING', acceptedAt: null, statusReason: null })),
+        },
+      }
+      store.set(id, offer)
+      return { kind: 'created', offer: structuredClone(offer) }
     },
     // Mirrors the repository's type and status checks, which the message route
     // relies on.
@@ -286,6 +371,7 @@ export function createExchangesApp({
 
       const cycle = offer.cycle?.status === 'CANCELLED' ? null : offer.cycle
       if (!cycle) return { kind: 'no-live-cycle' }
+      if (input.cycleId !== undefined && cycle.id !== input.cycleId) return { kind: 'claim-changed' }
 
       const own = cycle.items.filter((item) => item.userId === input.userId)
       if (own.length === 0) return { kind: 'not-participant' }
@@ -361,10 +447,13 @@ export function createExchangesApp({
       occurrenceRepository: createFakeOccurrenceRepository(),
       exchangePeriodsRepository: createFakeExchangePeriodsRepository({ exchangePeriods }),
       sessionRepository: createFakeSessions(sessionUser),
-      userRepository: createFakeUsers(sessionUser),
+      userRepository: {
+        ...createFakeUsers(sessionUser),
+        findById: async (id) => [sessionUser, ...knownUsers].find((user) => user.id === id) ?? null,
+      },
       classRepository,
     },
   })
 
-  return { app, store, cancelReasons, ...createRequester(app) }
+  return { app, store, cancelReasons, relatedCalls, ...createRequester(app) }
 }

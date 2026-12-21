@@ -154,7 +154,7 @@ const App = () => {
               />
             ))}
             <Route
-              path="/exchange/verify/:token"
+              path="/exchange/verify/*"
               key="exchange-verify-page"
               element={
                 <Layout location="Exchange" title="Exchange" liquid={true}>
@@ -175,6 +175,7 @@ const App = () => {
             <Route path="admin/vacancies" key="page-admin-vacancies" element={<AdminPage page="vacancies" />} />
             <Route path="admin/settings" key="page-admin-settings" element={<AdminPage page="settings" />} />
             <Route path="admin/statistics" key="page-admin-statistics" element={<AdminPage page="statistics" />} />
+            <Route path="admin/users" key="page-admin-users" element={<AdminPage page="users" />} />
           </SentryRoutes>
           <Toaster />
         </>

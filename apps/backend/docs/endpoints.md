@@ -667,7 +667,7 @@ an occurrence's classes is `GET /occurrences/:id/students` (§5).
 | `GET`  | `/users/me/eligible-occurrences`             | `?`                 | Occurrences I am eligible to take / exchange                   |
 | `GET`  | `/students/:nmec`                            | `?`                 | Public student profile (name only)                             |
 | `GET`  | `/students/:nmec/schedule`                   | admin / participant | Another student’s schedule                                     |
-| `GET`  | `/students/:nmec/photo`                      | `?`                 | Redirect to the student photo                                  |
+| `GET`  | `/students/:nmec/photo`                      | `?`                 | Proxy the student photo                                        |
 | `GET`  | `/students/:nmec/courses/:courseId/metadata` | admin               | `fest_id` metadata for a student in a course                   |
 
 ### `GET /users/me` — response
@@ -834,9 +834,11 @@ navigation); a concurrent schedule request shares that same fetch.
 ### `/students/:nmec/*` — student lookup
 
 All four routes require a session (`401 unauthorized` otherwise). `:nmec` accepts
-both `202012345` and `up202012345`. Checks run in this order: `401`, then
-`404 student-not-found` (no such student), then `403 forbidden`. Errors use the
-usual `{ "error", "code" }` body.
+both `202012345` and `up202012345`. For profile, schedule and metadata, checks run
+in this order: `401`, then `404 student-not-found` (no such student), then
+`403 forbidden`. The photo route is `401`-only: it does not look up a `User` row
+and proxies any NMEC (legacy parity). Errors use the usual `{ "error", "code" }`
+body.
 
 #### `GET /students/:nmec` — any signed-in user
 
@@ -846,9 +848,13 @@ usual `{ "error", "code" }` body.
 
 #### `GET /students/:nmec/photo` — any signed-in user
 
-`302` to `https://sigarra.up.pt/feup/pt/fotografias_service.foto?pct_cod=<nmec>`,
-no body. Sigarra answers with a placeholder image unless the browser has its own
-Sigarra session.
+Returns the photo bytes with `200 image/jpeg` and
+`Cache-Control: private, max-age=3600`. The backend fetches the photo from
+Sigarra using its service-account session (legacy parity) — no `User` row is
+required, so legacy exchange participants without an account still get a photo
+(Sigarra's placeholder for unknown ids). `404 student-not-found` when Sigarra
+answers 404; `502 student-photo-unavailable` when Sigarra is unavailable or the
+service account is not configured.
 
 #### `GET /students/:nmec/schedule` — admin, the student, or a classmate
 
@@ -939,7 +945,7 @@ Legacy mapping:
 - `GET /student/exchange/received/` → `GET /users/me/exchanges?role=received`
 - `GET /student/course_units/eligible` → `GET /users/me/eligible-occurrences`
 - `GET /student/exchange/eligible` → `GET /users/me/exchange-eligible-occurrences`
-- `GET /student/<str:nmec>/photo` → `GET /students/:nmec/photo`
+- `GET /student/<str:nmec>/photo` → `GET /students/:nmec/photo` (proxied bytes, no `User` lookup)
 - `GET /student/<str:nmec>/<int:course_id>/metadata` → `GET /students/:nmec/courses/:courseId/metadata`
 
 ---
@@ -976,8 +982,10 @@ The backend stores the blob as JSON and updates `updatedAt`. The frontend compar
 > (`PENDING | ACCEPTED | CANCELLED`); it owns the participants, their moves
 > (`ExchangeItem`), the offers that produced it (`ExchangeCycleSource`) and the
 > admin decision (`adminState`). Browse (#865), create and detail (#866),
-> claim, cancel and accept (#868) are implemented; the remaining routes are
-> finalised by #867 and #869–#874.
+> claim, cancel and accept (#868), direct creation (#867), and related offers
+> and email verification (#870) are implemented. The remaining routes are
+> finalised by #869 and #871–#874. A `DIRECT` exchange is the one flow whose
+> cycle is created together with the offer.
 
 Unified resource for direct, marketplace, and urgent exchanges. `type` is a discriminator on `ExchangeRequest`.
 
@@ -985,19 +993,19 @@ All paths in this section are relative to `/v1`. In production the service is
 mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 `/api/v1/exchanges`; locally it is `/v1/exchanges`.
 
-| Method   | Path                        | Auth   | Purpose                                        |
-| -------- | --------------------------- | ------ | ---------------------------------------------- |
-| `GET`    | `/exchanges`                | `?`    | List exchange requests                         |
-| `POST`   | `/exchanges`                | `?`    | Create a marketplace or URGENT offer           |
-| `GET`    | `/exchanges/:id`            | `?`    | Single exchange offer                          |
-| `DELETE` | `/exchanges/:id`            | `?`    | Cancel the whole offer                         |
-| `PUT`    | `/exchanges/:id/message`    | `?`    | Update the message of my URGENT request        |
-| `POST`   | `/exchanges/:id/accept`     | `?`    | Accept my side of a claimed exchange           |
-| `POST`   | `/exchanges/:id/claim`      | `?`    | Claim a marketplace offer                      |
-| `DELETE` | `/exchanges/:id/claim`      | `?`    | Withdraw the claim, reopening the offer        |
-| `POST`   | `/exchanges/:id/revalidate` | `?`    | Revalidate request against current enrollments |
-| `GET`    | `/exchanges/:id/related`    | `?`    | Related conflicts or compatible offers         |
-| `POST`   | `/exchanges/verify/:token`  | public | Verify a request from an email link            |
+| Method   | Path                        | Auth    | Purpose                                        |
+| -------- | --------------------------- | ------- | ---------------------------------------------- |
+| `GET`    | `/exchanges`                | `?`     | List exchange requests                         |
+| `POST`   | `/exchanges`                | `?`     | Create a direct exchange or an offer           |
+| `GET`    | `/exchanges/:id`            | `?`     | Single exchange offer                          |
+| `DELETE` | `/exchanges/:id`            | `?`     | Cancel the whole offer                         |
+| `PUT`    | `/exchanges/:id/message`    | `?`     | Update the message of my URGENT request        |
+| `POST`   | `/exchanges/:id/accept`     | `?`     | Accept my side of a claimed exchange           |
+| `POST`   | `/exchanges/:id/claim`      | `?`     | Claim a marketplace offer                      |
+| `DELETE` | `/exchanges/:id/claim`      | `?`     | Withdraw the claim, reopening the offer        |
+| `POST`   | `/exchanges/:id/revalidate` | `?`     | Revalidate request against current enrollments |
+| `GET`    | `/exchanges/:id/related`    | session | Related conflicts or compatible offers         |
+| `POST`   | `/exchanges/verify`         | public  | Confirm participation from an email link       |
 
 ### `GET /exchanges` — query params
 
@@ -1093,8 +1101,8 @@ Urgent request, with its justification:
 }
 ```
 
-- `type` — **required**, `MARKETPLACE` or `URGENT`. `DIRECT` is answered with
-  `400 type-not-supported`; direct exchanges are handled by #867.
+- `type` — **required**, `MARKETPLACE` or `URGENT` here; `DIRECT` has its own
+  body, see [`POST /exchanges` with `type: DIRECT`](#post-exchanges-with-type-direct--body).
 - `items` — **required**, exactly one move.
   - `occurrenceId` / `occurrenceYear` — the occurrence the move belongs to.
   - `fromClassId` / `toClassId` — the classes the creator leaves and joins.
@@ -1131,19 +1139,144 @@ array, no cycle, and no `adminState`:
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                         |
-| ------ | ------------------------------------------------------------------------------- |
-| `400`  | `type-not-supported`, `invalid-class`, `exchange-period-closed`, `not-enrolled` |
-| `401`  | `unauthorized`                                                                  |
-| `403`  | `forbidden` (a body `userId` other than the session user)                       |
-| `404`  | `not-found` (unknown occurrence)                                                |
-| `409`  | `duplicate-request`                                                             |
-| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules)      |
+| Status | Code(s)                                                                    |
+| ------ | -------------------------------------------------------------------------- |
+| `400`  | `invalid-class`, `exchange-period-closed`, `not-enrolled`                  |
+| `401`  | `unauthorized`                                                             |
+| `403`  | `forbidden` (a body `userId` other than the session user)                  |
+| `404`  | `not-found` (unknown occurrence)                                           |
+| `409`  | `duplicate-request`                                                        |
+| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules) |
+
+### `POST /exchanges` with `type: DIRECT` — body
+
+Proposes a swap between the session user and one named student. Unlike
+`MARKETPLACE` and `URGENT`, the swap is known at creation, so the offer, its
+`ExchangeCycle` (`origin = DIRECT`, `status = PENDING`,
+`adminState = UNTREATED`), one `ExchangeParticipant` per student and every
+`ExchangeItem` are written **in one transaction**: either all of them exist or
+none does.
+
+`items` lists **every** move: one per participant per course unit. A
+two-student swap over one course unit is two items, over two course units four.
+A move without `userId` belongs to the session user.
+
+```json
+{
+  "type": "DIRECT",
+  "items": [
+    { "occurrenceId": 586982, "occurrenceYear": 2026, "fromClassId": 6, "toClassId": 5 },
+    { "userId": "202303999", "occurrenceId": 586982, "occurrenceYear": 2026, "fromClassId": 5, "toClassId": 6 }
+  ]
+}
+```
+
+- `type` — **required**, `DIRECT`.
+- `items` — **required**, 2 to 32 moves (`userId?`, `occurrenceId`,
+  `occurrenceYear`, `fromClassId`, `toClassId`).
+- `message` — omitted or `null`.
+- `replace` (query, `?replace=true`) — cancel an identical pending direct
+  exchange **you created** (offer, cycle and items → `CANCELLED`) before
+  creating the new one.
+
+Every move is validated against live data, and one failing move rejects the
+whole request — nothing is written, so with two course units the valid one is
+not applied either. The checks, in order:
+
+1. The moves involve exactly two students, one of them the session user
+   (`400 invalid-participants`). Swaps between more students belong to #993.
+2. No move leaves and joins the same class (`400 invalid-class`).
+3. Every occurrence exists (`404 not-found`).
+4. Both classes of every move belong to its occurrence (`400 invalid-class`).
+5. The moves are a closed swap per occurrence: every class given up is taken
+   by the other student, nobody moves twice in one occurrence
+   (`400 invalid-permutation`).
+6. Every occurrence involved has an `ExchangePeriod` covering `now`
+   (`400 exchange-period-closed`, naming the occurrence).
+7. The other student exists (`404 not-found`).
+8. Each student is enrolled in every class they give up (`400 not-enrolled`).
+9. Basic overlap check: no student ends up with two lessons of different course
+   units at the same time. Lectures (`T`) and optional lessons (`O`) are
+   ignored, as in the legacy backend (`400 classes-overlap`).
+
+A pending direct exchange involving the session user with exactly the same
+moves (in any order, whoever created it) is a duplicate:
+`409 duplicate-request`. `replace=true` never cancels the other student's
+request.
+
+### `POST /exchanges` with `type: DIRECT` — response
+
+`201` with the offer (`status = MATCHED`, the session user's first move flat on
+it), the other student as `targetUserId`, and the cycle with every item:
+
+```json
+{
+  "id": "1f0c7c2e-5a55-4c1e-9d0b-0d4f3b8a2a10",
+  "type": "DIRECT",
+  "status": "MATCHED",
+  "message": null,
+  "occurrenceId": 586982,
+  "occurrenceYear": 2026,
+  "fromClassId": 6,
+  "toClassId": 5,
+  "createdAt": "2026-12-13T16:06:41.910Z",
+  "targetUserId": "202303999",
+  "cycle": {
+    "id": "8a1d2f9e-3b7c-4e0a-a6d1-5c2b9f7e4d33",
+    "status": "PENDING",
+    "adminState": "UNTREATED",
+    "origin": "DIRECT",
+    "lastValidatedAt": null,
+    "createdAt": "2026-12-13T16:06:41.910Z",
+    "updatedAt": "2026-12-13T16:06:41.910Z",
+    "items": [
+      {
+        "userId": "202301234",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 6,
+        "toClassId": 5,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      },
+      {
+        "userId": "202303999",
+        "occurrenceId": 586982,
+        "occurrenceYear": 2026,
+        "fromClassId": 5,
+        "toClassId": 6,
+        "status": "PENDING",
+        "acceptedAt": null,
+        "statusReason": null
+      }
+    ]
+  }
+}
+```
+
+Both students then accept with
+[`POST /exchanges/:id/accept`](#post-exchangesidaccept): one acceptance covers
+all of that student's items, and the cycle becomes `ACCEPTED` only once every
+item is. The creator, the recipient or an admin cancels it with
+[`DELETE /exchanges/:id`](#delete-exchangesid); a direct exchange has no claim
+to withdraw.
+
+| Status | Code(s)                                                                                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `invalid-participants`, `invalid-class`, `invalid-permutation`, `exchange-period-closed`, `not-enrolled`, `classes-overlap` |
+| `401`  | `unauthorized`                                                                                                              |
+| `404`  | `not-found` (unknown occurrence or student)                                                                                 |
+| `409`  | `duplicate-request`                                                                                                         |
+| `422`  | `validation-error` (fewer than 2 or more than 32 items, a message, bad shape)                                               |
 
 ### `GET /exchanges/:id`
 
-Returns the same flat offer representation, whether it was created as
-`MARKETPLACE` or `URGENT`. Authentication is required.
+Authentication is required. A `MARKETPLACE` or `URGENT` offer returns the flat
+offer representation. A `DIRECT` exchange returns the same representation as
+[`POST /exchanges` with `type: DIRECT`](#post-exchanges-with-type-direct--response):
+the flat offer plus `targetUserId` and the `cycle` with every move, so a
+participant reloading by id can see the other student and the moves.
 
 - The creator, the target user (`targetUserId`), and admins (`ADMIN`/`SUPERUSER`)
   may read it.
@@ -1255,9 +1388,10 @@ Errors use the standard `{ error, code }` body:
 
 ### `DELETE /exchanges/:id`
 
-Cancels an offer and the swap it produced, if any. There is no body. Only the
-creator or an admin may cancel; the claimer/assignee gets `403`. No row is
-deleted: everything ends with a `CANCELLED` status.
+Cancels an offer and the swap it produced, if any. There is no body. The
+creator or an admin may cancel any offer; the recipient of a `DIRECT` exchange
+may also cancel (decline) it. A claimer/assignee of a `MARKETPLACE` or `URGENT`
+offer gets `403`. No row is deleted: everything ends with a `CANCELLED` status.
 
 | Offer state                 | Result                                                  |
 | --------------------------- | ------------------------------------------------------- |
@@ -1266,8 +1400,8 @@ deleted: everything ends with a `CANCELLED` status.
 | `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
 | `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
 
-Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
-`Cancelled by an admin`.
+Each cancelled item gets a `statusReason`: `Cancelled by the offer creator`,
+`Cancelled by the direct exchange recipient` or `Cancelled by an admin`.
 
 ### `DELETE /exchanges/:id` — response
 
@@ -1287,12 +1421,12 @@ Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
 }
 ```
 
-| Status | Code(s)                                   |
-| ------ | ----------------------------------------- |
-| `401`  | `unauthorized`                            |
-| `403`  | `forbidden` (not the creator or an admin) |
-| `404`  | `not-found`                               |
-| `409`  | `offer-closed`, `cycle-accepted`          |
+| Status | Code(s)                                                                  |
+| ------ | ------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                                                           |
+| `403`  | `forbidden` (not the creator, the direct exchange recipient or an admin) |
+| `404`  | `not-found`                                                              |
+| `409`  | `offer-closed`, `cycle-accepted`                                         |
 
 ### `DELETE /exchanges/:id/claim`
 
@@ -1305,12 +1439,15 @@ offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
 
 | Offer state                      | Result                                             |
 | -------------------------------- | -------------------------------------------------- |
+| `DIRECT` (any state)             | `409 direct-exchange` (cancel it instead)          |
 | `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
 | `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
 | `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
 
-`no-pending-cycle` is checked before who is asking, so a claimer who withdraws
-twice gets `409` the second time, not `403`.
+A direct exchange has no claim: its creator, target or an admin gets
+`409 direct-exchange`, and anyone else still gets `403`. For the other offer
+types, `no-pending-cycle` is checked before who is asking, so a claimer who
+withdraws twice gets `409` the second time, not `403`.
 
 Each cancelled item gets a `statusReason`: `Claim withdrawn by the claimer`,
 `Claim rejected by the offer creator` or `Claim withdrawn by an admin`.
@@ -1323,18 +1460,21 @@ replaced cannot cancel the new claimer's swap.
 
 `200` with the offer, in the same shape as `GET /exchanges/:id`, now `OPEN`.
 
-| Status | Code(s)                                                |
-| ------ | ------------------------------------------------------ |
-| `401`  | `unauthorized`                                         |
-| `403`  | `forbidden` (not the claimer, the creator or an admin) |
-| `404`  | `not-found`                                            |
-| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`  |
+| Status | Code(s)                                                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                                                                                                                 |
+| `403`  | `forbidden` (not the claimer, the creator or an admin)                                                                         |
+| `404`  | `not-found`                                                                                                                    |
+| `409`  | `claim-changed`, `no-pending-cycle`, `cycle-accepted`, `direct-exchange` (a `DIRECT` exchange has no claim; cancel it instead) |
 
 ### `POST /exchanges/:id/accept`
 
-Accepts the caller's side of the swap the offer produced. There is no body.
+Accepts the caller's side of the swap the offer produced. There is no body. The
+optional `cycleId` query parameter names the swap to accept; if another claim has
+replaced it, the route answers `409 claim-changed` and changes nothing.
 Only the creator or the claimer/assignee may accept; admins cannot accept on a
-student's behalf.
+student's behalf. This is checked against the current swap before `cycleId`, so a
+claimer who was replaced by another student gets `403`.
 
 One acceptance covers all of the caller's moves: it sets `acceptedAt` on their
 `ExchangeParticipant` row and sets their items to `ACCEPTED` with the same
@@ -1381,17 +1521,86 @@ of two participants accepts:
 }
 ```
 
-| Status | Code(s)                                                                     |
-| ------ | --------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                              |
-| `403`  | `forbidden` (not a participant)                                             |
-| `404`  | `not-found`                                                                 |
-| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
+| Status | Code(s)                                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                  |
+| `403`  | `forbidden` (not a participant)                                                                                                 |
+| `404`  | `not-found`                                                                                                                     |
+| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled), `claim-changed` (another claim replaced `cycleId`) |
+
+### `GET /exchanges/:id/related`
+
+Lists visible `OPEN` offers in the same occurrence and academic year that share
+at least one of the reference offer's classes. The reference offer itself is
+excluded. A move in the exact opposite direction has `relation: "compatible"`.
+Any other move that shares a class has `relation: "conflicting"`.
+
+The caller can use their own offers, offers addressed to them, or marketplace
+offers whose destination class they are enrolled in. The same visibility rules
+apply to results. Admins can read all offer types. The cards omit justifications
+and cycle details.
+
+The response uses the marketplace `{ page, data }` shape and adds `type` and
+`relation` to each card. Results are ordered newest first by `createdAt` and
+`id`. Query parameters are `page` (default `1`) and `limit` (default `10`,
+maximum `100`).
+
+| Status | Code               |
+| ------ | ------------------ |
+| `401`  | `unauthorized`     |
+| `403`  | `forbidden`        |
+| `404`  | `not-found`        |
+| `422`  | `validation-error` |
+
+### `POST /exchanges/verify`
+
+Confirms the email recipient's participation in the cycle. The link token is
+the credential. Send it as JSON `{ "token": "…" }`. The route is public. A successful
+confirmation returns `200 { "verified": true }` and sets the recipient's
+pending items to `ACCEPTED` with the same timestamp as their participant row.
+The cycle becomes `ACCEPTED` when every item has been accepted.
+
+The link issuer generates a token for the recipient and deadline and stores
+its digest on `ExchangeParticipant.verificationTokenHash` before delivery. Each
+participant has one current link per cycle. A resend replaces only that
+participant’s link, and the replaced link returns `404 verification-token-not-found`.
+The verification page reads the credential from the email URL fragment
+(`/exchange/verify#<token>`) and posts it in the body. Issuance and delivery are separate from redemption.
+
+A current link returns `409 verification-token-used` if its recipient already
+accepted, including through their session, even after expiry or cancellation.
+A replay leaves timestamps and statuses unchanged.
+
+An expired link also returns `exchangeId`, the offer behind the cycle, and
+`cycleId`, the swap the link was sent for. Pass both to
+[`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate) and then
+[`POST /exchanges/:id/accept`](#post-exchangesidaccept), which require a session. A cancelled swap answers `409 verification-cycle-unavailable` even
+after the link expires, because there is nothing left to revalidate. No other
+error includes these ids:
+
+```json
+{
+  "error": "The exchange verification token has expired",
+  "code": "verification-token-expired",
+  "exchangeId": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+  "cycleId": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10"
+}
+```
+
+| Status | Code                             |
+| ------ | -------------------------------- |
+| `404`  | `verification-token-not-found`   |
+| `409`  | `verification-token-used`        |
+| `409`  | `verification-cycle-unavailable` |
+| `410`  | `verification-token-expired`     |
+| `422`  | `validation-error`               |
 
 ### `POST /exchanges/:id/revalidate`
 
 Re-checks the swap that a claimed offer (or an admin assignment) materialised
-against the participants' **current enrollments**. There is no body.
+against the participants' **current enrollments**. There is no body. The optional
+`cycleId` query parameter works as in [accept](#post-exchangesidaccept), including
+the `403` for a claimer who was replaced by another student.
 
 `:id` is the **offer** id even though the check is cycle-level: an offer that
 was never claimed has no swap to validate. The participants (creator and
@@ -1507,13 +1716,14 @@ previous successful check recorded (`null` when the swap was never valid).
 #### What `conflicts` contains
 
 `conflicts` lists the timetable clashes the swap would create for each
-participant, computed from the **current** class slots after the swap is
-applied: the lessons of the class the student joins (`toClassId`) against the
-lessons of every other class they are enrolled in. A pair is reported when both
-lessons are on the same `dayOfWeek` and their intervals intersect
-(`start < otherEnd && otherStart < end`). Pairs from the same occurrence are
-skipped, because that is the same course unit and its shared lecture is not a
-clash the student chooses.
+participant, computed from the **resulting** timetable after every move of the
+swap is applied: the classes the student keeps plus every destination class
+(`toClassId`). Classes the student gives up (`fromClassId`) are excluded, so a
+multi-course-unit direct swap does not report a destination against an outgoing
+class. A pair is reported when both lessons are on the same `dayOfWeek` and
+their intervals intersect (`start < otherEnd && otherStart < end`). Pairs from
+the same occurrence are skipped, because that is the same course unit and its
+shared lecture is not a clash the student chooses.
 
 ```json
 {
@@ -1556,12 +1766,12 @@ The student UI and the admin panel each decide what to show and what to block.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                             |
-| ------ | ------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                      |
-| `403`  | `forbidden` (not a participant; admins may revalidate)                                                              |
-| `404`  | `not-found`                                                                                                         |
-| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `cycle-accepted` (everyone already accepted) |
+| Status | Code(s)                                                                                                                                                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                                                          |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                  |
+| `404`  | `not-found`                                                                                                                                                             |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted) |
 
 Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
 swap can no longer be invalidated and answers `cycle-accepted`.
@@ -1576,7 +1786,7 @@ Legacy mapping:
 - `PUT /exchange/direct/<int:id>` → `POST /exchanges/:id/accept`
 - `PUT /exchange/<str:request_type>/<int:id>/cancel/` → `DELETE /exchanges/:id`
 - `POST /exchange/related/` → `GET /exchanges/:id/related`
-- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify/:token`
+- `POST /exchange/verify/<str:token>` → `POST /exchanges/verify`
 - `POST /exchange/<int:exchange_id>/revalidate/` → `POST /exchanges/:id/revalidate`
 - `GET /exchange/direct/validate/<int:id>` → `POST /exchanges/:id/revalidate`
 
@@ -1896,7 +2106,228 @@ Legacy mapping:
 
 ---
 
-## 13. WebSocket (collaborative planner sessions) — future reference
+## 13. Superuser user management
+
+Global role and scoped admin management for existing users (those who have
+signed in at least once). Only a `SUPERUSER` may call these endpoints: anonymous
+callers get `401 unauthorized`, and `USER`/`ADMIN` get `403 forbidden` (checked
+before request validation). Every successful role change or scope
+grant/revocation updates its table and appends a `UserAdminChange` audit row in
+the same transaction. Sessions resolve the role from the database on each
+request, so a role change takes effect on the user's next request.
+
+| Method   | Path                                                         | Auth      | Purpose                                            |
+| -------- | ------------------------------------------------------------ | --------- | -------------------------------------------------- |
+| `GET`    | `/admin/users`                                               | superuser | Paginated list of existing users                   |
+| `PATCH`  | `/admin/users/:id/role`                                      | superuser | Change a user's global role                        |
+| `GET`    | `/admin/users/:id/changes`                                   | superuser | Paginated audit trail of role/scope changes        |
+| `GET`    | `/admin/changes`                                             | superuser | Paginated global audit trail of role/scope changes |
+| `GET`    | `/admin/users/:id/scopes`                                    | superuser | Courses and occurrences scoped to the user         |
+| `PUT`    | `/admin/users/:id/courses/:courseId`                         | superuser | Grant admin scope over a course                    |
+| `DELETE` | `/admin/users/:id/courses/:courseId`                         | superuser | Revoke admin scope over a course                   |
+| `PUT`    | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Grant admin scope over an occurrence               |
+| `DELETE` | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Revoke admin scope over an occurrence              |
+
+### `GET /admin/users` — query params and response
+
+- `page` (default `1`) and `page_size` (default `20`, maximum `100`)
+- `search` — case-insensitive match on NMEC (`id`), name or email.
+- `roles` — optional comma-separated role filter, e.g. `ADMIN,SUPERUSER`
+  (`USER`, `ADMIN`, `SUPERUSER`).
+
+Ordered deterministically by name, then `id`.
+
+```json
+{
+  "users": [
+    {
+      "id": "202301234",
+      "name": "Ana Silva",
+      "email": "up202301234@up.pt",
+      "role": "USER",
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "scopeCounts": {
+        "courses": 2,
+        "occurrences": 0
+      }
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+### `PATCH /admin/users/:id/role` — body and response
+
+Body: `{ "role": "USER" | "ADMIN" | "SUPERUSER" }`. Any existing user can be
+set to any role (no need to pass through `ADMIN` to grant `SUPERUSER`).
+Response `200` is the updated user (`id`, `name`, `email`, `role`,
+`createdAt`); `scopeCounts` is returned only by the user list.
+
+| Status | Code                     | When                                         |
+| ------ | ------------------------ | -------------------------------------------- |
+| `401`  | `unauthorized`           | No session                                   |
+| `403`  | `forbidden`              | Signed in, but not a `SUPERUSER`             |
+| `403`  | `cannot-change-own-role` | A `SUPERUSER` tries to change their own role |
+| `404`  | `user-not-found`         | Unknown user id                              |
+| `409`  | `role-unchanged`         | The target already has the requested role    |
+| `422`  | `validation-error`       | Unknown role or malformed body               |
+
+The actor's `SUPERUSER` role, self-change and same-role checks run in the
+transaction that writes the role and audit row. The role-change policy also
+keeps a last-superuser guard as a defense-in-depth safety net, but this feature
+cannot reach it: a superuser cannot change their own role and any actor changing
+another superuser's role is another superuser, so at least two exist.
+Concurrent demotions of different superusers are serialized, so only one can
+succeed when two are left; the losing request answers `403 forbidden` if its
+actor was demoted.
+Demoting a user to `USER` leaves any existing `AdminCourse` / `AdminOccurrence`
+rows unchanged; re-promoting restores the same scope.
+
+### `GET /admin/users/:id/changes` — query params and response
+
+Chronological audit trail across role and scope changes, newest first. `page`
+(default `1`) and `page_size` (default `20`, maximum `100`) paginate the list.
+`404 user-not-found` if the user does not exist. Each entry is discriminated by
+`kind`; `action` is present on scope entries and the scope ids are present on
+their respective kind:
+
+```json
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "kind": "COURSE_SCOPE",
+      "action": "GRANT",
+      "courseId": 22841,
+      "createdAt": "2026-12-19T10:10:00.000Z"
+    },
+    {
+      "id": "1a7f6b77-8b36-4e6e-9e51-5a6a7b4f2c3d",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "kind": "OCCURRENCE_SCOPE",
+      "action": "REVOKE",
+      "occurrenceId": 587177,
+      "occurrenceYear": 2025,
+      "createdAt": "2026-12-19T10:08:00.000Z"
+    },
+    {
+      "id": "2b8a7c88-9c47-4f7f-af62-6b7b8c5a3d4e",
+      "changedBy": { "id": "202600000", "name": "Admin" },
+      "kind": "ROLE",
+      "fromRole": "USER",
+      "toRole": "ADMIN",
+      "createdAt": "2026-12-19T10:05:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 3,
+  "totalPages": 1
+}
+```
+
+### `GET /admin/changes` — query params and response
+
+Read-only global audit trail across all users, newest first by `(createdAt, id)`
+descending (same ordering as the per-user endpoint, including timestamp ties).
+`page` (default `1`) and `page_size` (default `20`, maximum `100`) paginate the
+list. Unlike `GET /admin/users/:id/changes`, each entry also carries the target
+`user`, because no path parameter implies it. The per-user endpoint is unchanged.
+
+Optional filters:
+
+- `userId` — target user id (NMEC). Unknown ids return an empty page (`200`), not `404`.
+- `changedById` — actor/superuser id (NMEC). Unknown ids return an empty page (`200`), not `404`.
+- `kind` — comma-separated list of `ROLE`, `COURSE_SCOPE`, `OCCURRENCE_SCOPE`.
+- `action` — `GRANT` or `REVOKE`; matches scope entries only, so role entries are
+  excluded.
+
+```json
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "ROLE",
+      "fromRole": "ADMIN",
+      "toRole": "USER",
+      "createdAt": "2026-12-20T17:11:00.000Z"
+    },
+    {
+      "id": "1a7f6b77-8b36-4e6e-9e51-5a6a7b4f2c3d",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "COURSE_SCOPE",
+      "action": "GRANT",
+      "courseId": 22841,
+      "createdAt": "2026-12-20T17:10:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 42,
+  "totalPages": 3
+}
+```
+
+`ROLE` entries have `fromRole`/`toRole`; `COURSE_SCOPE` entries have `action`
+and `courseId`; `OCCURRENCE_SCOPE` entries have `action`, `occurrenceId` and
+`occurrenceYear`.
+
+| Status | Code               | When                                                  |
+| ------ | ------------------ | ----------------------------------------------------- |
+| `401`  | `unauthorized`     | No session                                            |
+| `403`  | `forbidden`        | Signed in, but not a `SUPERUSER`                      |
+| `422`  | `validation-error` | Malformed pagination, ids, `kind`, or `action` values |
+
+### `GET /admin/users/:id/scopes` — response
+
+Returns the target user's `AdminCourse` and `AdminOccurrence` rows using the
+same course and occurrence shapes as `GET /admin/courses` and
+`GET /admin/occurrences`. `404 user-not-found` if the user does not exist.
+
+```json
+{
+  "courses": [],
+  "occurrences": []
+}
+```
+
+### `PUT` / `DELETE` course and occurrence scopes
+
+- `PUT /admin/users/:id/courses/:courseId` adds an `AdminCourse` row.
+- `DELETE /admin/users/:id/courses/:courseId` removes it.
+- `PUT /admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` adds an
+  `AdminOccurrence` row keyed by the `(occurrenceId, occurrenceYear)` pair.
+- `DELETE /admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` removes it.
+
+All four answer `204` on success. Grants are only allowed when the target is an
+`ADMIN` or `SUPERUSER`; a `USER` answers `409 user-not-admin`. Revocations are
+also allowed for a demoted `USER` so leftover scope rows can be cleaned up.
+Grant/revoke are idempotent: re-granting an existing scope or revoking a missing
+one answers `204` without writing an audit row. An actual change writes an
+`AdminCourse` / `AdminOccurrence` mutation and a `UserAdminChange` row with
+`kind` `COURSE_SCOPE` or `OCCURRENCE_SCOPE` and `action` `GRANT` or `REVOKE`
+in the same transaction.
+
+| Status | Code                   | When                                                      |
+| ------ | ---------------------- | --------------------------------------------------------- |
+| `401`  | `unauthorized`         | No session                                                |
+| `403`  | `forbidden`            | Signed in, but not a `SUPERUSER` (or actor was demoted)   |
+| `404`  | `user-not-found`       | Unknown target user id                                    |
+| `404`  | `course-not-found`     | Grant only: unknown course id                             |
+| `404`  | `occurrence-not-found` | Grant only: unknown `(occurrenceId, occurrenceYear)` pair |
+| `409`  | `user-not-admin`       | Grant only: target is a `USER`                            |
+| `422`  | `validation-error`     | Invalid id/path parameters                                |
+
+---
+
+## 14. WebSocket (collaborative planner sessions) — future reference
 
 > **Not implemented in the first backend iteration.** The frontend still has Socket.IO code, but the legacy ASGI app never mounted the server, so the feature is currently unreachable. This section documents the events for a future implementation.
 
@@ -1915,7 +2346,7 @@ Legacy mapping: the legacy backend had `university/socket/` routes; a future imp
 
 ---
 
-## 14. Compatibility-only / legacy endpoints
+## 15. Compatibility-only / legacy endpoints
 
 These are called by the current frontend but should be removed once the frontend is migrated.
 
@@ -1928,71 +2359,71 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 15. Full legacy-to-new route map
+## 16. Full legacy-to-new route map
 
-| Legacy route                                                                    | New route                                              | Notes                                             |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| `GET /faculty/`                                                                 | `GET /v1/faculties`                                    |                                                   |
-| `GET /course/<int:year>`                                                        | `GET /v1/courses?year=`                                |                                                   |
-| `GET /course/<int:course_id>/groups`                                            | —                                                      | Dropped: course groups removed                    |
-| `GET /course_group/<int:course_group_id>/course_units`                          | —                                                      | Dropped: course groups removed                    |
-| `GET /course_units/<int:course_id>/<int:year>/<int:semester>/`                  | `GET /v1/courses/:id/occurrences?year=&semester=`      |                                                   |
-| `GET /info/`                                                                    | `GET /v1/auth/me`                                      |                                                   |
-| `GET /auth/info/`                                                               | `GET /v1/auth/me`                                      |                                                   |
-| `GET /csrf/`                                                                    | —                                                      | Drop after frontend cleanup                       |
-| `GET /student/schedule`                                                         | `GET /v1/users/me/schedule`                            |                                                   |
-| `PUT /student/schedule`                                                         | `PUT /v1/users/me/schedule/refresh`                    |                                                   |
-| `GET /student/exchange/sent/`                                                   | `GET /v1/users/me/exchanges?role=sent`                 |                                                   |
-| `GET /student/exchange/received/`                                               | `GET /v1/users/me/exchanges?role=received`             |                                                   |
-| `GET /student/<str:nmec>/<int:course_id>/metadata`                              | `GET /v1/students/:nmec/courses/:courseId/metadata`    |                                                   |
-| `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                   |
-| `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug       |
-| `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         |                                                   |
-| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify/:token`                     |                                                   |
-| `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter |
-| `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                   |
-| `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                          |
-| `POST /exchange/direct/`                                                        | `POST /v1/exchanges`                                   | body `type: DIRECT`                               |
-| `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                               |
-| `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                   |
-| `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                   |
-| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
-| `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                   |
-| `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                   |
-| `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                   |
-| `PUT /exchange/urgent/`                                                         | `PUT /v1/exchanges/:id/message`                        | Update urgent request message                     |
-| `GET /exchange/export/csv`                                                      | —                                                      | Dropped by decision                               |
-| `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                   |
-| `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                   |
-| `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                   |
-| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student     |
-| `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template  |
-| `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                   |
-| `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                   |
-| `GET /course_unit/hash`                                                         | `GET /v1/occurrences/hashes`                           |                                                   |
-| `POST /course_unit/enrollment/`                                                 | `POST /v1/enrollment-requests`                         |                                                   |
-| `GET /course_unit/enrollment/?page=&page_size=`                                 | `GET /v1/admin/enrollment-requests?page=&page_size=`   |                                                   |
-| `GET /exchange/admin/courses/`                                                  | `GET /v1/admin/courses`                                |                                                   |
-| `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                   |
-| `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                               |
-| `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                   |
-| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                |
-| `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                               |
-| `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                               |
-| `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                   |
-| `POST /exchange/admin/course/<int:course_id>/period/`                           | `POST /v1/courses/:id/periods`                         |                                                   |
-| `PUT /exchange/admin/course_unit/<int:course_unit_id>/period/<int:period_id>/`  | `PUT /v1/occurrences/:id/periods/:periodId`            |                                                   |
-| `PUT /exchange/admin/course/<int:course_id>/period/<int:period_id>/`            | `PUT /v1/courses/:id/periods/:periodId`                |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/`               | `POST /v1/admin/exchanges/:id/reject`                  |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/`               | `POST /v1/admin/exchanges/:id/accept`                  |                                                   |
-| `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` | `POST /v1/admin/exchanges/:id/awaiting-information`    |                                                   |
-| `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                 |
-| `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                   |
-| `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                          |
+| Legacy route                                                                    | New route                                              | Notes                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
+| `GET /faculty/`                                                                 | `GET /v1/faculties`                                    |                                                               |
+| `GET /course/<int:year>`                                                        | `GET /v1/courses?year=`                                |                                                               |
+| `GET /course/<int:course_id>/groups`                                            | —                                                      | Dropped: course groups removed                                |
+| `GET /course_group/<int:course_group_id>/course_units`                          | —                                                      | Dropped: course groups removed                                |
+| `GET /course_units/<int:course_id>/<int:year>/<int:semester>/`                  | `GET /v1/courses/:id/occurrences?year=&semester=`      |                                                               |
+| `GET /info/`                                                                    | `GET /v1/auth/me`                                      |                                                               |
+| `GET /auth/info/`                                                               | `GET /v1/auth/me`                                      |                                                               |
+| `GET /csrf/`                                                                    | —                                                      | Drop after frontend cleanup                                   |
+| `GET /student/schedule`                                                         | `GET /v1/users/me/schedule`                            |                                                               |
+| `PUT /student/schedule`                                                         | `PUT /v1/users/me/schedule/refresh`                    |                                                               |
+| `GET /student/exchange/sent/`                                                   | `GET /v1/users/me/exchanges?role=sent`                 |                                                               |
+| `GET /student/exchange/received/`                                               | `GET /v1/users/me/exchanges?role=received`             |                                                               |
+| `GET /student/<str:nmec>/<int:course_id>/metadata`                              | `GET /v1/students/:nmec/courses/:courseId/metadata`    |                                                               |
+| `GET /student/course_units/eligible`                                            | `GET /v1/users/me/eligible-occurrences`                |                                                               |
+| `GET /student/exchange/eligible`                                                | `GET /v1/users/me/eligible-occurrences`                | ⚠️ Not a real legacy endpoint; frontend bug                   |
+| `GET /student/<str:nmec>/photo`                                                 | `GET /v1/students/:nmec/photo`                         | Proxies photo bytes via Sigarra account; no User row required |
+| `GET /exchange/verify/<str:token>`                                              | `POST /v1/exchanges/verify`                            |                                                               |
+| `GET /student_data/<str:codigo>/`                                               | —                                                      | Absorbed into `/auth/callback` or Sigarra adapter             |
+| `GET /exchange/marketplace/`                                                    | `GET /v1/exchanges?type=MARKETPLACE`                   |                                                               |
+| `POST /exchange/marketplace/`                                                   | `POST /v1/exchanges`                                   | body `type: MARKETPLACE`                                      |
+| `POST /exchange/direct/`                                                        | `POST /v1/exchanges`                                   | body `type: DIRECT`                                           |
+| `POST /exchange/urgent/`                                                        | `POST /v1/exchanges`                                   | body `type: URGENT`                                           |
+| `GET /exchange/direct/<int:id>`                                                 | `GET /v1/exchanges/:id`                                |                                                               |
+| `PUT /exchange/direct/<int:id>`                                                 | `POST /v1/exchanges/:id/accept`                        |                                                               |
+| `GET /exchange/direct/validate/<int:id>`                                        | `POST /v1/exchanges/:id/revalidate`                    |                                                               |
+| `GET /exchange/direct/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=DIRECT&page=&page_size=` |                                                               |
+| `GET /exchange/urgent/?page=&page_size=`                                        | `GET /v1/admin/exchanges?type=URGENT&page=&page_size=` |                                                               |
+| `PUT /exchange/<str:request_type>/<int:id>/cancel/`                             | `DELETE /v1/exchanges/:id`                             |                                                               |
+| `PUT /exchange/urgent/`                                                         | `PUT /v1/exchanges/:id/message`                        | Update urgent request message                                 |
+| `GET /exchange/export/csv`                                                      | —                                                      | Dropped by decision                                           |
+| `POST /exchange/related/`                                                       | `GET /v1/exchanges/:id/related`                        |                                                               |
+| `POST /exchange/<int:exchange_id>/revalidate/`                                  | `POST /v1/exchanges/:id/revalidate`                    |                                                               |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata`                       | `GET /v1/occurrences/:id/exchange-metadata`            |                                                               |
+| `GET /course_unit/<int:course_unit_id>/exchange/metadata` (students field)      | `GET /v1/occurrences/:id/students`                     | Roster from `Enrollment`; one row per student                 |
+| `GET /course_unit/<int:course_unit_id>/`                                        | `GET /v1/occurrences/:id`                              | or `/course-units/:id` for the abstract template              |
+| `GET /class/<int:course_unit_id>/`                                              | `GET /v1/occurrences/:id/classes`                      |                                                               |
+| `GET /professors/<int:slot>/`                                                   | `GET /v1/slots/:id/professors`                         |                                                               |
+| `GET /course_unit/hash`                                                         | `GET /v1/occurrences/hashes`                           |                                                               |
+| `POST /course_unit/enrollment/`                                                 | `POST /v1/enrollment-requests`                         |                                                               |
+| `GET /course_unit/enrollment/?page=&page_size=`                                 | `GET /v1/admin/enrollment-requests?page=&page_size=`   |                                                               |
+| `GET /exchange/admin/courses/`                                                  | `GET /v1/admin/courses`                                |                                                               |
+| `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                               |
+| `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                                           |
+| `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                               |
+| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                            |
+| `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                                           |
+| `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                                           |
+| `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                               |
+| `POST /exchange/admin/course/<int:course_id>/period/`                           | `POST /v1/courses/:id/periods`                         |                                                               |
+| `PUT /exchange/admin/course_unit/<int:course_unit_id>/period/<int:period_id>/`  | `PUT /v1/occurrences/:id/periods/:periodId`            |                                                               |
+| `PUT /exchange/admin/course/<int:course_id>/period/<int:period_id>/`            | `PUT /v1/courses/:id/periods/:periodId`                |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/`               | `POST /v1/admin/exchanges/:id/reject`                  |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/`               | `POST /v1/admin/exchanges/:id/accept`                  |                                                               |
+| `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` | `POST /v1/admin/exchanges/:id/awaiting-information`    |                                                               |
+| `GET /oidc-auth/authenticate/`                                                  | `GET /v1/auth/login`                                   | Frontend redirect                                             |
+| `POST /oidc-auth/logout/`                                                       | `POST /v1/auth/logout`                                 |                                                               |
+| `POST /sigarra_login/`                                                          | `POST /v1/auth/dev-login`                              | Dev-only                                                      |
 
 ---
 
-## 16. Suggested implementation order
+## 17. Suggested implementation order
 
 1. **Auth**: `GET /auth/login`, `GET /auth/callback`, `GET /auth/me`
 2. **Catalog read-only**: `GET /faculties`, `GET /courses`, `GET /courses/:id/occurrences`, `GET /occurrences/:id/classes`, `GET /occurrences/hashes`
@@ -2007,7 +2438,7 @@ These are called by the current frontend but should be removed once the frontend
 
 ---
 
-## 17. Final implementation set
+## 18. Final implementation set
 
 Based on the decisions made while reviewing this document:
 

@@ -1,18 +1,19 @@
 'use client'
 
 import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
-import { CreateRequestData, MarketplaceRequest } from '../../../../@types'
+import { CreateRequestData } from '../../../../@types'
 import exchangeUtils from '../../../../utils/exchange'
 import { Button } from '../../../ui/new/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../../../ui/dialog'
 import { ExchangeSubmissionConfirmation } from './ExchangeSubmissionConfirmation'
 import { RelatedExchanges } from './RelatedExchanges'
 import { CurrentView } from './CustomizeRequest'
-import exchangeRequestService from '../../../../api/services/exchangeRequestService'
+import exchangeRequestService, { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
 import Alert, { AlertType } from '../../../planner/Alert'
 import { AlertCircle, CheckCircle, XCircle } from 'lucide-react'
 import { exchangeErrorToText } from '../../../../utils/error'
 import { useNavigate } from 'react-router-dom'
+import { MoonLoader } from 'react-spinners'
 import ConflictsContext from '../../../../contexts/ConflictsContext'
 
 type Props = {
@@ -20,10 +21,18 @@ type Props = {
   previewingFormHook: [boolean, Dispatch<SetStateAction<boolean>>]
   currentView: CurrentView
   setCurrentView: Dispatch<SetStateAction<CurrentView>>
-  relatedExchanges: Array<MarketplaceRequest>
+  relatedExchanges: MarketplaceOffer[]
+  relatedExchangesFailed: boolean
 }
 
-const PreviewRequestForm = ({ requests, previewingFormHook, currentView, relatedExchanges, setCurrentView }: Props) => {
+const PreviewRequestForm = ({
+  requests,
+  previewingFormHook,
+  currentView,
+  relatedExchanges,
+  relatedExchangesFailed,
+  setCurrentView,
+}: Props) => {
   const navigate = useNavigate()
 
   // Reset duplicate state when requests change
@@ -90,6 +99,14 @@ const PreviewRequestForm = ({ requests, previewingFormHook, currentView, related
 
           {currentView === CurrentView.CONFIRMATION && (
             <div className="flex flex-col gap-y-4 mb-4">
+              {relatedExchangesFailed && (
+                <Alert type={AlertType.warning}>
+                  <p className="text-sm">
+                    Não foi possível procurar pedidos compatíveis com o teu. Podes submeter o pedido na mesma.
+                  </p>
+                </Alert>
+              )}
+
               {hasSomeConflict && (
                 <Alert type={conflictSeverity ? AlertType.error : AlertType.warning}>
                   <p className="text-sm">
@@ -125,15 +142,23 @@ const PreviewRequestForm = ({ requests, previewingFormHook, currentView, related
                 : 'Após submeteres o pedido, ele irá ser mostrado na página de visualização de pedidos.')}
 
             {currentView === CurrentView.OTHER_REQUESTS &&
-              'Foram encontrados pedidos de troca que já satisfazem o teu. Podes escolher das opções.'}
+              'Já existem pedidos compatíveis com o teu. Podes propor uma destas trocas ou continuar com o teu pedido.'}
           </DialogDescription>
         </div>
+
+        {currentView === CurrentView.NONE && (
+          <div role="status" className="flex flex-col items-center gap-y-4 py-6">
+            <MoonLoader size={20} />
+            <p className="text-sm text-muted-foreground">A procurar pedidos compatíveis com o teu...</p>
+          </div>
+        )}
 
         {currentView === CurrentView.OTHER_REQUESTS && (
           <RelatedExchanges
             setUrgentMessage={setSendUrgentMessage}
             setCurrentView={setCurrentView}
-            requests={relatedExchanges}
+            offers={relatedExchanges}
+            onClaimed={() => setPreviewingForm(false)}
           />
         )}
 

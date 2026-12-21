@@ -1,0 +1,104 @@
+[
+  {
+    "id": "checkConstraint.UserAdminChange.UserAdminChange_course_payload_check_50424926",
+    "label": "Add check constraint \"UserAdminChange_course_payload_check_50424926\" on \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_course_payload_check_50424926",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserAdminChange_course_payload_check_50424926\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_course_payload_check_50424926", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"UserAdminChange_course_payload_check_50424926\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD CONSTRAINT \"UserAdminChange_course_payload_check_50424926\" CHECK (kind <> 'COURSE_SCOPE' OR (action IS NOT NULL AND \"courseId\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_course_payload_check_50424926\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_course_payload_check_50424926", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.UserAdminChange.UserAdminChange_occurrence_payload_check_d9f199f4",
+    "label": "Add check constraint \"UserAdminChange_occurrence_payload_check_d9f199f4\" on \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_occurrence_payload_check_d9f199f4",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserAdminChange_occurrence_payload_check_d9f199f4\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_occurrence_payload_check_d9f199f4", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"UserAdminChange_occurrence_payload_check_d9f199f4\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD CONSTRAINT \"UserAdminChange_occurrence_payload_check_d9f199f4\" CHECK (kind <> 'OCCURRENCE_SCOPE' OR (action IS NOT NULL AND \"occurrenceId\" IS NOT NULL AND \"occurrenceYear\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"courseId\" IS NULL))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_occurrence_payload_check_d9f199f4\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_occurrence_payload_check_d9f199f4", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.UserAdminChange.UserAdminChange_role_payload_check_de5629f2",
+    "label": "Add check constraint \"UserAdminChange_role_payload_check_de5629f2\" on \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "UserAdminChange_role_payload_check_de5629f2",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserAdminChange_role_payload_check_de5629f2\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_role_payload_check_de5629f2", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"UserAdminChange_role_payload_check_de5629f2\"",
+        "sql": "ALTER TABLE \"public\".\"UserAdminChange\" ADD CONSTRAINT \"UserAdminChange_role_payload_check_de5629f2\" CHECK (kind <> 'ROLE' OR (action IS NULL AND \"fromRole\" IS NOT NULL AND \"toRole\" IS NOT NULL AND \"courseId\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"UserAdminChange_role_payload_check_de5629f2\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": ["UserAdminChange_role_payload_check_de5629f2", "public", "\"public\".\"UserAdminChange\""]
+      }
+    ]
+  }
+]

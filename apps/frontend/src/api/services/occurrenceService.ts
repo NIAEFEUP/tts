@@ -1,4 +1,5 @@
 import { client } from '@/api/client'
+import { edenErrorMessage } from '@/api/errors'
 import type { ClassInfo, CourseInfo, SlotInfo } from '@/@types'
 import { getAcademicYear } from '@/utils'
 
@@ -26,7 +27,7 @@ export const toCourseInfo = (occurrence: Occurrence): CourseInfo => ({
   hash: occurrence.hash,
 })
 
-const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): CourseInfo => ({
+export const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): CourseInfo & { classes: ClassInfo[] } => ({
   ...toCourseInfo(occurrence),
   classes: occurrence.classes.map((classInfo): ClassInfo => ({
     id: classInfo.id,
@@ -79,6 +80,15 @@ const getHashes = async (occurrences: Pick<CourseInfo, 'id' | 'occurrenceYear'>[
   return hashes
 }
 
-const occurrenceService = { getClasses, getHashes }
+const getStudents = async (occurrenceId: number, year = getAcademicYear()) => {
+  const { data, error } = await client.v1.occurrences({ id: occurrenceId }).students.get({
+    query: { year },
+  })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar os estudantes da unidade curricular.'))
+  return data
+}
+
+const occurrenceService = { getClasses, getHashes, getStudents }
 
 export default occurrenceService

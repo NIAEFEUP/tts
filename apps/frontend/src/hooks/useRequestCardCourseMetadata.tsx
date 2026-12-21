@@ -1,16 +1,55 @@
+import { useMemo } from 'react'
 import useSWR from 'swr'
-import { CourseInfo } from '../@types'
+import type { Student } from '../@types'
 import exchangeRequestService from '../api/services/exchangeRequestService'
+import occurrenceService from '../api/services/occurrenceService'
+import { getAcademicYear } from '../utils'
 
-/*
- * This hook contains logic to retrieve the students and classes of a course info to be used to populate the information
- * on the request cards
+type Options = {
+  includeStudents?: boolean
+}
+
+/**
+ * Retrieves occurrence exchange metadata (course unit, classes, period) and,
+ * when requested, the enrolled student roster joined with those classes.
  */
-export default (courseInfo: CourseInfo) => {
-  const { data, isLoading } = useSWR(`${courseInfo.id}`, exchangeRequestService.retrieveRequestCardMetadata)
+export default (occurrenceId?: number, year?: number, options?: Options) => {
+  const resolvedYear = year ?? getAcademicYear()
+  const includeStudents = options?.includeStudents ?? false
+
+  const {
+    data: metadata,
+    error: metadataError,
+    isLoading,
+    isValidating,
+    mutate,
+  } = useSWR(
+    occurrenceId ? (['v1/occurrences', occurrenceId, 'exchange-metadata', resolvedYear] as const) : null,
+    ([, id, , requestYear]) => exchangeRequestService.getExchangeMetadata(id, requestYear),
+  )
+
+  const { data: rawStudents, isLoading: isLoadingStudents } = useSWR(
+    occurrenceId && includeStudents ? (['v1/occurrences', occurrenceId, 'students', resolvedYear] as const) : null,
+    ([, id, , requestYear]) => occurrenceService.getStudents(id, requestYear),
+  )
+
+  const students = useMemo<Student[] | undefined>(() => {
+    if (!rawStudents) return undefined
+    const classesById = new Map((metadata?.classes ?? []).map((classInfo) => [classInfo.id, classInfo]))
+    return rawStudents.map((student) => ({
+      name: student.name,
+      mecNumber: Number(student.id),
+      classInfo: classesById.get(student.classId),
+    }))
+  }, [rawStudents, metadata?.classes])
+
+  const data = useMemo(() => (metadata ? { ...metadata, students } : undefined), [metadata, students])
 
   return {
     data,
-    isLoading,
+    isLoading: isLoading || (includeStudents && isLoadingStudents),
+    isValidating,
+    error: metadataError,
+    refresh: mutate,
   }
 }
