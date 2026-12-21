@@ -82,6 +82,9 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
   // Seed the drafts only after a fresh response for this user, never from an
   // older cached snapshot that another superuser may have already changed.
   const [freshScopesLoaded, setFreshScopesLoaded] = useState(false)
+  // After a partial save failure, block edits/saves until the server state has
+  // been reloaded and the drafts have been reconciled against it.
+  const [recoveryFailed, setRecoveryFailed] = useState(false)
 
   useEffect(() => {
     if (!userId) return
@@ -240,8 +243,70 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
     setSelectedCourseId(null)
   }
 
-  const handleSave = async () => {
+  const reconcileAfterFailure = async (): Promise<boolean> => {
+    if (!userId || !draftCourses || !draftOccurrences || !baselineCourses || !baselineOccurrences) {
+      setRecoveryFailed(true)
+      return false
+    }
+
+    try {
+      // Fetch directly so a failed reload rejects instead of resolving cached
+      // data like SWR's bound mutate would.
+      const freshScopes = await adminService.getUserScopes(userId)
+      await mutateScopes(freshScopes, { revalidate: false })
+
+      const freshCourses = toDraftCourses(freshScopes)
+      const freshOccurrences = toDraftOccurrences(freshScopes)
+      const addedCourses = draftCourses.filter((course) => !baselineCourseIds.has(course.id))
+      const removedCourseIds = new Set(
+        baselineCourses.filter((course) => !draftCourseIds.has(course.id)).map((course) => course.id),
+      )
+      const addedOccurrences = draftOccurrences.filter(
+        (occurrence) => !baselineOccurrenceKeys.has(occurrenceKey(occurrence)),
+      )
+      const removedOccurrenceKeys = new Set(
+        baselineOccurrences
+          .filter((occurrence) => !draftOccurrenceKeys.has(occurrenceKey(occurrence)))
+          .map((occurrence) => occurrenceKey(occurrence)),
+      )
+
+      // Rebase the edits that have not been confirmed yet onto the refreshed
+      // server state so unsent changes are not silently dropped.
+      const nextCourses = [
+        ...freshCourses.filter((course) => !removedCourseIds.has(course.id)),
+        ...addedCourses.filter((course) => !freshCourses.some((fresh) => fresh.id === course.id)),
+      ]
+      const nextOccurrences = [
+        ...freshOccurrences.filter((occurrence) => !removedOccurrenceKeys.has(occurrenceKey(occurrence))),
+        ...addedOccurrences.filter(
+          (occurrence) => !freshOccurrences.some((fresh) => occurrenceKey(fresh) === occurrenceKey(occurrence)),
+        ),
+      ]
+
+      setBaselineCourses(freshCourses)
+      setBaselineOccurrences(freshOccurrences)
+      setDraftCourses(nextCourses)
+      setDraftOccurrences(nextOccurrences)
+      setRecoveryFailed(false)
+      return true
+    } catch {
+      setRecoveryFailed(true)
+      return false
+    }
+  }
+
+  const handleRetryRecovery = async () => {
     if (saving) return
+    setSaving(true)
+    try {
+      await reconcileAfterFailure()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleSave = async () => {
+    if (saving || recoveryFailed) return
 
     if (!userId || !draftCourses || !draftOccurrences || !baselineCourses || !baselineOccurrences) {
       onClose()
@@ -282,63 +347,30 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
       for (const operation of operations) {
         await operation()
       }
-      await mutateScopes().catch(() => undefined)
-      await Promise.resolve(onChanged?.()).catch(() => undefined)
       toast({ title: 'Alterações guardadas.', variant: 'positive' })
+      // Close before the follow-up refresh so a failed refresh can never turn a
+      // successful save into a visible or remembered scopes error.
       onClose()
+      const [freshScopes] = await Promise.all([
+        adminService.getUserScopes(userId).catch(() => null),
+        Promise.resolve(onChanged?.()).catch(() => undefined),
+      ])
+      if (freshScopes) {
+        await mutateScopes(freshScopes, { revalidate: false }).catch(() => undefined)
+      }
     } catch (caughtError) {
       // Earlier operations may already be committed, so reload the stored
       // scopes and refresh the list before letting the admin carry on.
-      let reloaded = false
-      try {
-        // Fetch directly so a failed reload rejects instead of resolving cached
-        // data like SWR's bound mutate would.
-        const freshScopes = await adminService.getUserScopes(userId)
-        await mutateScopes(freshScopes, { revalidate: false })
-
-        const freshCourses = toDraftCourses(freshScopes)
-        const freshOccurrences = toDraftOccurrences(freshScopes)
-        const addedCourses = draftCourses.filter((course) => !baselineCourseIds.has(course.id))
-        const removedCourseIds = new Set(
-          baselineCourses.filter((course) => !draftCourseIds.has(course.id)).map((course) => course.id),
-        )
-        const addedOccurrences = draftOccurrences.filter(
-          (occurrence) => !baselineOccurrenceKeys.has(occurrenceKey(occurrence)),
-        )
-        const removedOccurrenceKeys = new Set(
-          baselineOccurrences
-            .filter((occurrence) => !draftOccurrenceKeys.has(occurrenceKey(occurrence)))
-            .map((occurrence) => occurrenceKey(occurrence)),
-        )
-
-        // Rebase the edits that have not been confirmed yet onto the refreshed
-        // server state so unsent changes are not silently dropped.
-        const nextCourses = [
-          ...freshCourses.filter((course) => !removedCourseIds.has(course.id)),
-          ...addedCourses.filter((course) => !freshCourses.some((fresh) => fresh.id === course.id)),
-        ]
-        const nextOccurrences = [
-          ...freshOccurrences.filter((occurrence) => !removedOccurrenceKeys.has(occurrenceKey(occurrence))),
-          ...addedOccurrences.filter(
-            (occurrence) => !freshOccurrences.some((fresh) => occurrenceKey(fresh) === occurrenceKey(occurrence)),
-          ),
-        ]
-
-        setBaselineCourses(freshCourses)
-        setBaselineOccurrences(freshOccurrences)
-        setDraftCourses(nextCourses)
-        setDraftOccurrences(nextOccurrences)
-        reloaded = true
-      } catch {
-        reloaded = false
-      }
+      const reloaded = await reconcileAfterFailure()
       await Promise.resolve(onChanged?.()).catch(() => undefined)
 
       const message =
         caughtError instanceof Error && caughtError.message ? caughtError.message : 'Erro de rede. Tente novamente.'
       toast({
         title: message,
-        description: reloaded ? undefined : 'Não foi possível recarregar os escopos. Feche e reabra o diálogo.',
+        description: reloaded
+          ? undefined
+          : 'Não foi possível recarregar os escopos. Use "Tentar novamente" para continuar.',
         variant: 'negative',
       })
     } finally {
@@ -394,7 +426,7 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
               variant="ghost"
               size="sm"
               onClick={handleClearScopes}
-              disabled={saving || !draftsReady || !hasDraftScopes}
+              disabled={saving || recoveryFailed || !draftsReady || !hasDraftScopes}
               title="Limpar todos os escopos"
               className="shrink-0 px-1.5 text-error hover:bg-error/10"
             >
@@ -428,167 +460,185 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
           </div>
         )}
 
-        {!scopesLoading && !scopesError && scopes && draftsReady && draftCourses && draftOccurrences && (
-          <>
-            <Tabs variant="underline" className="mt-2 flex min-h-0 flex-1 flex-col">
-              <Tabs.Items className="mb-3 w-full shrink-0">
-                <Tabs.Item className="flex-1 px-2 text-sm whitespace-nowrap">
-                  <span className="inline-flex items-baseline gap-1">
-                    Cursos
-                    <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                      {draftCourses.length}
+        {recoveryFailed && !scopesError && (
+          <div
+            role="alert"
+            className="m-auto flex max-w-sm flex-col items-center gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-center text-sm text-error"
+          >
+            <span>Algumas alterações podem ter sido guardadas, mas não foi possível recarregar os escopos.</span>
+            <Button variant="outline" size="sm" onClick={handleRetryRecovery} disabled={saving}>
+              Tentar novamente
+            </Button>
+          </div>
+        )}
+
+        {!scopesLoading &&
+          !scopesError &&
+          !recoveryFailed &&
+          scopes &&
+          draftsReady &&
+          draftCourses &&
+          draftOccurrences && (
+            <>
+              <Tabs variant="underline" className="mt-2 flex min-h-0 flex-1 flex-col">
+                <Tabs.Items className="mb-3 w-full shrink-0">
+                  <Tabs.Item className="flex-1 px-2 text-sm whitespace-nowrap">
+                    <span className="inline-flex items-baseline gap-1">
+                      Cursos
+                      <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                        {draftCourses.length}
+                      </span>
                     </span>
-                  </span>
-                </Tabs.Item>
-                <Tabs.Item className="flex-1 px-2 text-sm whitespace-nowrap">
-                  <span className="inline-flex items-baseline gap-1">
-                    Unidades curriculares
-                    <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                      {draftOccurrences.length}
+                  </Tabs.Item>
+                  <Tabs.Item className="flex-1 px-2 text-sm whitespace-nowrap">
+                    <span className="inline-flex items-baseline gap-1">
+                      Unidades curriculares
+                      <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                        {draftOccurrences.length}
+                      </span>
                     </span>
-                  </span>
-                </Tabs.Item>
-              </Tabs.Items>
+                  </Tabs.Item>
+                </Tabs.Items>
 
-              <Tabs.Panels className="flex min-h-0 flex-1 flex-col">
-                <Tabs.Panel className="flex min-h-0 flex-1 flex-col gap-2.5">
-                  {!isUserRole && (
-                    <CourseMenu
-                      courses={courses}
-                      scopedCourseIds={scopedCourseIds}
-                      loading={coursesLoading}
-                      error={catalogError}
-                      onRetry={() => retryCatalog()}
-                      onSelect={handleAddCourse}
-                      placeholder="Adicionar curso…"
-                      disabled={saving}
-                    />
-                  )}
-
-                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
-                    {draftCourses.length === 0 ? (
-                      <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
-                        Sem cursos atribuídos.
-                      </p>
-                    ) : (
-                      <ul className="divide-y divide-border">
-                        {draftCourses.map((course) => (
-                          <li
-                            key={course.id}
-                            className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
-                            title={`${course.acronym} — ${course.name}`}
-                          >
-                            <span className="min-w-0 truncate">
-                              <span className="font-medium">{course.acronym}</span>
-                              <span className="text-muted-foreground"> — {course.name}</span>
-                              {course.year !== undefined && (
-                                <span className="ml-1.5 text-xs text-muted-foreground">{course.year}</span>
-                              )}
-                            </span>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              square
-                              disabled={saving}
-                              onClick={() => handleRemoveCourse(course.id)}
-                              aria-label={`Remover curso ${course.acronym}`}
-                              title="Remover"
-                              className="size-9 shrink-0 text-muted-foreground hover:bg-error/10 hover:text-error"
-                            >
-                              <Trash2 size={15} />
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </Tabs.Panel>
-
-                <Tabs.Panel className="flex min-h-0 flex-1 flex-col gap-2.5">
-                  {!isUserRole && (
-                    <div className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                <Tabs.Panels className="flex min-h-0 flex-1 flex-col">
+                  <Tabs.Panel className="flex min-h-0 flex-1 flex-col gap-2.5">
+                    {!isUserRole && (
                       <CourseMenu
                         courses={courses}
-                        selectedCourseId={selectedCourseId}
+                        scopedCourseIds={scopedCourseIds}
                         loading={coursesLoading}
                         error={catalogError}
                         onRetry={() => retryCatalog()}
-                        onSelect={(course) => setSelectedCourseId(course.id)}
-                        placeholder={selectedCourse ? `${selectedCourse.acronym} — ${selectedCourse.name}` : 'Curso…'}
+                        onSelect={handleAddCourse}
+                        placeholder="Adicionar curso…"
                         disabled={saving}
                       />
-                      <OccurrenceMenu
-                        occurrences={courseOccurrences ?? []}
-                        scopedKeys={scopedOccurrenceKeys}
-                        loading={occurrencesLoading}
-                        error={courseOccurrencesError ?? null}
-                        onRetry={() => retryCourseOccurrences()}
-                        onSelect={handleAddOccurrence}
-                        placeholder={selectedCourseId === null ? 'Primeiro o curso…' : 'Unidade curricular…'}
-                        disabled={selectedCourseId === null || saving}
-                      />
-                    </div>
-                  )}
+                    )}
 
-                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
-                    {draftOccurrences.length === 0 ? (
-                      <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
-                        Sem unidades curriculares atribuídas.
-                      </p>
-                    ) : (
-                      <ul className="divide-y divide-border">
-                        {draftOccurrences.map((occurrence) => {
-                          const key = occurrenceKey(occurrence)
-                          return (
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
+                      {draftCourses.length === 0 ? (
+                        <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+                          Sem cursos atribuídos.
+                        </p>
+                      ) : (
+                        <ul className="divide-y divide-border">
+                          {draftCourses.map((course) => (
                             <li
-                              key={key}
+                              key={course.id}
                               className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
-                              title={`${occurrence.acronym} — ${occurrence.name}`}
+                              title={`${course.acronym} — ${course.name}`}
                             >
-                              <span className="min-w-0">
-                                <span className="block truncate">
-                                  <span className="font-medium">{occurrence.acronym}</span>
-                                  <span className="text-muted-foreground"> — {occurrence.name}</span>
-                                </span>
-                                <span className="block text-xs text-muted-foreground">
-                                  {occurrence.year} · {occurrence.semester}º semestre
-                                </span>
+                              <span className="min-w-0 truncate">
+                                <span className="font-medium">{course.acronym}</span>
+                                <span className="text-muted-foreground"> — {course.name}</span>
+                                {course.year !== undefined && (
+                                  <span className="ml-1.5 text-xs text-muted-foreground">{course.year}</span>
+                                )}
                               </span>
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 square
                                 disabled={saving}
-                                onClick={() => handleRemoveOccurrence(key)}
-                                aria-label={`Remover unidade curricular ${occurrence.acronym}`}
+                                onClick={() => handleRemoveCourse(course.id)}
+                                aria-label={`Remover curso ${course.acronym}`}
                                 title="Remover"
                                 className="size-9 shrink-0 text-muted-foreground hover:bg-error/10 hover:text-error"
                               >
                                 <Trash2 size={15} />
                               </Button>
                             </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                </Tabs.Panel>
-              </Tabs.Panels>
-            </Tabs>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </Tabs.Panel>
 
-            <div className="mt-3 flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-muted-foreground">{statusLabel}</p>
-              <div className="flex shrink-0 items-center justify-end gap-2">
-                <Button variant="destructive-outline" onClick={handleClose} disabled={saving}>
-                  Cancelar
-                </Button>
-                <Button onClick={handleSave} isLoading={saving} disabled={saving || pendingCount === 0}>
-                  Guardar
-                </Button>
+                  <Tabs.Panel className="flex min-h-0 flex-1 flex-col gap-2.5">
+                    {!isUserRole && (
+                      <div className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                        <CourseMenu
+                          courses={courses}
+                          selectedCourseId={selectedCourseId}
+                          loading={coursesLoading}
+                          error={catalogError}
+                          onRetry={() => retryCatalog()}
+                          onSelect={(course) => setSelectedCourseId(course.id)}
+                          placeholder={selectedCourse ? `${selectedCourse.acronym} — ${selectedCourse.name}` : 'Curso…'}
+                          disabled={saving}
+                        />
+                        <OccurrenceMenu
+                          occurrences={courseOccurrences ?? []}
+                          scopedKeys={scopedOccurrenceKeys}
+                          loading={occurrencesLoading}
+                          error={courseOccurrencesError ?? null}
+                          onRetry={() => retryCourseOccurrences()}
+                          onSelect={handleAddOccurrence}
+                          placeholder={selectedCourseId === null ? 'Primeiro o curso…' : 'Unidade curricular…'}
+                          disabled={selectedCourseId === null || saving}
+                        />
+                      </div>
+                    )}
+
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
+                      {draftOccurrences.length === 0 ? (
+                        <p className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+                          Sem unidades curriculares atribuídas.
+                        </p>
+                      ) : (
+                        <ul className="divide-y divide-border">
+                          {draftOccurrences.map((occurrence) => {
+                            const key = occurrenceKey(occurrence)
+                            return (
+                              <li
+                                key={key}
+                                className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
+                                title={`${occurrence.acronym} — ${occurrence.name}`}
+                              >
+                                <span className="min-w-0">
+                                  <span className="block truncate">
+                                    <span className="font-medium">{occurrence.acronym}</span>
+                                    <span className="text-muted-foreground"> — {occurrence.name}</span>
+                                  </span>
+                                  <span className="block text-xs text-muted-foreground">
+                                    {occurrence.year} · {occurrence.semester}º semestre
+                                  </span>
+                                </span>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  square
+                                  disabled={saving}
+                                  onClick={() => handleRemoveOccurrence(key)}
+                                  aria-label={`Remover unidade curricular ${occurrence.acronym}`}
+                                  title="Remover"
+                                  className="size-9 shrink-0 text-muted-foreground hover:bg-error/10 hover:text-error"
+                                >
+                                  <Trash2 size={15} />
+                                </Button>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  </Tabs.Panel>
+                </Tabs.Panels>
+              </Tabs>
+
+              <div className="mt-3 flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-muted-foreground">{statusLabel}</p>
+                <div className="flex shrink-0 items-center justify-end gap-2">
+                  <Button variant="destructive-outline" onClick={handleClose} disabled={saving}>
+                    Cancelar
+                  </Button>
+                  <Button onClick={handleSave} isLoading={saving} disabled={saving || pendingCount === 0}>
+                    Guardar
+                  </Button>
+                </div>
               </div>
-            </div>
-          </>
-        )}
+            </>
+          )}
       </Dialog.Content>
     </Dialog>
   )

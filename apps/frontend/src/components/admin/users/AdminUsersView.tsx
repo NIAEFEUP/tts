@@ -43,7 +43,7 @@ export const AdminUsersView = () => {
     return () => clearTimeout(timer)
   }, [searchInput])
 
-  const { users, total, totalPages, hasData, error, loading, mutate } = useAdminUsers({
+  const { users, total, totalPages, hasData, error, loading, isValidating, mutate } = useAdminUsers({
     page,
     pageSize: PAGE_SIZE,
     search: debouncedSearch,
@@ -52,13 +52,13 @@ export const AdminUsersView = () => {
 
   // A role change can remove the last row on the current page from the
   // filtered results; move back to the last page that still has results.
-  // Only clamp against a successful response so a failed page request keeps
-  // its error and retry control.
+  // Only clamp against a finished, successful response so a failed request
+  // keeps its error/retry control and cached metadata is not trusted early.
   useEffect(() => {
-    if (!loading && !error && hasData && totalPages > 0 && page > totalPages) {
+    if (!loading && !isValidating && !error && hasData && totalPages > 0 && page > totalPages) {
       setPage(totalPages)
     }
-  }, [loading, error, hasData, page, totalPages])
+  }, [loading, isValidating, error, hasData, page, totalPages])
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value)
