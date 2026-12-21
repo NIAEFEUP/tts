@@ -26,6 +26,10 @@ import {
   mapExchangeRequest,
 } from './prisma-exchange.repository'
 
+// Only these admin states can still be decided. TREATED and REJECTED are final;
+// AWAITING_INFORMATION can be re-marked or moved to either final state.
+const DECIDABLE_ADMIN_STATES: AdminValidationState[] = ['UNTREATED', 'AWAITING_INFORMATION']
+
 type ScopedOccurrence = {
   id: number
   year: number
@@ -202,7 +206,7 @@ function toMarketplaceItem({ request, creatorName }: ScopedRequest): AdminMarket
  * the lock answers forbidden / not-decidable without taking a row lock.
  */
 async function loadScopedDecisionTarget(
-  db: Db,
+  db: DbLike,
   adminUserId: string,
   offerId: string,
 ): Promise<
@@ -218,8 +222,45 @@ async function loadScopedDecisionTarget(
   }
 
   if (offer.cycle === null || offer.cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
-  if (offer.cycle.adminState === 'TREATED' || offer.cycle.adminState === 'REJECTED') return { kind: 'not-decidable' }
+  if (!DECIDABLE_ADMIN_STATES.includes(offer.cycle.adminState)) return { kind: 'not-decidable' }
   return { kind: 'ok', cycleId: offer.cycle.id }
+}
+
+/**
+ * Re-checks the decision target under the same locks the claim, cancel and
+ * accept paths use, so a concurrent re-claim cannot make a decision land on a
+ * swap the admin never saw.
+ */
+async function lockScopedDecisionCycle(
+  db: DbLike,
+  adminUserId: string,
+  offerId: string,
+  expectedCycleId: string,
+): Promise<
+  | { kind: 'not-found' | 'forbidden' | 'no-pending-cycle' | 'not-decidable' }
+  | { kind: 'cycle-changed'; cycleId: string }
+  | { kind: 'ok'; cycleId: string }
+> {
+  const offer = await db.orm.public.ExchangeRequest.where({ id: offerId })
+    .forNoKeyUpdate()
+    .select('id', 'occurrenceId', 'occurrenceYear')
+    .first()
+  if (!offer) return { kind: 'not-found' }
+
+  const scoped = await scopedOccurrences(db, adminUserId)
+  const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
+  if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
+    return { kind: 'forbidden' }
+  }
+
+  const live = await lockLiveCycle(db, offer.id)
+  if (!live) return { kind: 'no-pending-cycle' }
+  if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: expectedCycleId }
+
+  const cycle = await db.orm.public.ExchangeCycle.where({ id: live.id }).select('status', 'adminState').first()
+  if (!cycle || cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
+  if (!DECIDABLE_ADMIN_STATES.includes(cycle.adminState)) return { kind: 'not-decidable' }
+  return { kind: 'ok', cycleId: live.id }
 }
 
 function revalidatedInvalidItem(item: {
@@ -233,6 +274,28 @@ function revalidatedInvalidItem(item: {
     occurrenceYear: item.occurrenceYear,
     reason: 'Participant is no longer enrolled in the class they give up',
   }
+}
+
+/** State-only decisions never touch enrollments or item statuses. */
+async function decideCycleAdminState(
+  db: Db,
+  adminUserId: string,
+  offerId: string,
+  adminState: AdminValidationState,
+): Promise<AdminExchangeDecision> {
+  const target = await loadScopedDecisionTarget(db, adminUserId, offerId)
+  if (target.kind !== 'ok') return target
+
+  return db.transaction(async (tx): Promise<AdminExchangeDecision> => {
+    const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, target.cycleId)
+    if (locked.kind !== 'ok') return locked
+
+    await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({ adminState })
+
+    const cycle = await loadCycle(tx, locked.cycleId)
+    if (!cycle) throw new Error(`Exchange cycle ${locked.cycleId} not found after the admin decision`)
+    return { kind: 'ok', cycle }
+  })
 }
 
 /**
@@ -331,29 +394,10 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       if (target.kind !== 'ok') return target
 
       return db.transaction(async (tx): Promise<AdminExchangeDecision> => {
-        const offer = await tx.orm.public.ExchangeRequest.where({ id: offerId })
-          .forNoKeyUpdate()
-          .select('id', 'occurrenceId', 'occurrenceYear')
-          .first()
-        if (!offer) return { kind: 'not-found' }
+        const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, target.cycleId)
+        if (locked.kind !== 'ok') return locked
 
-        const scoped = await scopedOccurrences(tx, adminUserId)
-        const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
-        if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
-          return { kind: 'forbidden' }
-        }
-
-        const live = await lockLiveCycle(tx, offer.id)
-        if (!live) return { kind: 'no-pending-cycle' }
-        if (live.id !== target.cycleId) return { kind: 'cycle-changed', cycleId: target.cycleId }
-
-        const cycle = await tx.orm.public.ExchangeCycle.where({ id: live.id })
-          .select('id', 'status', 'adminState')
-          .first()
-        if (!cycle || cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
-        if (cycle.adminState === 'TREATED' || cycle.adminState === 'REJECTED') return { kind: 'not-decidable' }
-
-        const items = await tx.orm.public.ExchangeItem.where({ cycleId: live.id })
+        const items = await tx.orm.public.ExchangeItem.where({ cycleId: locked.cycleId })
           .select('userId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
           .all()
 
@@ -393,12 +437,20 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
           }
         }
 
-        await tx.orm.public.ExchangeCycle.where({ id: live.id }).update({ adminState: 'TREATED' })
+        await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({ adminState: 'TREATED' })
 
-        const updated = await loadCycle(tx, live.id)
-        if (!updated) throw new Error(`Exchange cycle ${live.id} not found after admin acceptance`)
+        const updated = await loadCycle(tx, locked.cycleId)
+        if (!updated) throw new Error(`Exchange cycle ${locked.cycleId} not found after admin acceptance`)
         return { kind: 'ok', cycle: updated }
       })
+    },
+
+    async rejectForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
+      return decideCycleAdminState(db, adminUserId, offerId, 'REJECTED')
+    },
+
+    async markAwaitingInformationForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
+      return decideCycleAdminState(db, adminUserId, offerId, 'AWAITING_INFORMATION')
     },
   }
 }

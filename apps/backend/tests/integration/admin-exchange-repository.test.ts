@@ -83,6 +83,13 @@ describeDb('admin exchange repository against the database', () => {
   const marketplaceIdsOf = (page: Awaited<ReturnType<typeof repository.findMarketplaceForAdmin>>) =>
     page.offers.map((offer) => offer.id)
 
+  async function cycleOf(offerId: string) {
+    const sources = await db.orm.public.ExchangeCycleSource.where({ requestId: offerId }).select('cycleId').all()
+    return db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(sources.map((source) => source.cycleId)))
+      .select('status', 'adminState')
+      .first()
+  }
+
   async function deleteTestOffers(): Promise<void> {
     const requests = await db.orm.public.ExchangeRequest.where((request) => request.creatorId.in(TEST_USER_IDS))
       .select('id')
@@ -789,6 +796,122 @@ describeDb('admin exchange repository against the database', () => {
       .all()
     expect(creatorEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
     expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[1]!.id])
+  })
+
+  it('rejects and marks awaiting information without touching enrollments or items', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    for (const [id, adminState] of [
+      ['state-reject', 'UNTREATED'],
+      ['state-awaiting', 'UNTREATED'],
+      ['state-from-awaiting', 'AWAITING_INFORMATION'],
+    ] as const) {
+      await addOffer({
+        id,
+        type: 'URGENT',
+        status: 'MATCHED',
+        occurrence: primaryOccurrence,
+        fromClassId: primaryClasses[0]!.id,
+        toClassId: primaryClasses[1]!.id,
+        cycle: { status: 'PENDING', adminState },
+      })
+    }
+
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'state-reject')).toMatchObject({
+      kind: 'ok',
+      cycle: { status: 'PENDING', adminState: 'REJECTED' },
+    })
+    expect(await repository.markAwaitingInformationForAdmin(ADMIN_ID, 'state-awaiting')).toMatchObject({
+      kind: 'ok',
+      cycle: { status: 'PENDING', adminState: 'AWAITING_INFORMATION' },
+    })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'state-from-awaiting')).toMatchObject({
+      kind: 'ok',
+      cycle: { status: 'PENDING', adminState: 'REJECTED' },
+    })
+
+    expect((await cycleOf('state-reject'))?.adminState).toBe('REJECTED')
+    expect((await cycleOf('state-awaiting'))?.adminState).toBe('AWAITING_INFORMATION')
+    expect((await cycleOf('state-from-awaiting'))?.adminState).toBe('REJECTED')
+
+    const enrollments = await db.orm.public.Enrollment.where((enrollment) =>
+      enrollment.userId.in([CREATOR_ID, TARGET_ID]),
+    )
+      .select('userId', 'classId')
+      .all()
+    expect(enrollments).toEqual([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+
+    const items = await db.orm.public.ExchangeItem.where((item) => item.userId.in([CREATOR_ID, TARGET_ID]))
+      .select('status')
+      .all()
+    expect(items.every((item) => item.status === 'PENDING')).toBe(true)
+  })
+
+  it('refuses state-only decisions outside scope or without a decidable pending cycle', async () => {
+    await addOffer({
+      id: 'state-out-of-scope',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'state-treated',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'state-rejected',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'REJECTED' },
+    })
+    await addOffer({
+      id: 'state-accepted',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'ACCEPTED', adminState: 'TREATED', itemStatuses: ['ACCEPTED', 'ACCEPTED'] },
+    })
+    await addOffer({
+      id: 'state-unclaimed',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'state-out-of-scope')).toEqual({ kind: 'forbidden' })
+    expect(await repository.markAwaitingInformationForAdmin(ADMIN_ID, 'state-out-of-scope')).toEqual({
+      kind: 'forbidden',
+    })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
+    expect(await repository.markAwaitingInformationForAdmin(ADMIN_ID, 'state-treated')).toEqual({
+      kind: 'not-decidable',
+    })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'state-rejected')).toEqual({ kind: 'not-decidable' })
+    expect(await repository.markAwaitingInformationForAdmin(ADMIN_ID, 'state-accepted')).toEqual({
+      kind: 'no-pending-cycle',
+    })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'state-unclaimed')).toEqual({ kind: 'no-pending-cycle' })
+
+    expect((await cycleOf('state-treated'))?.adminState).toBe('TREATED')
+    expect((await cycleOf('state-rejected'))?.adminState).toBe('REJECTED')
   })
 
   it('returns a stable newest-first page with totals across all matching rows', async () => {
