@@ -67,6 +67,19 @@ describeDb('direct exchange creation against the database', () => {
     return { requests: requests.length, items: items.length, participants: participants.length }
   }
 
+  /** True while a query is waiting on the transaction that holds the offer lock. */
+  async function replacementWaitsFor(xid: string): Promise<boolean> {
+    const plan = db.raw.sql`
+      SELECT count(*)::int AS "waiting"
+      FROM pg_locks
+      WHERE NOT granted AND transactionid::text = ${xid}
+    `
+      .returnsRow({ waiting: 'pg/int4@1' })
+      .build()
+    const [row] = await db.runtime().query(plan)
+    return (row?.waiting ?? 0) > 0
+  }
+
   beforeAll(async () => {
     const byOccurrence = new Map<string, ClassRow[]>()
     for (const classRow of await listClasses()) {
@@ -205,8 +218,8 @@ describeDb('direct exchange creation against the database', () => {
     const hold = new Promise<void>((resolve) => {
       release = resolve
     })
-    let acquired!: () => void
-    const locked = new Promise<void>((resolve) => {
+    let acquired!: (xid: string) => void
+    const locked = new Promise<string>((resolve) => {
       acquired = resolve
     })
 
@@ -215,14 +228,23 @@ describeDb('direct exchange creation against the database', () => {
     // after acquiring the same lock instead of cancelling the accepted swap.
     const acceptance = db.transaction(async (tx) => {
       await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
-      acquired()
+      const xidPlan = db.raw.sql`SELECT pg_current_xact_id()::text AS "xid"`.returnsRow({ xid: 'pg/text@1' }).build()
+      const [holder] = await tx.query(xidPlan)
+      acquired(holder?.xid ?? '')
       await hold
       await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
     })
 
-    await locked
+    const holderXid = await locked
     const replacing = exchanges.createDirectExchange(direct({ replace: true }))
-    await Bun.sleep(50)
+
+    // Release only once the replacement is actually blocked on the offer lock;
+    // a fixed sleep is not enough under load.
+    const deadline = Date.now() + 5_000
+    while (!(await replacementWaitsFor(holderXid))) {
+      if (Date.now() > deadline) throw new Error('replacement never blocked on the offer lock')
+      await Bun.sleep(5)
+    }
     release()
     await acceptance
 
