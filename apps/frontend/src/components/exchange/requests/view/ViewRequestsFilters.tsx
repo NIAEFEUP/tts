@@ -9,6 +9,7 @@ type Props = {
   classesFilterHook: [Map<string, Set<string>>, Dispatch<SetStateAction<Map<string, Set<string>>>>]
   setRequestStateFilter: Dispatch<SetStateAction<string>>
   stateFilterActive?: boolean
+  courseFiltersActive?: boolean
 }
 
 const ViewRequestsFiltersSkeletons = () => {
@@ -26,6 +27,7 @@ export const ViewRequestsFilters = ({
   classesFilterHook,
   setRequestStateFilter,
   stateFilterActive,
+  courseFiltersActive = true,
 }: Props) => {
   const { enrolledCourseUnits, loadingSchedule } = useContext(ScheduleContext)
 
@@ -37,14 +39,15 @@ export const ViewRequestsFilters = ({
       ) : (
         <div className="flex flex-row gap-2 w-full flex-wrap">
           <div className="w-full flex flex-row flex-wrap gap-x-3 gap-y-5 items-center">
-            {enrolledCourseUnits?.map((courseUnit: CourseInfo) => (
-              <ViewRequestBadgeFilter
-                key={courseUnit.id}
-                courseUnit={courseUnit}
-                filterCourseUnitsHook={filterCourseUnitsHook}
-                classesFilterHook={classesFilterHook}
-              />
-            ))}
+            {courseFiltersActive &&
+              enrolledCourseUnits?.map((courseUnit: CourseInfo) => (
+                <ViewRequestBadgeFilter
+                  key={courseUnit.id}
+                  courseUnit={courseUnit}
+                  filterCourseUnitsHook={filterCourseUnitsHook}
+                  classesFilterHook={classesFilterHook}
+                />
+              ))}
             {stateFilterActive && (
               <Select onValueChange={(value) => setRequestStateFilter(value)}>
                 <SelectTrigger className="w-64">

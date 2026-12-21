@@ -1,5 +1,4 @@
 import { client } from '@/api/client'
-import type { MarketplaceRequest } from '@/@types'
 import occurrenceService from '@/api/services/occurrenceService'
 
 export type ExchangeRole = 'sent' | 'received'
@@ -7,6 +6,7 @@ export type ExchangeStatus = 'pending' | 'accepted' | 'canceled'
 
 export type ExchangeMove = {
   userId: string
+  userName: string
   course: string
   courseName: string
   fromClass: string
@@ -18,6 +18,7 @@ export type MyExchange = {
   type: 'DIRECT' | 'MARKETPLACE' | 'URGENT'
   issuerId: string
   issuerName: string
+  cycleId: string | null
   createdAt: string
   status: ExchangeStatus
   accepted: boolean
@@ -27,11 +28,14 @@ export type MyExchange = {
 }
 
 type MyExchangeDto = NonNullable<Awaited<ReturnType<typeof client.v1.users.me.exchanges.get>>['data']>['data'][number]
-type MarketplacePage = {
-  data: MarketplaceRequest[]
+export type MyExchangePage = {
+  data: MyExchange[]
   page: {
+    current: number
     has_next: boolean
+    has_previous: boolean
   }
+  failedCount: number
 }
 
 const getClassName = (course: Awaited<ReturnType<typeof occurrenceService.getClasses>>, classId: number) => {
@@ -49,7 +53,11 @@ const toExchangeStatus = (exchange: MyExchangeDto): ExchangeStatus => {
   return 'pending'
 }
 
-const toMyExchange = async (exchange: MyExchangeDto): Promise<MyExchange> => {
+const toMyExchange = async (
+  exchange: MyExchangeDto,
+  profileCache: Map<string, Promise<{ name: string }>>,
+  occurrenceCache: Map<string, Promise<Awaited<ReturnType<typeof occurrenceService.getClasses>>>>,
+): Promise<MyExchange> => {
   const moves = exchange.cycle?.items.length
     ? exchange.cycle.items
     : [
@@ -70,17 +78,40 @@ const toMyExchange = async (exchange: MyExchangeDto): Promise<MyExchange> => {
     })
   }
 
-  const [profile, occurrences] = await Promise.all([
-    client.v1.students({ nmec: exchange.creatorId }).get(),
+  const getProfile = (userId: string) => {
+    const cached = profileCache.get(userId)
+    if (cached) return cached
+
+    const request = client.v1
+      .students({ nmec: userId })
+      .get()
+      .then(({ data, error }) => {
+        if (error) throw error
+        return { name: data.name }
+      })
+    profileCache.set(userId, request)
+    return request
+  }
+
+  const getOccurrence = (occurrence: { id: number; year: number }) => {
+    const key = `${occurrence.id}:${occurrence.year}`
+    const cached = occurrenceCache.get(key)
+    if (cached) return cached
+
+    const request = occurrenceService.getClasses(occurrence.id, occurrence.year)
+    occurrenceCache.set(key, request)
+    return request
+  }
+
+  const userIds = new Set([exchange.creatorId, ...moves.map((move) => move.userId)])
+  const [profiles, occurrences] = await Promise.all([
+    Promise.all(Array.from(userIds, async (userId) => [userId, await getProfile(userId)] as const)),
     Promise.all(
-      Array.from(
-        occurrenceKeys,
-        async ([key, occurrence]) => [key, await occurrenceService.getClasses(occurrence.id, occurrence.year)] as const,
-      ),
+      Array.from(occurrenceKeys, async ([key, occurrence]) => [key, await getOccurrence(occurrence)] as const),
     ),
   ])
-  if (profile.error) throw profile.error
 
+  const profilesByUser = new Map(profiles)
   const coursesByOccurrence = new Map(occurrences)
   const status = toExchangeStatus(exchange)
 
@@ -88,7 +119,8 @@ const toMyExchange = async (exchange: MyExchangeDto): Promise<MyExchange> => {
     id: exchange.id,
     type: exchange.type,
     issuerId: exchange.creatorId,
-    issuerName: profile.data.name,
+    issuerName: profilesByUser.get(exchange.creatorId)?.name ?? exchange.creatorId,
+    cycleId: exchange.cycle?.id ?? null,
     createdAt: exchange.createdAt,
     status,
     accepted: status === 'accepted',
@@ -100,6 +132,7 @@ const toMyExchange = async (exchange: MyExchangeDto): Promise<MyExchange> => {
 
       return {
         userId: move.userId,
+        userName: profilesByUser.get(move.userId)?.name ?? move.userId,
         course: course.acronym,
         courseName: course.name,
         fromClass: getClassName(course, move.fromClassId),
@@ -117,24 +150,27 @@ const getMyExchanges = async ({
   role: ExchangeRole
   page: number
   limit: number
-}): Promise<MyExchange[]> => {
+}): Promise<MyExchangePage> => {
   const { data, error } = await client.v1.users.me.exchanges.get({
     query: { role, page, limit },
   })
 
   if (error) throw error
-  return Promise.all(data.data.map(toMyExchange))
-}
+  const profileCache = new Map<string, Promise<{ name: string }>>()
+  const occurrenceCache = new Map<string, Promise<Awaited<ReturnType<typeof occurrenceService.getClasses>>>>()
+  const mapped = await Promise.allSettled(
+    data.data.map((exchange) => toMyExchange(exchange, profileCache, occurrenceCache)),
+  )
 
-const getMarketplace = async (url: string): Promise<MarketplacePage> => {
-  const response = await fetch(url, { credentials: 'include' })
-  if (!response.ok) throw new Error(`Marketplace request failed (${response.status})`)
-  return response.json()
+  return {
+    data: mapped.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
+    page: data.page,
+    failedCount: mapped.filter((result) => result.status === 'rejected').length,
+  }
 }
 
 const exchangeService = {
   getMyExchanges,
-  getMarketplace,
 }
 
 export default exchangeService

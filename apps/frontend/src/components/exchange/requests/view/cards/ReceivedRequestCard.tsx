@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { DirectExchangeParticipant, DirectExchangeRequest } from '../../../../../@types'
+import { DirectExchangeParticipant, DirectExchangeRequest, MarketplaceRequest } from '../../../../../@types'
 import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeRequestCommonContext'
 import SessionContext from '../../../../../contexts/SessionContext'
 import { DirectExchangePendingMotive } from '../../../../../utils/exchange'
@@ -8,16 +8,18 @@ import { Card, CardContent, CardFooter } from '../../../../ui/card'
 import { CommonCardHeader } from './CommonCardHeader'
 import { ListRequestChanges } from './ListRequestChanges'
 import useAcceptDirectExchange from '../../../../../hooks/exchange/useAcceptDirectExchange'
+import useCancelExchange from '../../../../../hooks/exchange/useCancelExchange'
 import { MoonLoader } from 'react-spinners'
-import { exchangeErrorToText } from '../../../../../utils/error'
+import { SWRInfiniteKeyedMutator } from 'swr/infinite'
 import { toast } from '../../../../ui/new/toaster'
 import { StudentRequestCardStatus } from '../../../../../utils/requests'
 
 type Props = {
   request: DirectExchangeRequest
+  mutate: SWRInfiniteKeyedMutator<Promise<MarketplaceRequest[]>[]>
 }
 
-export const ReceivedRequestCard = ({ request }: Props) => {
+export const ReceivedRequestCard = ({ request, mutate }: Props) => {
   const {
     open,
     setOpen,
@@ -33,7 +35,13 @@ export const ReceivedRequestCard = ({ request }: Props) => {
 
   const { user } = useContext(SessionContext)
 
-  const { trigger: acceptDirectExchange, isMutating: isAcceptingDirectExchange } = useAcceptDirectExchange(request?.id)
+  const { trigger: acceptDirectExchange, isMutating: isAcceptingDirectExchange } = useAcceptDirectExchange(
+    String(request?.id),
+  )
+  // Declines the direct exchange by cancelling the whole offer.
+  const { trigger: cancelExchange, isMutating: isCancellingExchange } = useCancelExchange(String(request?.id))
+
+  const showActions = !request?.accepted && !request?.canceled && requestStatus !== StudentRequestCardStatus.CANCELED
 
   return (
     <>
@@ -87,42 +95,62 @@ export const ReceivedRequestCard = ({ request }: Props) => {
           <CardFooter className={open ? '' : 'hidden'}>
             <div className="flex flex-row justify-between w-full items-center">
               <form className="flex flex-row gap-2">
-                {!request.accepted &&
-                  requestStatus !== StudentRequestCardStatus.CANCELED &&
-                  request.pending_motive === DirectExchangePendingMotive.USER_DID_NOT_ACCEPT && (
-                    <Button
-                      type="submit"
-                      size="md"
-                      onClick={async (e) => {
-                        e.preventDefault()
+                {showActions && request.pending_motive === DirectExchangePendingMotive.USER_DID_NOT_ACCEPT && (
+                  <Button
+                    type="submit"
+                    size="md"
+                    disabled={isAcceptingDirectExchange || isCancellingExchange}
+                    onClick={async (e) => {
+                      e.preventDefault()
 
-                        const res = await acceptDirectExchange()
-                        const json = await res.json()
+                      try {
+                        await acceptDirectExchange()
+                        toast({
+                          title: 'Troca aceite com sucesso!',
+                          description: 'A troca foi aceite com sucesso.',
+                        })
 
-                        if (res.ok) {
-                          toast({
-                            title: 'Troca aceita com sucesso!',
-                            description: 'A troca foi aceita com sucesso.',
-                          })
+                        setRequestStatus(StudentRequestCardStatus.PENDING)
+                        setRequest({ ...request, pending_motive: DirectExchangePendingMotive.OTHERS_DID_NOT_ACCEPT })
+                        mutate()
+                      } catch (error) {
+                        toast({
+                          title: 'Erro ao aceitar troca.',
+                          description: error.message,
+                          variant: 'negative',
+                        })
+                      }
+                    }}
+                  >
+                    {isAcceptingDirectExchange ? <MoonLoader size={20} /> : <span>Aceitar</span>}
+                  </Button>
+                )}
+                {showActions && (
+                  <Button
+                    variant="outline"
+                    size="md"
+                    disabled={isAcceptingDirectExchange || isCancellingExchange}
+                    onClick={async (e) => {
+                      e.preventDefault()
 
-                          setRequestStatus(StudentRequestCardStatus.PENDING)
+                      try {
+                        await cancelExchange()
+                        toast({ title: 'Recusaste a troca.' })
 
-                          const newRequest = { ...request }
-                          newRequest.pending_motive = DirectExchangePendingMotive.OTHERS_DID_NOT_ACCEPT
-                          setRequest(newRequest)
-                        } else {
-                          toast({
-                            title: 'Erro ao aceitar troca.',
-                            description: exchangeErrorToText[json['error']],
-                            variant: 'negative',
-                          })
-                          setRequestStatus(StudentRequestCardStatus.CANCELED)
-                        }
-                      }}
-                    >
-                      {isAcceptingDirectExchange ? <MoonLoader size={20} /> : <span>Aceitar</span>}
-                    </Button>
-                  )}
+                        setRequestStatus(StudentRequestCardStatus.CANCELED)
+                        mutate()
+                      } catch (error) {
+                        toast({
+                          title: 'Erro ao recusar a troca.',
+                          description: error.message,
+                          variant: 'negative',
+                        })
+                      }
+                    }}
+                  >
+                    {isCancellingExchange ? <MoonLoader size={20} /> : <span>Recusar</span>}
+                  </Button>
+                )}
               </form>
             </div>
           </CardFooter>

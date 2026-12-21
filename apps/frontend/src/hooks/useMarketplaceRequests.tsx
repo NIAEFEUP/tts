@@ -1,57 +1,83 @@
 import useSWRInfinite from 'swr/infinite'
-import { MarketplaceRequest } from '../@types'
-import api from '../api/backend'
-import exchangeService from '../api/services/exchangeService'
+import exchangeRequestService from '../api/services/exchangeRequestService'
 import useMyExchanges from './useMyExchanges'
 
-const LIMIT = 10
+const MARKETPLACE_PAGE_SIZE = 10
+
+type MarketplaceKey = readonly [
+  'v1/exchanges',
+  'MARKETPLACE',
+  number,
+  number,
+  readonly number[],
+  readonly (readonly [string, readonly string[]])[],
+]
+
+type LegacyPageData = {
+  page?: {
+    current: number
+    has_next: boolean
+    has_previous: boolean
+  }
+  data?: unknown[]
+}
+
+const normalizeCourseUnitIds = (courseUnitNameFilter: Set<number>): readonly number[] =>
+  Array.from(courseUnitNameFilter).sort((a, b) => a - b)
+
+const normalizeClassesFilter = (
+  classesFilter: Map<string, Set<string>>,
+): readonly (readonly [string, readonly string[]])[] =>
+  Array.from(classesFilter, ([acronym, names]) => [acronym, Array.from(names).sort()] as const)
+    .filter(([, names]) => names.length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+
+const fetchRequests = (key: MarketplaceKey) => {
+  const [, , page, limit, occurrenceIds, classesEntries] = key
+  return exchangeRequestService.getMarketplace({
+    page,
+    limit,
+    courseUnitNameFilter: occurrenceIds,
+    classesFilter: new Map(classesEntries.map(([acronym, names]) => [acronym, new Set(names)])),
+  })
+}
 
 /**
- * Hook to get the marketplace requests
- * @param courseUnitNameFilter - Set of course unit names to filter the requests by
- * @param typeFilter - Type of request
- * @param classesFilter - Set of dest classes to filter (hash of class-id,class_name_1,...,class_name_n)
- *
+ * Hook to get the marketplace requests.
+ * @param courseUnitNameFilter - Set of occurrence IDs to filter the requests by
+ * @param requestType - Type of request ('all' | 'mine' | 'received')
+ * @param classesFilter - Map of course unit acronym to set of class names to filter
  */
 export default (courseUnitNameFilter: Set<number>, requestType: string, classesFilter: Map<string, Set<string>>) => {
-  const isMarketplace = requestType === 'all'
   const myExchanges = useMyExchanges(requestType === 'mine' ? 'sent' : requestType === 'received' ? 'received' : null)
-  const classesFilterArray = Array.from(classesFilter, ([key, value]) => [key, Array.from(value)])
-  const classesFilterBase64 = btoa(JSON.stringify(classesFilterArray))
-  const filters = `courseUnitNameFilter=${Array.from(courseUnitNameFilter).join(',')}&classesFilter=${classesFilterBase64}`
 
-  const getMarketplaceKey = (
-    pageIndex: number,
-    previousPage: Awaited<ReturnType<typeof exchangeService.getMarketplace>> | null,
-  ) => {
-    if (!isMarketplace || (previousPage && !previousPage.page.has_next)) return null
-    const page = pageIndex === 0 ? '' : `page=${pageIndex + 1}&`
-    return `${api.BACKEND_URL}/exchange/marketplace/?${page}limit=${LIMIT}&${filters}`
+  const getKey = (pageIndex: number, previousPageData: LegacyPageData | null): MarketplaceKey | null => {
+    if (requestType !== 'all') return null
+    if (previousPageData?.page && !previousPageData.page.has_next) return null
+    return [
+      'v1/exchanges',
+      'MARKETPLACE',
+      pageIndex + 1,
+      MARKETPLACE_PAGE_SIZE,
+      normalizeCourseUnitIds(courseUnitNameFilter),
+      normalizeClassesFilter(classesFilter),
+    ] as const
   }
 
-  const {
-    data: marketplacePages,
-    size: marketplaceSize,
-    setSize: setMarketplaceSize,
-    isLoading: isMarketplaceLoading,
-    isValidating: isMarketplaceValidating,
-  } = useSWRInfinite<Awaited<ReturnType<typeof exchangeService.getMarketplace>>, Error>(
-    getMarketplaceKey,
-    exchangeService.getMarketplace,
-  )
+  const { data, size, setSize, isLoading, isValidating, error, mutate } = useSWRInfinite<any>(getKey, fetchRequests)
 
-  const requests: Array<MarketplaceRequest | (typeof myExchanges.requests)[number]> = isMarketplace
-    ? (marketplacePages?.flatMap(({ data }) => data) ?? [])
-    : myExchanges.requests
-
-  const lastMarketplacePage = marketplacePages?.[marketplacePages.length - 1]
+  const marketplaceRequests: any[] = data ? [].concat(...data.map((el) => el?.data ?? [])) : []
+  const lastPage = data?.[data.length - 1]
+  const isMarketplace = requestType === 'all'
 
   return {
-    requests,
-    hasNext: isMarketplace ? (lastMarketplacePage?.page.has_next ?? true) : myExchanges.hasNext,
-    isLoading: isMarketplace ? isMarketplaceLoading : myExchanges.isLoading,
-    size: isMarketplace ? marketplaceSize : myExchanges.size,
-    isValidating: isMarketplace ? isMarketplaceValidating : myExchanges.isValidating,
-    setSize: isMarketplace ? setMarketplaceSize : myExchanges.setSize,
+    requests: isMarketplace ? marketplaceRequests : myExchanges.requests,
+    hasNext: isMarketplace ? Boolean(lastPage?.page?.has_next) : myExchanges.hasNext,
+    isLoading: isMarketplace ? isLoading : myExchanges.isLoading,
+    size: isMarketplace ? size : myExchanges.size,
+    isValidating: isMarketplace ? isValidating : myExchanges.isValidating,
+    error: isMarketplace ? error : myExchanges.error,
+    setSize: isMarketplace ? setSize : myExchanges.setSize,
+    mutate: isMarketplace ? mutate : myExchanges.mutate,
   }
 }

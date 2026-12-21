@@ -123,10 +123,12 @@ catalog command replaces it in place:
 bun run catalog:sync-years   # rewrite CourseUnit.courseUnitYear from the fixture
 ```
 
-`catalog:sync-years` updates only `CourseUnit.courseUnitYear`, matched by
-`(courseId, acronym, semester)`, and leaves every dependent row (users, planner state, exchanges,
-classes) untouched. It works against any `DATABASE_URL` — unlike `db:seed` / `db:seed:demo`, which
-truncate every table and refuse non-loopback hosts, so neither can repair a shared database.
+`catalog:sync-years` updates only `CourseUnit.courseUnitYear` and leaves every dependent row
+(users, planner state, exchanges, classes) untouched. It matches each fixture unit by its
+`sigarraUcId` when the database row carries one; legacy rows without a Sigarra id are matched by
+surviving occurrence identity `(id, year)`, falling back to a one-to-one `(courseId, acronym)`
+match. It works against any `DATABASE_URL` — unlike `db:seed` / `db:seed:demo`, which truncate
+every table and refuse non-loopback hosts, so neither can repair a shared database.
 
 `20261115T1830_add_course_unit_year` is the first migration that needs it: the migration backfills
 existing units to year `1`, and a database brought forward with `db:update` instead keeps the
@@ -134,7 +136,126 @@ column's temporary default of `0`. In both cases the placeholder is not the real
 `bun run db:sync` runs `catalog:sync-years` automatically whenever that migration is in the
 database's history; if you applied the migration some other way, run the command yourself to copy
 the real years from the fixture. The same command also repairs any `0` rows left by an earlier
-`db:update` without a reset.
+`db:update` without a reset. A fixture unit the database does not have at all (it predates a
+fixture regeneration) is only a warning — run `catalog:ingest` to add the missing units — while a
+fixture unit that cannot be resolved unambiguously is reported and its candidate rows are left
+untouched, without dropping unrelated unambiguous year repairs.
+
+### Refreshing the whole catalog — `catalog:ingest`
+
+`catalog:sync-years` repairs one column from the committed fixture; `bun run catalog:ingest` is the
+full-catalog refresh from the scraper's v5 SQLite dump (repo-root `database.db`, or
+`--source <path>`). It is the non-destructive counterpart of the seeds: `db:seed` / `db:seed:demo`
+truncate every table and refuse non-loopback hosts, while `catalog:ingest` only ever creates or
+updates — never deletes — and deliberately has **no loopback guard**, because it must be able to run
+against production. Everything the v5 scraper promises is validated before any write (reference
+integrity, the `L | MI | M | D` course-type vocabulary, curricular years in 1..6, semester in 1..2,
+numeric ects, duplicate keys); a dump that fails prints every problem and exits non-zero having
+written nothing. Course units are matched by `(courseId, sigarraUcId)`, falling back to the legacy
+`(courseId, acronym)` key so pre-v4 rows without an id are adopted rather than duplicated; an
+ambiguous fallback is skipped with a warning instead of guessed at. The run ends with a stale report
+(counts only — stale rows are never deleted), and `Occurrence.hash` is never compared or written:
+the schedule sync owns it, and the dump's `''` must not wipe a real hash.
+
+`semester` lives on `Occurrence`, not `CourseUnit`, because Sigarra creates a separate occurrence
+per semester for a unit taught in both. Uniqueness is per
+`(courseUnitId, year, courseId, semester)`: a unit/year can have up to two occurrence rows, one per
+semester, but never two in the same semester. The first full crawl
+found 268 such units in 2026 (for example MIARQ “Paisagismo”, occurrences 591247 = 1S and
+601420 = 2S). Validation, planning and the transaction-replay write layer live in
+`src/scripts/ingest-catalog-core.ts`, unit-tested without Postgres (a temp SQLite dump and a
+fake transaction).
+
+### Classes and schedule slots from Sigarra
+
+The committed catalog fixture contains faculties, courses, course units and occurrences only — no
+classes and no schedule slots. `db:seed:demo` creates mock classes and 308 slots for its L.EIC/M.EIC
+occurrences, but a real student (MESW, or any real refresh) needs the actual timetable. Without it,
+`PUT /v1/users/me/schedule/refresh` answers `409 schedule-classes-not-found`, correctly refusing to
+replace enrollments with classes the local catalog cannot resolve.
+
+`catalog:sync-classes` remains the optional warm-up/backfill for that gap from Sigarra's faculty
+calendar API (`calendarios-api/api/v1/events/{faculty}/uc/{occurrence}/`, the same source Sigarra's
+own timetable page renders); the API also keeps classes fresh lazily on
+`GET /v1/occurrences/:id/classes` (below):
+
+```bash
+cd apps/backend
+bun run catalog:sync-classes --year 2026
+bun run catalog:sync-classes --year 2026 --courses 22841,22862,10861
+```
+
+- `--year` is the academic year stored on `Occurrence.year` (2026 means 2026/27). It is required.
+- `--courses` is an optional comma-separated course-id filter; omitting it syncs every occurrence
+  of that year.
+- It uses the same `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` service account as the schedule refresh;
+  both must be set in `apps/backend/.env`.
+
+For each occurrence it reads the published semester calendar events for the occurrence's faculty
+(the faculty path segment comes from `Occurrence.url`, so FEUP, FLUP and other faculties all use
+the same source), collapses repeated weekly rows by event id, and then upserts:
+
+- `Class`, keyed by `(occurrenceId, occurrenceYear, name)` — vacancies stay untouched (`null` means
+  unknown, not zero).
+- `ScheduleSlot`, keyed by Sigarra's calendar event id, with the lesson type, 0 = Sunday day,
+  minutes since midnight, duration and room.
+- `SlotClass` and `SlotProfessor` join rows, plus the referenced `Professor` rows.
+
+Existing FEUP slots written by the old mobile source keep their mobile `aula_id` ids until a
+non-empty calendar refresh replaces them and rebuilds their links under the calendar event id. The
+schedule hash ignores slot ids, so `Occurrence.hash` only changes when the represented timetable
+actually changes.
+
+It never deletes classes, enrollments, exchanges, planner state or sessions, so it is safe against a
+shared database, unlike `db:seed` and `db:seed:demo`. For the classes Sigarra still reports, it does
+prune stale schedule data: links to lessons absent from the latest calendar are removed, and slots
+left without any class link (plus their professor links) are deleted. That keeps a reschedule from
+accumulating ghost lessons. An occurrence that returns no lessons is left untouched, so an
+unpublished timetable never wipes a class's slots.
+
+Otherwise it only writes the diff — re-running it reports zero creates, zero updates and zero
+removals. If Sigarra has not published a timetable for an occurrence yet, run the command again
+once it does.
+
+#### Lazy freshness timestamps and lease (#1069)
+
+`Occurrence` carries three nullable timestamps backing the read-path refresh:
+
+- `classesSyncedAt` — last successful non-empty sync; the TTL anchor (`CLASSES_SYNC_TTL_MINUTES`,
+  default 360 minutes). `applySchedule` stamps it (and `classesSyncAttemptedAt`) with the database
+  clock inside the same transaction, so `catalog:sync-classes` warms the TTL on its next run.
+- `classesSyncAttemptedAt` — last attempt, whether success, empty timetable or failure. It drives
+  retry backoff / negative caching (`CLASSES_SYNC_RETRY_MINUTES`, default 5 minutes): while the
+  last attempt is newer than the last success and still inside the retry window, reads serve the
+  cached rows and skip Sigarra. Empty timetables stamp it without applying writes or changing the
+  schedule hash, so an unpublished timetable never wipes existing rows.
+- `classesSyncLockedUntil` — a crash-safe lease (2 minutes) whose expiry and duration are set and
+  compared with the Postgres clock at lock acquisition (`clock_timestamp()`), so instances agree
+  on clock validity even after waiting on a row lock. Concurrent requests in one
+  process also share an in-flight promise; across instances, `claimSync` lets only one worker own
+  the refresh and returns the database-generated lease token. `finishSync` records the attempt with
+  the database clock and `finishSync` / `releaseSync` update only while the lease still equals the
+  caller's token, so an expired lease reclaimed elsewhere is never clobbered. If a worker dies, the
+  lease expires on its own and a later read reclaims it. Freshness and retry checks compare the
+  stored timestamps against the database `now()` read with the state, so clock drift between app
+  servers does not change TTL/backoff decisions. `applySchedule` also accepts the lease and verifies
+  ownership under the occurrence row lock inside its transaction, so a worker that lost its lease
+  cannot overwrite a newer schedule; `catalog:sync-classes` claims the same lease before fetching
+  and releases it after applying. Transactions that deadlock while repairing shared-professor
+  hashes retry a bounded number of times, with the lease fence re-checked on every attempt.
+
+The refresh reuses `createSigarraCalendarClassSync` and `applySchedule` (upsert, prune, stamp, hash).
+A Sigarra failure logs, keeps cached data, stamps the attempt and backs off; it never becomes a 5xx.
+Without `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` the endpoint keeps serving the database only.
+
+After a successful run, a real student's refresh resolves against local `Class` rows and
+`GET /v1/users/me/schedule` returns their classes with slots. Verify with:
+
+```sql
+SELECT count(*) FROM "Class" WHERE "occurrenceId" IN (587177, 587178, 587179, 587180, 587184);
+SELECT count(*) FROM "ScheduleSlot";
+SELECT count(*) FROM "SlotClass";
+```
 
 ## Migration mental model
 

@@ -1,6 +1,6 @@
 import { User } from 'lucide-react'
 import type { VariantProps } from 'cva'
-import { Children, cloneElement, isValidElement, useId } from 'react'
+import { Children, cloneElement, isValidElement, useId, useState } from 'react'
 import { cn, cva } from '@/lib/utils'
 
 const getInitials = (name: string | undefined) => {
@@ -51,9 +51,35 @@ interface AvatarImageProps extends React.ComponentPropsWithRef<'img'> {
   src: string
 }
 
-const AvatarImage = ({ className, src, ...props }: AvatarImageProps) => {
-  return <img className={cn('absolute inset-0 z-1 object-cover', className)} src={src} alt="" {...props} />
+const AVATAR_MAX_RETRIES = 1
+
+const withRetryParam = (src: string, attempt: number) => {
+  const hashIndex = src.indexOf('#')
+  const base = hashIndex === -1 ? src : src.slice(0, hashIndex)
+  const hash = hashIndex === -1 ? '' : src.slice(hashIndex)
+  return `${base}${base.includes('?') ? '&' : '?'}retry=${attempt}${hash}`
 }
+
+const AvatarImageInner = ({ className, src, onError, ...props }: AvatarImageProps) => {
+  const [attempts, setAttempts] = useState(0)
+
+  if (!src || attempts > AVATAR_MAX_RETRIES) return null
+
+  return (
+    <img
+      className={cn('absolute inset-0 z-1 object-cover', className)}
+      src={attempts === 0 ? src : withRetryParam(src, attempts)}
+      alt=""
+      onError={(event) => {
+        setAttempts((current) => current + 1)
+        onError?.(event)
+      }}
+      {...props}
+    />
+  )
+}
+
+const AvatarImage = (props: AvatarImageProps) => <AvatarImageInner key={props.src} {...props} />
 
 interface AvatarFallbackProps extends React.ComponentPropsWithRef<'div'> {
   children?: string

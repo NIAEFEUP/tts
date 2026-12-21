@@ -10,16 +10,20 @@
   "scripts": {
     "dev": "varlock run -- tsx watch --tsconfig tsconfig.lib.json src/main.ts",
     "start": "varlock run -- tsx --tsconfig tsconfig.lib.json src/main.ts",
+    "env:codegen": "varlock codegen",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
     "typecheck": "bun run contract:emit && tsc -b && tsc -p tsconfig.migrations.json",
     "test": "varlock run -- bun test",
     "test:watch": "varlock run -- bun test --watch",
     "test:coverage": "varlock run -- bun test --coverage",
+    "test:regression": "varlock run -- bun scripts/run-regression-tests.ts",
     "test:db": "RUN_DB_TESTS=1 varlock run -- bun test tests/integration",
     "contract:emit": "prisma contract emit",
     "catalog:extract": "bun scripts/extract-catalog.ts",
+    "catalog:ingest": "varlock run -- bun src/scripts/ingest-catalog.ts",
     "catalog:sync-years": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/sync-course-unit-years.ts",
+    "catalog:sync-classes": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/sync-classes.ts",
     "db:seed": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/seed.ts",
     "db:seed:demo": "varlock run -- tsx --tsconfig tsconfig.lib.json src/scripts/seed-demo.ts",
     "db:sync": "varlock run -- bun scripts/sync-local-db.ts",
@@ -38,20 +42,20 @@
     "db:studio": "varlock run -- node -e \"const os=require('os'),fs=require('fs'),path=require('path'),{execSync}=require('child_process');const d=fs.mkdtempSync(path.join(os.tmpdir(),'prisma-studio-'));try{execSync('bun x --yes prisma@7.10.0 studio --url '+process.env.DATABASE_URL,{stdio:'inherit',cwd:d})}finally{fs.rmSync(d,{recursive:true,force:true})}\""
   },
   "dependencies": {
-    "@elysia/openapi": "^1.4.16",
-    "@elysiajs/cors": "^1.4.2",
+    "@elysia/openapi": "^1.4.17",
+    "@elysiajs/cors": "^1.4.3",
     "@elysiajs/node": "^1.4.5",
     "@prisma/orm-postgres": "8.0.0-rc.17",
-    "elysia": "^1.4.28",
-    "temporal-polyfill": "^1.0.4",
-    "varlock": "^1.21.1"
+    "elysia": "^1.4.34",
+    "temporal-polyfill": "^1.0.9",
+    "varlock": "^1.26.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.4.5",
     "@types/node": "^25.6.2",
-    "oxlint": "^1.86.0",
+    "oxlint": "^1.98.0",
     "prisma": "8.0.0-rc.22",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   },
   "packageManager": "bun@1.4.1"

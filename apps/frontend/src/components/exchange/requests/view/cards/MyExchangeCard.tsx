@@ -1,5 +1,10 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../../ui/card'
+import { useState } from 'react'
+import { MoonLoader } from 'react-spinners'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../../../../ui/card'
+import { Button } from '../../../../ui/new/button'
+import { toast } from '../../../../ui/new/toaster'
 import type { MyExchange } from '../../../../../api/services/exchangeService'
+import exchangeRequestService from '../../../../../api/services/exchangeRequestService'
 import api from '../../../../../api/backend'
 
 const statusLabels = {
@@ -10,39 +15,144 @@ const statusLabels = {
 
 type Props = {
   exchange: MyExchange
+  role: 'sent' | 'received'
+  onChanged?: () => void | Promise<unknown>
 }
 
-export const MyExchangeCard = ({ exchange }: Props) => (
-  <Card>
-    <CardHeader className="flex flex-row gap-x-3 items-center p-4">
-      <img
-        className="w-10 h-10 rounded-full shadow-md"
-        src={`${api.BACKEND_URL}/v1/students/${encodeURIComponent(exchange.issuerId)}/photo`}
-        alt=""
-      />
-      <div className="flex flex-col w-full">
-        <div className="flex flex-row justify-between items-center gap-x-2">
-          <CardTitle>{exchange.issuerName}</CardTitle>
-          <span className="text-sm">{statusLabels[exchange.status]}</span>
-        </div>
-        <CardDescription>
-          {exchange.issuerId} · {new Date(exchange.createdAt).toLocaleDateString('pt-PT')}
-        </CardDescription>
-      </div>
-    </CardHeader>
-    <CardContent className="px-4 pb-4">
-      <div className="flex flex-col gap-y-2">
-        {exchange.moves.map((move, index) => (
-          <div key={`${move.userId}-${move.course}-${index}`} className="text-sm">
-            <span className="font-medium">{move.course}</span>
-            {move.courseName && <span> — {move.courseName}</span>}
-            <span>
-              : {move.fromClass} → {move.toClass}
-            </span>
+export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
+  const [editing, setEditing] = useState(false)
+  const [draftMessage, setDraftMessage] = useState(exchange.message ?? '')
+  const [saving, setSaving] = useState(false)
+
+  const handleCancel = async () => {
+    setSaving(true)
+    try {
+      await exchangeRequestService.cancelOffer(exchange.id)
+      toast({ title: 'Pedido cancelado com sucesso.' })
+      await onChanged?.()
+    } catch (error) {
+      console.error(error)
+      toast({ title: 'Erro ao cancelar o pedido.', variant: 'negative' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleAccept = async () => {
+    setSaving(true)
+    try {
+      await exchangeRequestService.acceptExchange(exchange.id, exchange.cycleId ?? undefined)
+      toast({ title: 'Troca aceite com sucesso.' })
+      await onChanged?.()
+    } catch (error) {
+      console.error(error)
+      toast({ title: 'Erro ao aceitar a troca.', variant: 'negative' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleSaveMessage = async () => {
+    setSaving(true)
+    try {
+      await exchangeRequestService.updateExchangeMessage(exchange.id, draftMessage)
+      toast({ title: 'Mensagem atualizada com sucesso.' })
+      setEditing(false)
+      await onChanged?.()
+    } catch (error) {
+      console.error(error)
+      toast({ title: 'Erro ao atualizar a mensagem.', variant: 'negative' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const showAccept = role === 'received' && exchange.status === 'pending' && Boolean(exchange.cycleId)
+  const showCancel = role === 'sent' && exchange.status === 'pending'
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row gap-x-3 items-center p-4">
+        <img
+          className="w-10 h-10 rounded-full shadow-md"
+          src={`${api.BACKEND_URL}/v1/students/${encodeURIComponent(exchange.issuerId)}/photo`}
+          alt=""
+        />
+        <div className="flex flex-col w-full">
+          <div className="flex flex-row justify-between items-center gap-x-2">
+            <CardTitle>{exchange.issuerName}</CardTitle>
+            <span className="text-sm">{statusLabels[exchange.status]}</span>
           </div>
-        ))}
-        {exchange.message && <p className="pt-2">{exchange.message}</p>}
-      </div>
-    </CardContent>
-  </Card>
-)
+          <CardDescription>
+            {exchange.issuerId} · {new Date(exchange.createdAt).toLocaleDateString('pt-PT')}
+          </CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="px-4 pb-4">
+        <div className="flex flex-col gap-y-2">
+          {exchange.moves.map((move, index) => (
+            <div key={`${move.userId}-${move.course}-${index}`} className="text-sm">
+              {exchange.moves.length > 1 && <span className="font-medium">{move.userName}: </span>}
+              <span className="font-medium">{move.course}</span>
+              {move.courseName && <span> — {move.courseName}</span>}
+              <span>
+                : {move.fromClass} → {move.toClass}
+              </span>
+            </div>
+          ))}
+          {exchange.type === 'URGENT' && role === 'sent' ? (
+            editing ? (
+              <div className="flex flex-col gap-2 pt-2">
+                <textarea
+                  className="w-full border rounded-md p-2"
+                  rows={3}
+                  value={draftMessage}
+                  onChange={(event) => setDraftMessage(event.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={saving} onClick={handleSaveMessage}>
+                    {saving ? <MoonLoader size={16} /> : 'Guardar'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => {
+                      setDraftMessage(exchange.message ?? '')
+                      setEditing(false)
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2 pt-2">
+                <p className="flex-1">{exchange.message}</p>
+                <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                  Editar
+                </Button>
+              </div>
+            )
+          ) : (
+            exchange.message && <p className="pt-2">{exchange.message}</p>
+          )}
+        </div>
+      </CardContent>
+      {(showCancel || showAccept) && (
+        <CardFooter className="px-4 pb-4">
+          {showCancel && (
+            <Button variant="destructive" size="sm" disabled={saving} onClick={handleCancel}>
+              {saving ? <MoonLoader size={16} /> : 'Cancelar'}
+            </Button>
+          )}
+          {showAccept && (
+            <Button size="sm" disabled={saving} onClick={handleAccept}>
+              {saving ? <MoonLoader size={16} /> : 'Aceitar'}
+            </Button>
+          )}
+        </CardFooter>
+      )}
+    </Card>
+  )
+}

@@ -1,16 +1,16 @@
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { Dispatch, SetStateAction, useContext, useRef, useState } from 'react'
-import { MarketplaceRequest } from '../../../../@types'
+import { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
+import type { MyExchange } from '../../../../api/services/exchangeService'
+import { CommonExchangeRequest } from '../../../../contexts/ExchangeRequestCommonContext'
 import ScheduleContext from '../../../../contexts/ScheduleContext'
 import useMarketplaceRequests from '../../../../hooks/useMarketplaceRequests'
-import type { MyExchange } from '../../../../api/services/exchangeService'
 import { Desert } from '../../../svgs'
 import { Button } from '../../../ui/new/button'
 import { Skeleton } from '../../../ui/skeleton'
 import { Tabs } from '../../../ui/new/tabs'
-import { CommonRequestCard } from './cards/CommonRequestCard'
+import { MarketplaceOfferCard } from './cards/MarketplaceOfferCard'
 import { MyExchangeCard } from './cards/MyExchangeCard'
-import { RequestCard } from './cards/RequestCard'
 import { ViewRequestsFilters } from './ViewRequestsFilters'
 import { ExchangeSidebarStatus } from '../../../../pages/Exchange'
 import { MoonLoader } from 'react-spinners'
@@ -33,11 +33,15 @@ const isRequestVisible = (request: RequestWithStatus, filter: string) => {
   if (filter === 'pending') return !request.accepted && !request.canceled
   return false
 }
+
+const isMyExchange = (request: CommonExchangeRequest | MarketplaceOffer | MyExchange): request is MyExchange =>
+  'issuerId' in request
+
 const EmptyRequestGuard = ({
   requests,
   children,
 }: {
-  requests: Array<MarketplaceRequest | MyExchange>
+  requests: Array<CommonExchangeRequest | MarketplaceOffer | MyExchange>
   children: React.ReactNode
 }) => {
   return (
@@ -54,7 +58,16 @@ const EmptyRequestGuard = ({
   )
 }
 
-const isMyExchange = (request: MarketplaceRequest | MyExchange): request is MyExchange => typeof request.id === 'string'
+const RequestErrorState = ({ onRetry }: { onRetry: () => void }) => {
+  return (
+    <div className="flex flex-col items-center gap-3 py-6 text-center">
+      <p className="text-sm text-muted-foreground">Não foi possível carregar os pedidos.</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Tentar novamente
+      </Button>
+    </div>
+  )
+}
 
 const RequestCardSkeletons = () => {
   const skeletons = Array.from({ length: 3 }, (_, i) => (
@@ -106,14 +119,14 @@ const ViewMoreButton = ({
 export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
   const { originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const requestCardsContainerRef = useRef(null)
-  const [hiddenRequests, setHiddenRequests] = useState<Set<number>>(new Set())
+  const [hiddenRequests, setHiddenRequests] = useState<Set<string | number>>(new Set())
   const [currentRequestTypeFilter, setCurrentRequestTypeFilter] = useState<number>(0)
   const [filterCourseUnitNames, setFilterCourseUnitNames] = useState<Set<number>>(new Set())
   const [classesFilter, setClassesFilter] = useState<Map<string, Set<string>>>(new Map())
   const [requestStateFilter, setRequestStateFilter] = useState<string>('all')
-  const [chosenRequest, setChosenRequest] = useState<MarketplaceRequest | null>(null)
+  const [chosenRequest, setChosenRequest] = useState<CommonExchangeRequest | null>(null)
 
-  const { requests, size, setSize, isLoading, hasNext, isValidating } = useMarketplaceRequests(
+  const { requests, size, setSize, isLoading, hasNext, isValidating, error, mutate } = useMarketplaceRequests(
     filterCourseUnitNames,
     requestTypeFilters[currentRequestTypeFilter],
     classesFilter,
@@ -156,29 +169,25 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
             <div ref={requestCardsContainerRef} className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
-                <>
-                  {
-                    <EmptyRequestGuard requests={requests}>
-                      {requests
-                        ?.filter((request): request is MarketplaceRequest => !isMyExchange(request))
-                        .map((request) => (
-                          <CommonRequestCard
-                            key={request?.id}
-                            request={request}
-                            hiddenRequests={hiddenRequests}
-                            setHiddenRequests={setHiddenRequests}
-                            setChosenRequest={setChosenRequest}
-                            chosenRequest={chosenRequest}
-                            type={request.type}
-                          >
-                            <RequestCard />
-                          </CommonRequestCard>
-                        ))}
-                      <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
-                    </EmptyRequestGuard>
-                  }
-                </>
+                <EmptyRequestGuard requests={requests}>
+                  {requests
+                    ?.filter((offer): offer is MarketplaceOffer => Boolean(offer?.id) && 'occurrenceId' in offer)
+                    .map((offer) => (
+                      <MarketplaceOfferCard
+                        key={offer.id}
+                        offer={offer}
+                        hiddenRequests={hiddenRequests}
+                        setHiddenRequests={setHiddenRequests}
+                        setChosenRequest={setChosenRequest}
+                        chosenRequest={chosenRequest}
+                        onClaimed={() => mutate()}
+                      />
+                    ))}
+                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                </EmptyRequestGuard>
               )}
             </div>
           </Tabs.Panel>
@@ -190,20 +199,26 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               classesFilterHook={[classesFilter, setClassesFilter]}
               setRequestStateFilter={setRequestStateFilter}
               stateFilterActive={true}
+              courseFiltersActive={false}
             />
             <div className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
-                <EmptyRequestGuard requests={requests}>
-                  {requests
-                    ?.filter(isMyExchange)
-                    .filter((request) => isRequestVisible(request, requestStateFilter))
-                    .map((request) => (
-                      <MyExchangeCard key={request.id} exchange={request} />
-                    ))}
-                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
-                </EmptyRequestGuard>
+                <>
+                  {error && <RequestErrorState onRetry={() => mutate()} />}
+                  <EmptyRequestGuard requests={requests}>
+                    {requests
+                      .filter(isMyExchange)
+                      .filter((request) => isRequestVisible(request, requestStateFilter))
+                      .map((request) => (
+                        <MyExchangeCard key={request.id} exchange={request} role="sent" onChanged={() => mutate()} />
+                      ))}
+                    <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                  </EmptyRequestGuard>
+                </>
               )}
             </div>
           </Tabs.Panel>
@@ -215,20 +230,31 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               classesFilterHook={[classesFilter, setClassesFilter]}
               setRequestStateFilter={setRequestStateFilter}
               stateFilterActive={true}
+              courseFiltersActive={false}
             />
             <div className="mt-4 flex flex-col gap-y-3">
               {isLoading ? (
                 <RequestCardSkeletons />
+              ) : error && requests.length === 0 ? (
+                <RequestErrorState onRetry={() => mutate()} />
               ) : (
-                <EmptyRequestGuard requests={requests}>
-                  {requests
-                    ?.filter(isMyExchange)
-                    .filter((request) => isRequestVisible(request, requestStateFilter))
-                    .map((request) => (
-                      <MyExchangeCard key={request.id} exchange={request} />
-                    ))}
-                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
-                </EmptyRequestGuard>
+                <>
+                  {error && <RequestErrorState onRetry={() => mutate()} />}
+                  <EmptyRequestGuard requests={requests}>
+                    {requests
+                      .filter(isMyExchange)
+                      .filter((request) => isRequestVisible(request, requestStateFilter))
+                      .map((request) => (
+                        <MyExchangeCard
+                          key={request.id}
+                          exchange={request}
+                          role="received"
+                          onChanged={() => mutate()}
+                        />
+                      ))}
+                    <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                  </EmptyRequestGuard>
+                </>
               )}
             </div>
           </Tabs.Panel>

@@ -220,8 +220,9 @@ const TabsItem = ({ children, asChild, onClick, onKeyDown, className, ...props }
       id={getItemId(id)}
       type="button"
       className={cn(
-        'focus-visible:ring-(length:--ring-width) relative flex cursor-pointer items-center justify-center gap-1.5 px-4 py-2 text-foreground/50 outline-none ring-ring transition hover:text-foreground data-selected:text-white ',
-        variant === 'pill' && 'rounded-xl',
+        'focus-visible:ring-(length:--ring-width) relative flex cursor-pointer items-center justify-center gap-1.5 px-4 py-2 text-foreground/50 outline-none ring-ring transition hover:text-foreground',
+        variant === 'pill' && 'rounded-xl data-selected:text-white',
+        variant === 'underline' && 'data-selected:text-foreground',
         variant === 'underline' && (orientation === 'horizontal' ? '-mb-px' : '-mr-px'),
         '[&>*:not([data-tab-indicator])]:z-10',
         className,
@@ -247,7 +248,7 @@ const TabsItem = ({ children, asChild, onClick, onKeyDown, className, ...props }
       }}
       {...props}
     >
-      {typeof children === 'string' ? <span>{children}</span> : children}
+      {asChild ? children : <span className="relative z-10">{children}</span>}
       {isSelected && (
         <motion.span
           data-tab-indicator="true"
@@ -276,7 +277,7 @@ const TabsPanels = ({ children, className, ...props }: TabsPanelsProps) => {
   const { tabs } = useTabsContext()
 
   return (
-    <div className={cn('has-focus-visible:ring-(length:--ring-width) ring-ring transition', className)} {...props}>
+    <div className={className} {...props}>
       {Children.map(children, (child, index) => (
         <PanelIndexContext value={index}>
           <PanelIdContext value={tabs[index]}>{child}</PanelIdContext>
@@ -310,7 +311,10 @@ const TabsPanel = ({ children, asChild, className, ...props }: TabsPanelProps) =
     <Comp
       id={getPanelId(id)}
       role="tabpanel"
-      className={cn('outline-none', className)}
+      className={cn(
+        'focus-visible:ring-(length:--ring-width) rounded-md ring-ring outline-none transition not-data-[selected]:hidden',
+        className,
+      )}
       aria-labelledby={getItemId(id)}
       aria-hidden={!isSelected}
       data-selected={isSelected || undefined}

@@ -33,6 +33,7 @@ bun run lint             # Lint both apps
 bun run lint:fix         # Lint + auto-fix
 bun run format           # Format both apps
 bun run format:check     # Check formatting only
+bun run env:check        # Verify generated env.d.ts files match .env.schema
 ```
 
 ### Backend (`apps/backend`)
@@ -46,7 +47,9 @@ bun run db:init          # Create tables on empty DB
 bun run db:seed          # Seed catalog only (truncates all tables)
 bun run db:seed:demo     # Seed catalog + demo data (truncates all tables)
 bun run db:sync          # Emit contract, apply migrations, advance ref, verify
+bun run catalog:ingest  # Upsert the scraper's v5 database.db into Postgres (non-destructive, production-safe)
 bun run catalog:sync-years # Repair CourseUnit.courseUnitYear from the fixture (non-destructive)
+bun run catalog:sync-classes --year 2026 # Fetch classes + weekly slots from Sigarra (prunes stale slots)
 bun run db:verify        # Verify live DB matches contract
 bun run db:studio        # Open Prisma Studio
 bun run migrate          # Apply pending migrations
@@ -172,6 +175,14 @@ Dependencies point inward. Domain must never import from Application, Interface,
 - Do not hand-roll `new Request(...)` or copy fixtures/config/user/session fakes into a route test. When a new catalog route group lands (`course-units`, `occurrences`), add its fixtures and fake repository to `support/catalog-test-utils.ts` and default it in `createCatalogApp()`; add new auth fakes to `support/auth-test-utils.ts`.
 - Call `registerCatalogAuthGuard` inside the file's `describe`; for an admin-only route also call `registerAdminGuard` (it asserts the `403`) and prove the allowed path with `createCatalogApp({ user: ADMIN })`.
 
+**Backend repository tests**:
+
+- Query and mutation semantics live in `tests/integration/` against real PostgreSQL: run `bun run test:db` (needs `bun run db:seed:demo`); the default `bun run test` skips them, and CI's `db-tests` job runs them.
+- Cover filters, joins, ordering, pagination, transactions/locks, rollback and cascades there — not only through route fakes.
+- A fake in `tests/interface/routes/support/` must not be the only owner of a repository rule. If the fake implements filtering, sorting, dedupe, joins or a state transition, the real rule needs DB coverage or the fake must stop implementing it.
+- Route tests assert HTTP behaviour and that the route forwards the right input; they do not re-prove the fake's query semantics.
+- Reuse the shared DB fixtures in `tests/integration/support/db-test-utils.ts` instead of hand-rolling setup.
+
 ```ts
 import { describe, expect, it } from 'bun:test'
 
@@ -191,6 +202,25 @@ describe('courses routes', () => {
   })
 })
 ```
+
+**Regression tests**: a bug fix that doesn't reproduce the bug first is only half a fix. Add a test that fails on the pre-fix commit and passes after, so the bug cannot come back.
+
+- Name it `regression #<issue>` — a nested `describe` when the whole case is the regression, or an `it('regression #<issue>: …')` title when one case in a suite is. Link the issue in a comment and keep the top-level `describe` named after the unit under test.
+- Keep it in the test's normal layer folder (`tests/domain`, `tests/application`, `tests/interface`, `tests/infrastructure`). `tests/regression/` is only for cross-cutting tests that boot the whole app, e.g. `tests/regression/frontend-integration.test.ts`.
+- Run the subset with `bun run test:regression`; `bun run test` still runs everything and is what CI runs. A run printing `0 pass` means the tag is missing or misspelled, and the command now exits non-zero in that case.
+
+### CI
+
+Pull request CI (`.github/workflows/codeanalysis.yaml`) classifies changed files first, then runs independent jobs in parallel:
+
+- `changes` — docs-only PRs skip the code jobs; drafts skip heavy jobs until ready for review.
+- `static` — `bun run env:check` (env.d.ts drift), backend/frontend/sigarra typechecks, `bun run lint` (includes the backend layer-boundary and `process.env` rules), and `bun run format:check`.
+- `unit` — backend test suite plus the `test:regression` zero-match guard.
+- `db-tests` — Postgres 16, replays committed migrations from an empty DB with `db:verify --strict`, seeds demo data, and runs `tests/integration`.
+- `prod-smoke` — builds the `backend-prod` Docker image and boots it against seeded Postgres with `NODE_ENV=production`, checking `/health`, auth protection, CORS, disabled dev login/OpenAPI docs, and non-root execution.
+- `sigarra.yaml` — separate path-filtered check that the generated SIGARRA SDK is up to date.
+
+The aggregate `ci-ok` job (displayed as the `Required` check) is the single required status in branch protection: it passes when jobs are skipped (docs-only or frontend-only PRs) and fails on any failure/cancellation. Deploy preview and CodeQL also skip draft/docs-only PRs where practical.
 
 ## State Management
 
@@ -252,7 +282,7 @@ cd apps/frontend && bun run dev   # Terminal 2
 - **Do NOT duplicate fixtures or fake repositories in route tests** — extend `tests/interface/routes/support/catalog-test-utils.ts` or `support/auth-test-utils.ts` instead
 - **Do NOT use `import.meta.env` for env vars in frontend** — use `ENV` from `varlock/env` for typed, validated access
 - **Do NOT read `process.env` in backend `src/`** — use `ENV` from `varlock/env` too. `.env.schema` plus the generated `apps/backend/src/env.d.ts` are the single source of truth, and `oxlint` rejects `process.env` there. `apps/backend/prisma.config.ts` is the only exception: it must load without `varlock run` so `bun run contract:emit` keeps working
-- **Do NOT edit `apps/backend/src/env.d.ts`** — generated by `varlock codegen` from `.env.schema`; edit the schema and let the load regenerate it
+- **Do NOT edit `apps/backend/src/env.d.ts` or `apps/frontend/src/env.d.ts`** — generated by `varlock codegen` from `.env.schema`; edit the schema then run `bun run env:check` to regenerate and verify the types
 - **Do NOT run `bun test` directly in the backend** — the test script runs under `varlock run` because app modules read the typed `ENV` at import time; `bun run test` is the supported entry point
 - **Do NOT modify `apps/backend/docs/endpoints.md` unless adding/changing routes** — it is the single source of truth for API documentation
 

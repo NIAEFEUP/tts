@@ -1,4 +1,4 @@
-name: Code analysis
+name: CI
 
 on:
   pull_request:
@@ -8,51 +8,103 @@ on:
       - beta
     types: [ready_for_review, synchronize, opened, reopened]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  checks:
+  changes:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    name: Typecheck & lint
+    name: Changes
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      backend: ${{ steps.filter.outputs.backend }}
+      docker: ${{ steps.filter.outputs.docker }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: actions/checkout@v7
         with:
-          bun-version: 1.4.1
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Cache dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+          changed="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
+          docs_only=true
+          backend=false
+          docker=false
 
-      # The Prisma contract (contract.json + contract.d.ts) is git-ignored and
-      # generated, so it must be emitted before anything that imports the client.
-      # `bun run typecheck` also does this, but making the step explicit keeps CI
-      # honest: the typecheck below always runs against the current contract.
-      - name: Emit Prisma contract
-        working-directory: apps/backend
-        run: bun run contract:emit
+          is_docs_file() {
+            local file="$1"
+            if [[ "$file" != */* && "$file" == *.md ]]; then return 0; fi
+            if [[ "$file" == docs/* ]]; then return 0; fi
+            if [[ "$file" == apps/backend/docs/* ]]; then return 0; fi
+            if [[ "$file" =~ ^apps/[^/]+/README\.md$ ]]; then return 0; fi
+            if [[ "$file" == .github/CONTRIBUTING.md ]]; then return 0; fi
+            if [[ "$file" == .github/pull_request_template.md ]]; then return 0; fi
+            if [[ "$file" == .github/ISSUE_TEMPLATE/* ]]; then return 0; fi
+            return 1
+          }
+
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+
+            if ! is_docs_file "$file"; then
+              docs_only=false
+            fi
+
+            case "$file" in
+              apps/backend/*|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) backend=true ;;
+            esac
+
+            case "$file" in
+              apps/backend/*|Dockerfile|.dockerignore|apps/frontend/package.json|bun.lock|package.json|tsconfig.base.json|.github/workflows/*|.github/actions/*|.github/scripts/*) docker=true ;;
+            esac
+          done <<< "$changed"
+
+          {
+            echo "docs_only=$docs_only"
+            echo "backend=$backend"
+            echo "docker=$docker"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "docs_only=$docs_only"
+          echo "backend=$backend"
+          echo "docker=$docker"
+
+  static:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    name: Lint & types
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
+
+      - name: Check generated env types are up to date
+        run: bun run env:check
 
       - name: Typecheck backend
         working-directory: apps/backend
         run: bun run typecheck
-
-      # The tests are the only thing that boots `createApp()`, so they are the
-      # only step that can catch runtime breakage — a module-resolution or
-      # wiring regression typechecks cleanly and still fails at boot. They
-      # need the generated contract, which the emit step above provides.
-      - name: Test backend
-        working-directory: apps/backend
-        run: bun run test
 
       - name: Typecheck frontend
         working-directory: apps/frontend
@@ -68,19 +120,127 @@ jobs:
       - name: Check formatting
         run: bun run format:check
 
-  # The default test suite uses in-memory repositories. This job exercises the
-  # Prisma-backed exchange repository against a seeded database, so the
-  # transactional duplicate/replace logic is covered too.
-  db-tests:
-    if: github.event.pull_request.draft == false
+  unit:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    name: Database tests
+    name: Unit
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
+
+      # The tests are the only thing that boots `createApp()`, so they are the
+      # only step that can catch runtime breakage — a module-resolution or
+      # wiring regression typechecks cleanly and still fails at boot. They
+      # need the generated contract, which the setup action provides.
+      - name: Test backend
+        working-directory: apps/backend
+        run: bun run test
+
+      - name: Run regression tests
+        working-directory: apps/backend
+        run: bun run test:regression
+
+  # The default test suite uses in-memory repositories. This job exercises the
+  # Prisma-backed repositories and other PostgreSQL-only rules under
+  # `tests/integration` against a seeded database. A second, initially empty
+  # database replays the committed migrations and verifies the result against
+  # the contract, so a schema edit without a matching migration (or a migration
+  # that no longer applies) fails here too.
+  db-tests:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    name: Database
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
+
+    services:
+      # Pull from a mirror: anonymous Docker Hub pulls from shared GitHub-hosted
+      # runner IPs intermittently fail with 429 Too Many Requests, which used to
+      # block this required check before any step ran. Pinned to the multi-arch
+      # index digest for postgres:16.
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: tts
+          POSTGRES_PASSWORD: tts
+          POSTGRES_DB: tts
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tts -d tts"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      # Empty database used only to replay `migrations/` from scratch.
+      postgres-migrations:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: tts
+          POSTGRES_PASSWORD: tts
+          POSTGRES_DB: tts
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U tts -d tts"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
+
+      # Applies every committed migration starting from an empty database; this
+      # path fails if a migration is missing, broken, or ends on a schema that
+      # disagrees with the current contract (checked by db:verify next).
+      - name: Apply committed migrations to an empty database
+        working-directory: apps/backend
+        env:
+          DATABASE_URL: postgresql://tts:tts@localhost:5433/tts
+        run: bun run migrate
+
+      - name: Verify migrated schema matches the contract
+        working-directory: apps/backend
+        env:
+          DATABASE_URL: postgresql://tts:tts@localhost:5433/tts
+        run: bun run db:verify -- --strict
+
+      - name: Initialize database
+        working-directory: apps/backend
+        run: bun run db:init
+
+      - name: Seed demo data
+        working-directory: apps/backend
+        run: bun run db:seed:demo
+
+      - name: Run database tests
+        working-directory: apps/backend
+        run: bun run test:db
+
+  prod-smoke:
+    needs: changes
+    if: github.event.pull_request.draft == false && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    name: Prod smoke
+    timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://tts:tts@localhost:5432/tts
 
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: tts
           POSTGRES_PASSWORD: tts
@@ -95,27 +255,23 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Set up backend
+        uses: ./.github/actions/setup-backend
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build production image
+        uses: docker/build-push-action@v7
         with:
-          bun-version: 1.4.1
-
-      - name: Cache dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Emit Prisma contract
-        working-directory: apps/backend
-        run: bun run contract:emit
+          context: .
+          target: backend-prod
+          tags: tts-be:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Initialize database
         working-directory: apps/backend
@@ -125,6 +281,55 @@ jobs:
         working-directory: apps/backend
         run: bun run db:seed:demo
 
-      - name: Run database tests
-        working-directory: apps/backend
-        run: bun run test:db
+      - name: Run production container
+        run: |
+          docker run -d --name tts-be \
+            --network host \
+            -e NODE_ENV=production \
+            -e PORT=3000 \
+            -e PUBLIC_API_PREFIX=/api \
+            -e DATABASE_URL=postgresql://tts:tts@localhost:5432/tts \
+            -e FRONTEND_URL=https://tts.example.test \
+            -e ALLOWED_ORIGINS=https://tts.example.test \
+            -e COOKIE_SECURE=true \
+            -e DEV_LOGIN_ENABLED=true \
+            -e OIDC_CLIENT_ID= \
+            -e OIDC_CLIENT_SECRET= \
+            tts-be:ci
+
+      - name: Smoke test production container
+        env:
+          ALLOWED_ORIGIN: https://tts.example.test
+        run: bash .github/scripts/prod-smoke.sh
+
+      - name: Check container runs as non-root
+        run: |
+          uid="$(docker exec tts-be id -u)"
+          if [ "$uid" = "0" ]; then
+            echo "::error::Production container is running as root"
+            exit 1
+          fi
+          echo "container uid: $uid"
+
+      - name: Dump container logs
+        if: failure()
+        run: docker logs tts-be || true
+
+      - name: Stop container
+        if: always()
+        run: docker rm -f tts-be || true
+
+  ci-ok:
+    if: always() && github.event.pull_request.draft == false
+    needs: [changes, static, unit, db-tests, prod-smoke]
+    runs-on: ubuntu-latest
+    name: Required
+    timeout-minutes: 5
+
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+      - name: All required jobs passed or were skipped
+        run: echo "CI gate passed"

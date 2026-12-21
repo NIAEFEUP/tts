@@ -121,6 +121,8 @@ export type CreateRequestCardMetadata = {
 export type CreateRequestData = {
   courseUnitId: number
   courseUnitName: string
+  courseUnitAcronym: string
+  classIdRequesterGoesFrom?: number
   classNameRequesterGoesFrom: string
   classNameRequesterGoesTo: string
   other_student?: Student
@@ -138,6 +140,10 @@ export type MarketplaceRequest = {
   accepted: boolean
   admin_state: string
   canceled: boolean
+}
+
+export type V1MarketplaceRequest = Omit<MarketplaceRequest, 'id'> & {
+  id: string
 }
 
 export type DirectExchangeRequest = {

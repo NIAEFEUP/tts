@@ -1,0 +1,365 @@
+import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
+import { Temporal } from 'temporal-polyfill'
+
+import { db } from '@/infrastructure/database/prisma'
+import { createExchangePeriodsRepository } from '@/infrastructure/database/repositories/prisma-exchange-periods.repository'
+
+import {
+  createTestUsers,
+  deleteTestUsers,
+  describeDb,
+  listOccurrenceDetails,
+  listOccurrenceRows,
+  type OccurrenceDetails,
+  type OccurrenceKey,
+} from './support/db-test-utils'
+
+// Exercises the real Prisma implementation of the exchange-period writes.
+// Needs a seeded PostgreSQL database; run with `bun run test:db`.
+const USER_ID = '900300001'
+
+type Window = { startsAt: Date; endsAt: Date }
+
+const window = (startsAt: string, endsAt: string): Window => ({
+  startsAt: new Date(startsAt),
+  endsAt: new Date(endsAt),
+})
+
+// Far-future windows keep the suite away from the demo periods (2026) and
+// from each other. Every one is cleaned up by exact bounds, so an interrupted
+// run cannot leak rows into the next one.
+const PRIMARY = window('2035-03-01T00:00:00Z', '2035-03-10T00:00:00Z')
+const INSIDE_PRIMARY = window('2035-03-02T00:00:00Z', '2035-03-09T00:00:00Z')
+const SECOND = window('2035-03-20T00:00:00Z', '2035-03-31T00:00:00Z')
+const BETWEEN = window('2035-03-11T00:00:00Z', '2035-03-15T00:00:00Z')
+const OVERLAPS_SECOND = window('2035-03-15T00:00:00Z', '2035-03-25T00:00:00Z')
+const NEXT = window('2035-04-01T00:00:00Z', '2035-04-15T00:00:00Z')
+const PENDING = window('2035-05-01T00:00:00Z', '2035-05-31T00:00:00Z')
+const COVERS_PENDING = window('2035-05-05T00:00:00Z', '2035-06-15T00:00:00Z')
+const EXCLUDES_PENDING = window('2035-06-01T00:00:00Z', '2035-06-15T00:00:00Z')
+
+const TEST_WINDOWS = [
+  PRIMARY,
+  INSIDE_PRIMARY,
+  SECOND,
+  BETWEEN,
+  OVERLAPS_SECOND,
+  NEXT,
+  PENDING,
+  COVERS_PENDING,
+  EXCLUDES_PENDING,
+]
+
+const instant = (date: Date) => Temporal.Instant.fromEpochMilliseconds(date.getTime())
+
+describeDb('exchange period repository writes against the database', () => {
+  const periods = createExchangePeriodsRepository({ db })
+  let occurrence: OccurrenceDetails
+  let otherOccurrence: OccurrenceDetails
+  let courseId: number
+  let courseOccurrences: OccurrenceKey[]
+  let missingCourseId: number
+
+  beforeAll(async () => {
+    const details = await listOccurrenceDetails()
+
+    const [first, second] = details
+    if (!first || !second) throw new Error('Run `bun run db:seed:demo` before the database tests')
+    occurrence = first
+    otherOccurrence = second
+
+    // Course fan-out writes one period per occurrence row, so count every
+    // (id, year) row — including the same Sigarra id in another year.
+    const occurrenceRows = await listOccurrenceRows()
+    const byCourse = new Map<number, OccurrenceKey[]>()
+    for (const row of occurrenceRows) {
+      const assigned = byCourse.get(row.courseId)
+      const key = { id: row.id, year: row.year }
+      if (assigned) assigned.push(key)
+      else byCourse.set(row.courseId, [key])
+    }
+
+    const courseEntry = [...byCourse.entries()].find(([, rows]) => rows.length >= 2)
+    if (!courseEntry) throw new Error('Seed a demo course with at least two occurrences')
+    courseId = courseEntry[0]
+    courseOccurrences = courseEntry[1]
+
+    let candidate = 1
+    while (byCourse.has(candidate)) candidate++
+    missingCourseId = candidate
+  })
+
+  beforeEach(async () => {
+    await deleteTestPeriods()
+    await db.orm.public.EnrollmentRequest.where({ userId: USER_ID }).deleteAll()
+    await db.orm.public.User.where({ id: USER_ID }).deleteAll()
+    await createTestUsers([{ id: USER_ID, name: 'Exchange Period Test' }])
+  })
+
+  afterAll(async () => {
+    await deleteTestPeriods()
+    await db.orm.public.EnrollmentRequest.where({ userId: USER_ID }).deleteAll()
+    await deleteTestUsers([USER_ID])
+  })
+
+  async function deleteTestPeriods(): Promise<void> {
+    for (const bounds of TEST_WINDOWS) {
+      await db.orm.public.ExchangePeriod.where({
+        startsAt: instant(bounds.startsAt),
+        endsAt: instant(bounds.endsAt),
+      }).deleteAll()
+    }
+  }
+
+  async function addPendingRequest(target: OccurrenceDetails, createdAt: Date): Promise<void> {
+    const request = await db.orm.public.EnrollmentRequest.create({
+      userId: USER_ID,
+      status: 'PENDING',
+      adminState: 'UNTREATED',
+      createdAt: instant(createdAt),
+    })
+    await db.orm.public.EnrollmentRequestOption.createAll([
+      {
+        requestId: request.id,
+        occurrenceId: target.id,
+        occurrenceYear: target.year,
+        enrolling: true,
+      },
+    ])
+  }
+
+  it('creates a period for an existing occurrence', async () => {
+    const result = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+
+    expect(result.kind).toBe('created')
+    if (result.kind !== 'created') return
+    expect(result.period).toMatchObject({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      startsAt: PRIMARY.startsAt,
+      endsAt: PRIMARY.endsAt,
+    })
+    expect(await periods.findByOccurrence(occurrence.id, occurrence.year)).toContainEqual(result.period)
+  })
+
+  it('answers not-found for an occurrence that does not exist', async () => {
+    expect(
+      await periods.create({
+        occurrenceId: 2147483647,
+        occurrenceYear: 2035,
+        ...PRIMARY,
+      }),
+    ).toEqual({ kind: 'not-found' })
+  })
+
+  it('rejects an overlapping period', async () => {
+    const first = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    expect(first.kind).toBe('created')
+
+    expect(
+      await periods.create({
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        ...INSIDE_PRIMARY,
+      }),
+    ).toEqual({ kind: 'overlap' })
+  })
+
+  it('updates a period without treating itself as an overlap', async () => {
+    const created = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+
+    const result = await periods.update({
+      id: created.period.id,
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...INSIDE_PRIMARY,
+    })
+
+    expect(result.kind).toBe('updated')
+    if (result.kind !== 'updated') return
+    expect(result.period).toMatchObject({
+      id: created.period.id,
+      startsAt: INSIDE_PRIMARY.startsAt,
+      endsAt: INSIDE_PRIMARY.endsAt,
+    })
+  })
+
+  it('answers not-found when the period id and occurrence do not match', async () => {
+    const created = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+
+    expect(
+      await periods.update({
+        id: created.period.id,
+        occurrenceId: otherOccurrence.id,
+        occurrenceYear: otherOccurrence.year,
+        ...NEXT,
+      }),
+    ).toEqual({ kind: 'not-found' })
+  })
+
+  it('rejects an update that overlaps another period of the occurrence', async () => {
+    const first = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    const second = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...SECOND,
+    })
+    if (first.kind !== 'created' || second.kind !== 'created') {
+      throw new Error('both creates should succeed')
+    }
+
+    expect(
+      await periods.update({
+        id: first.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        ...OVERLAPS_SECOND,
+      }),
+    ).toEqual({ kind: 'overlap' })
+
+    // A window that fits between the two periods still updates.
+    expect(
+      await periods.update({
+        id: first.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        ...BETWEEN,
+      }),
+    ).toMatchObject({ kind: 'updated', period: { startsAt: BETWEEN.startsAt, endsAt: BETWEEN.endsAt } })
+  })
+
+  it('protects a period backed by a pending enrollment request', async () => {
+    const created = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PENDING,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+    await addPendingRequest(occurrence, new Date('2035-05-10T00:00:00Z'))
+
+    expect(
+      await periods.update({
+        id: created.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        ...EXCLUDES_PENDING,
+      }),
+    ).toEqual({ kind: 'pending-requests' })
+
+    // Moving the end while still covering the request is allowed.
+    expect(
+      await periods.update({
+        id: created.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        ...COVERS_PENDING,
+      }),
+    ).toMatchObject({ kind: 'updated', period: { endsAt: COVERS_PENDING.endsAt } })
+
+    expect(
+      await periods.delete({
+        id: created.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+      }),
+    ).toEqual({ kind: 'pending-requests' })
+  })
+
+  it('deletes a period without pending requests', async () => {
+    const created = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+
+    expect(
+      await periods.delete({
+        id: created.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+      }),
+    ).toMatchObject({ kind: 'deleted', period: { id: created.period.id } })
+
+    expect(await periods.findById(created.period.id)).toBeNull()
+  })
+
+  it('answers not-found when deleting a period that does not match the occurrence', async () => {
+    const created = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+
+    expect(
+      await periods.delete({
+        id: created.period.id,
+        occurrenceId: otherOccurrence.id,
+        occurrenceYear: otherOccurrence.year,
+      }),
+    ).toEqual({ kind: 'not-found' })
+  })
+
+  it('opens one period per occurrence of a course', async () => {
+    const result = await periods.createForCourse({ courseId, ...PRIMARY })
+
+    expect(result.kind).toBe('created')
+    if (result.kind !== 'created') return
+    expect(result.periods).toHaveLength(courseOccurrences.length)
+    expect(result.periods.map((period) => [period.occurrenceId, period.occurrenceYear])).toEqual(
+      expect.arrayContaining(courseOccurrences.map((row) => [row.id, row.year])),
+    )
+  })
+
+  it('rejects a course window that overlaps one occurrence and creates nothing', async () => {
+    const firstOccurrence = courseOccurrences[0]!
+    const created = await periods.create({
+      occurrenceId: firstOccurrence.id,
+      occurrenceYear: firstOccurrence.year,
+      ...PRIMARY,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+
+    expect(await periods.createForCourse({ courseId, ...INSIDE_PRIMARY })).toEqual({
+      kind: 'overlap',
+      occurrenceId: firstOccurrence.id,
+      occurrenceYear: firstOccurrence.year,
+    })
+
+    const insideRows = await db.orm.public.ExchangePeriod.where({
+      startsAt: instant(INSIDE_PRIMARY.startsAt),
+      endsAt: instant(INSIDE_PRIMARY.endsAt),
+    }).all()
+    expect(insideRows).toEqual([])
+  })
+
+  it('creates no periods for a course without occurrences', async () => {
+    expect(await periods.createForCourse({ courseId: missingCourseId, ...PRIMARY })).toEqual({
+      kind: 'created',
+      periods: [],
+    })
+  })
+})
