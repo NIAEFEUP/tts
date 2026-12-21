@@ -1,3 +1,5 @@
+import { and, or } from '@prisma/orm-postgres/orm-client'
+
 import type {
   AdminExchangeCycleSummary,
   AdminExchangeDecision,
@@ -131,9 +133,16 @@ async function loadScopedRequests(db: DbLike, adminUserId: string): Promise<Scop
   if (occurrences === null) return null
 
   const byKey = new Map(occurrences.map((occurrence) => [`${occurrence.id}:${occurrence.year}`, occurrence]))
-  const scopedIds = [...new Set(occurrences.map((occurrence) => occurrence.id))]
 
-  const rows = await db.orm.public.ExchangeRequest.where((request) => request.occurrenceId.in(scopedIds))
+  // Sigarra reuses occurrence ids across years, so scoping by id alone would
+  // load offers from years the admin does not administer.
+  const rows = await db.orm.public.ExchangeRequest.where((request) =>
+    or(
+      ...occurrences.map((occurrence) =>
+        and(request.occurrenceId.eq(occurrence.id), request.occurrenceYear.eq(occurrence.year)),
+      ),
+    ),
+  )
     .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
     .include('creator', (creator) => creator.select('id', 'name'))
     .include('cycles', (sources) =>
@@ -256,7 +265,7 @@ async function lockScopedDecisionCycle(
 
   const live = await lockLiveCycle(db, offer.id)
   if (!live) return { kind: 'no-pending-cycle' }
-  if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: expectedCycleId }
+  if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: live.id }
 
   const cycle = await db.orm.public.ExchangeCycle.where({ id: live.id }).select('status', 'adminState').first()
   if (!cycle || cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }

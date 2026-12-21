@@ -285,6 +285,64 @@ describeDb('admin exchange repository against the database', () => {
     expect(page.requests[1]?.cycle).toBeNull()
   })
 
+  it('regression #874: ignores offers whose occurrence id is reused in an unscoped year', async () => {
+    const original = await db.orm.public.Occurrence.where({
+      id: primaryOccurrence.id,
+      year: primaryOccurrence.year,
+    })
+      .select('courseUnitId', 'courseId', 'semester', 'ects', 'url', 'hash')
+      .first()
+    if (!original) throw new Error('The scoped occurrence is missing from the seeded catalog')
+
+    const years = await db.orm.public.Occurrence.where({ id: primaryOccurrence.id }).select('year').all()
+    const reusedYear = Math.max(primaryOccurrence.year, ...years.map((row) => row.year)) + 1
+    await db.orm.public.Occurrence.create({
+      id: primaryOccurrence.id,
+      year: reusedYear,
+      courseUnitId: original.courseUnitId,
+      courseId: original.courseId,
+      semester: original.semester === 1 ? 2 : 1,
+      ects: original.ects,
+      url: original.url,
+      hash: original.hash,
+    })
+    const reusedClasses = await db.orm.public.Class.createAll([
+      { occurrenceId: primaryOccurrence.id, occurrenceYear: reusedYear, name: `Admin Reused A ${reusedYear}` },
+      { occurrenceId: primaryOccurrence.id, occurrenceYear: reusedYear, name: `Admin Reused B ${reusedYear}` },
+    ])
+    const reusedClassIds = reusedClasses.map((classRow) => classRow.id)
+
+    try {
+      await addOffer({
+        id: 'in-scope',
+        occurrence: primaryOccurrence,
+        fromClassId: primaryClasses[0]!.id,
+        toClassId: primaryClasses[1]!.id,
+        createdAt: '2026-01-01T00:00:00Z',
+      })
+      await addOffer({
+        id: 'reused-id-out-of-scope',
+        occurrence: { ...primaryOccurrence, year: reusedYear },
+        fromClassId: reusedClassIds[0]!,
+        toClassId: reusedClassIds[1]!,
+        createdAt: '2026-01-02T00:00:00Z',
+      })
+
+      expect(idsOf(await repository.findForAdmin(ADMIN_ID, filters()))).toEqual(['in-scope'])
+      expect(await repository.getStatisticsForAdmin(ADMIN_ID)).toMatchObject({
+        total: 1,
+        byType: { DIRECT: 0, MARKETPLACE: 1, URGENT: 0 },
+      })
+      expect(marketplaceIdsOf(await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters()))).toEqual([
+        'in-scope',
+      ])
+    } finally {
+      await deleteTestOffers()
+      await db.orm.public.Class.where((classRow) => classRow.id.in(reusedClassIds)).deleteAll()
+      await db.orm.public.Occurrence.where({ id: primaryOccurrence.id, year: reusedYear }).deleteAll()
+    }
+  })
+
   it('filters by offer state, admin state, course and curricular year', async () => {
     await addOffer({
       id: 'direct-open',
@@ -735,6 +793,7 @@ describeDb('admin exchange repository against the database', () => {
 
     const originalTransaction = db.transaction.bind(db)
     let swapped = false
+    let replacementCycleId: string | undefined
     ;(db as unknown as { transaction: typeof db.transaction }).transaction = (async (fn: (tx: any) => Promise<any>) => {
       if (!swapped) {
         swapped = true
@@ -748,6 +807,7 @@ describeDb('admin exchange repository against the database', () => {
           adminState: 'UNTREATED',
           origin: 'DIRECT',
         })
+        replacementCycleId = replacement.id
         await db.orm.public.ExchangeCycleSource.create({ cycleId: replacement.id, requestId: 'cycle-changed' })
         await db.orm.public.ExchangeParticipant.createAll([
           { cycleId: replacement.id, userId: CREATOR_ID },
@@ -784,7 +844,8 @@ describeDb('admin exchange repository against the database', () => {
       ;(db as unknown as { transaction: typeof db.transaction }).transaction = originalTransaction
     }
 
-    expect(cycleChanged).toMatchObject({ kind: 'cycle-changed' })
+    expect(replacementCycleId).toBeDefined()
+    expect(cycleChanged).toEqual({ kind: 'cycle-changed', cycleId: replacementCycleId })
 
     const creatorEnrollments = await db.orm.public.Enrollment.where({ userId: CREATOR_ID })
       .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
