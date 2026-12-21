@@ -17,6 +17,7 @@ import { findExchangePermutationViolation } from '@/domain/services/exchange-per
  * `409`, and the remaining kinds to `400`.
  */
 export type MaterialiseCycleFailure =
+  | { kind: 'forbidden' }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
   | { kind: 'already-materialised' }
@@ -125,11 +126,14 @@ export function createMaterialiseCycle(deps: {
       offerId: input.offerId,
       secondParticipantId: input.secondParticipantId,
       origin: input.origin,
+      ...(input.adminUserId !== undefined ? { adminUserId: input.adminUserId } : {}),
     })
 
     switch (outcome.kind) {
       case 'created':
         return { kind: 'ok', cycle: outcome.cycle }
+      case 'forbidden':
+        return { kind: 'forbidden' }
       case 'offer-not-found':
         return { kind: 'offer-not-found' }
       case 'cycle-already-exists':

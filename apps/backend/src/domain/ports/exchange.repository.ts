@@ -206,11 +206,14 @@ export type MaterialiseCycleRequest = {
   offerId: string
   secondParticipantId: string
   origin: MaterialiseCycleOrigin
+  /** Admin assignment: scope and role are re-checked under the write lock. */
+  adminUserId?: string
 }
 
 /** What the write transaction produced, or why it left every row untouched. */
 export type MaterialiseCycleOutcome =
   | { kind: 'created'; cycle: ExchangeCycle }
+  | { kind: 'forbidden' }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
   /**
@@ -236,7 +239,7 @@ export type CancelOfferOutcome =
   | { kind: 'cancelled'; offer: ExchangeRequest }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-closed'; status: Extract<ExchangeOfferStatus, 'CANCELLED' | 'EXPIRED'> }
-  /** Every participant already accepted, so the swap can no longer be cancelled. */
+  /** Every participant already accepted or an admin approved it, so the swap can no longer be cancelled. */
   | { kind: 'cycle-accepted' }
 
 /** Cancels the offer's live cycle only; `reason` lands on every cancelled item's `statusReason`. */
@@ -259,7 +262,7 @@ export type WithdrawClaimOutcome =
   /** The claim was withdrawn or replaced since the caller read the offer. */
   | { kind: 'claim-changed' }
   | { kind: 'no-live-cycle' }
-  /** Every participant already accepted, so the swap can no longer be withdrawn. */
+  /** Every participant already accepted or an admin approved it, so the swap can no longer be withdrawn. */
   | { kind: 'cycle-accepted' }
 
 /** A participant accepting their side of the offer's live cycle. */
@@ -324,7 +327,7 @@ export type RevalidateCycleOutcome =
   | { kind: 'no-live-cycle' }
   /** The live cycle is no longer the one the caller read, so nothing was written. */
   | { kind: 'cycle-changed' }
-  /** Every participant already accepted, so the swap can no longer be invalidated. */
+  /** Every participant already accepted or an admin approved it, so the swap can no longer be invalidated. */
   | { kind: 'cycle-accepted' }
 
 export type ExchangeRepository = {

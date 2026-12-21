@@ -109,9 +109,16 @@ export async function listClasses(): Promise<ClassRow[]> {
 
 /** Rows for the `User` table; tests use unique ids they delete in `afterAll`. */
 export async function createTestUsers(
-  users: Array<{ id: string; name: string; email?: string | null }>,
+  users: Array<{ id: string; name: string; email?: string | null; role?: 'USER' | 'ADMIN' | 'SUPERUSER' }>,
 ): Promise<void> {
-  await db.orm.public.User.createAll(users.map((user) => ({ id: user.id, name: user.name, email: user.email ?? null })))
+  await db.orm.public.User.createAll(
+    users.map((user) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email ?? null,
+      ...(user.role !== undefined ? { role: user.role } : {}),
+    })),
+  )
 }
 
 /**

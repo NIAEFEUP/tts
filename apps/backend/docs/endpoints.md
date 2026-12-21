@@ -1393,12 +1393,12 @@ creator or an admin may cancel any offer; the recipient of a `DIRECT` exchange
 may also cancel (decline) it. A claimer/assignee of a `MARKETPLACE` or `URGENT`
 offer gets `403`. No row is deleted: everything ends with a `CANCELLED` status.
 
-| Offer state                 | Result                                                  |
-| --------------------------- | ------------------------------------------------------- |
-| `OPEN`                      | offer → `CANCELLED`                                     |
-| `MATCHED`, cycle `PENDING`  | cycle and every item → `CANCELLED`; offer → `CANCELLED` |
-| `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
-| `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
+| Offer state                                           | Result                                                  |
+| ----------------------------------------------------- | ------------------------------------------------------- |
+| `OPEN`                                                | offer → `CANCELLED`                                     |
+| `MATCHED`, cycle `PENDING`                            | cycle and every item → `CANCELLED`; offer → `CANCELLED` |
+| `MATCHED`, cycle `ACCEPTED` or `adminState` `TREATED` | `409 cycle-accepted`                                    |
+| `CANCELLED` / `EXPIRED`                               | `409 offer-closed`                                      |
 
 Each cancelled item gets a `statusReason`: `Cancelled by the offer creator`,
 `Cancelled by the direct exchange recipient` or `Cancelled by an admin`.
@@ -1437,12 +1437,12 @@ claimer, the creator or an admin may withdraw; anyone else gets `403`. No row
 is deleted: the old cycle and its items stay as `CANCELLED`. To cancel the
 offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
 
-| Offer state                      | Result                                             |
-| -------------------------------- | -------------------------------------------------- |
-| `DIRECT` (any state)             | `409 direct-exchange` (cancel it instead)          |
-| `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
-| `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
-| `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
+| Offer state                                           | Result                                             |
+| ----------------------------------------------------- | -------------------------------------------------- |
+| `DIRECT` (any state)                                  | `409 direct-exchange` (cancel it instead)          |
+| `MATCHED`, cycle `PENDING`                            | cycle and every item → `CANCELLED`; offer → `OPEN` |
+| `MATCHED`, cycle `ACCEPTED` or `adminState` `TREATED` | `409 cycle-accepted`                               |
+| `OPEN` / `CANCELLED` / `EXPIRED`                      | `409 no-pending-cycle`                             |
 
 A direct exchange has no claim: its creator, target or an admin gets
 `409 direct-exchange`, and anyone else still gets `403`. For the other offer
@@ -1766,15 +1766,15 @@ The student UI and the admin panel each decide what to show and what to block.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                                                                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                                                                          |
-| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                  |
-| `404`  | `not-found`                                                                                                                                                             |
-| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted) |
+| Status | Code(s)                                                                                                                                                                                      |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                                                                               |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                                       |
+| `404`  | `not-found`                                                                                                                                                                                  |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted or an admin approved) |
 
 Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
-swap can no longer be invalidated and answers `cycle-accepted`.
+or admin-approved swap can no longer be invalidated and answers `cycle-accepted`.
 
 Legacy mapping:
 
@@ -1794,34 +1794,209 @@ Legacy mapping:
 
 ## 10. Admin exchange operations
 
-| Method | Path                                        | Auth  | Purpose                               |
-| ------ | ------------------------------------------- | ----- | ------------------------------------- |
-| `GET`  | `/admin/exchanges`                          | admin | All exchange requests (admin scoped)  |
-| `GET`  | `/admin/exchanges/statistics`               | admin | Dashboard statistics                  |
-| `POST` | `/admin/exchanges/:id/accept`               | admin | Approve request                       |
-| `POST` | `/admin/exchanges/:id/reject`               | admin | Reject request                        |
-| `POST` | `/admin/exchanges/:id/awaiting-information` | admin | Mark as awaiting information          |
-| `POST` | `/admin/exchanges/:id/assign`               | admin | Assign an URGENT request to a student |
-| `GET`  | `/admin/marketplace`                        | admin | Marketplace admin view                |
+All paths are relative to `/v1`. Every route requires an authenticated `ADMIN`
+or `SUPERUSER`; anonymous callers get `401 unauthorized` and a signed-in `USER`
+gets `403 forbidden`. Scope comes from `AdminCourse` / `AdminOccurrence` rows,
+and an occurrence is matched by both `id` and `year`. The read endpoints answer
+with empty data when the admin has no scope. A decision must cover the offer's
+occurrence and every occurrence in its cycle's moves; any occurrence outside
+the admin's scope answers `403 forbidden`. Assignment checks the offer's
+occurrence.
+
+> **Post-#966 model.** `ExchangeRequest` is an **offer** and carries
+> `ExchangeOfferStatus` (`OPEN | MATCHED | CANCELLED | EXPIRED`). A claimed or
+> assigned offer owns an `ExchangeCycle`, which owns the `ExchangeItem` moves
+> and the `adminState` decision. An unclaimed offer has no cycle and therefore
+> no admin state.
+
+| Method | Path                                        | Auth  | Purpose                              |
+| ------ | ------------------------------------------- | ----- | ------------------------------------ |
+| `GET`  | `/admin/exchanges`                          | admin | Scoped list of exchange offers       |
+| `GET`  | `/admin/exchanges/statistics`               | admin | Dashboard statistics                 |
+| `GET`  | `/admin/exchanges/marketplace`              | admin | Scoped marketplace admin view        |
+| `POST` | `/admin/exchanges/:id/accept`               | admin | Approve a pending cycle              |
+| `POST` | `/admin/exchanges/:id/reject`               | admin | Reject a pending cycle               |
+| `POST` | `/admin/exchanges/:id/awaiting-information` | admin | Mark a cycle as awaiting information |
+| `POST` | `/admin/exchanges/:id/assign`               | admin | Assign an URGENT offer to a student  |
 
 ### `GET /admin/exchanges` — query params
 
 - `type` — `DIRECT` | `MARKETPLACE` | `URGENT`
-- `status` — `PENDING` | `ACCEPTED` | `CANCELLED`
-- `adminState` — `UNTREATED` | `TREATED` | `REJECTED` | `AWAITING_INFORMATION`
-- `page` / `page_size`
-- `activeCourse`, `activeCurricularYear`, `activeStates` — admin filters
+- `status` — offer lifecycle: `OPEN` | `MATCHED` | `CANCELLED` | `EXPIRED`
+- `adminState` — `UNTREATED` | `TREATED` | `REJECTED` | `AWAITING_INFORMATION`;
+  an offer without a cycle has no admin state and is excluded by this filter
+- `page` — positive page number (default `1`)
+- `page_size` — rows per page, `1`–`100` (default `20`)
+- `activeCourse` — keep offers of this course id
+- `activeCurricularYear` — keep offers of this curricular year
+- `activeStates` — case-insensitive, comma-separated admin states; unknown
+  values answer `400 invalid-active-states` instead of matching nothing
+
+A value outside a schema shape answers `422 validation-error`.
+
+### `GET /admin/exchanges` — response
+
+```json
+{
+  "requests": [
+    {
+      "id": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+      "creatorId": "202303999",
+      "creatorName": "Diogo Alves",
+      "targetUserId": "202304123",
+      "type": "URGENT",
+      "status": "MATCHED",
+      "message": "Overlapping mandatory lab",
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "createdAt": "2026-11-23T16:06:41.910Z",
+      "updatedAt": "2026-11-24T09:12:00.000Z",
+      "cycle": {
+        "id": "0c8d4e1c-7f36-4cb5-b0d6-5b0a8e7e1234",
+        "status": "PENDING",
+        "adminState": "UNTREATED",
+        "origin": "URGENT",
+        "itemCount": 2,
+        "acceptedItemCount": 0,
+        "invalidItemCount": 0,
+        "lastValidatedAt": null,
+        "createdAt": "2026-11-24T09:12:00.000Z",
+        "updatedAt": "2026-11-24T09:12:00.000Z"
+      }
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+`cycle` is `null` until the offer is claimed or assigned. `itemCount` is the
+number of moves in the cycle; `acceptedItemCount` and `invalidItemCount` count
+`ExchangeItem` rows in `ACCEPTED` and `INVALID`. Dates are ISO strings. Results
+are newest first (`createdAt`, then `id`); `totalPages` is `0` when no offers
+match the filters.
+
+### `GET /admin/exchanges/statistics` — response
+
+```json
+{
+  "total": 12,
+  "byType": { "DIRECT": 2, "MARKETPLACE": 8, "URGENT": 2 },
+  "byAdminState": { "UNTREATED": 4, "TREATED": 3, "REJECTED": 1, "AWAITING_INFORMATION": 2 }
+}
+```
+
+`total` and `byType` count every scoped offer. `byAdminState` counts only
+offers that have a cycle, so its values can sum to less than `total`: an `OPEN`
+offer is still awaiting a claim or assignment and has no decision to count.
+
+### `GET /admin/exchanges/marketplace` — query params and response
+
+The scoped counterpart of `GET /exchanges`. It lists only `MARKETPLACE` offers
+inside the admin's scope; `status` is optional and omitting it includes all
+offer statuses. `page`, `page_size`, `activeCourse`, `activeCurricularYear` and
+`activeStates` behave as on `GET /admin/exchanges`.
+
+```json
+{
+  "offers": [
+    {
+      "id": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+      "creatorId": "202303999",
+      "creatorName": "Diogo Alves",
+      "targetUserId": null,
+      "status": "OPEN",
+      "adminState": null,
+      "occurrenceId": 586982,
+      "occurrenceYear": 2026,
+      "fromClassId": 6,
+      "toClassId": 5,
+      "createdAt": "2026-11-23T16:06:41.910Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+There is no `type` field because every row is a marketplace offer. `adminState`
+is `null` until the offer has a cycle.
+
+### `POST /admin/exchanges/:id/accept` and the other decisions
+
+These routes take no body. The `:id` is an **offer** id; the decision is
+recorded on that offer's cycle. All three answer `200` with the full cycle in
+the [`POST /exchanges/:id/claim` response shape](#post-exchangesidclaim--response).
+
+- `accept` revalidates every move against the participants' current
+  `fromClass` enrollments. It is all-or-nothing: if any move no longer holds,
+  nothing is written. On success it moves every participant's `Enrollment` rows
+  and sets the cycle's `adminState` to `TREATED`.
+- `reject` sets `adminState` to `REJECTED`; `awaiting-information` sets it to
+  `AWAITING_INFORMATION`. Both are state-only: they write no enrollments and
+  change no `ExchangeItem` rows.
+- `TREATED` and `REJECTED` are final. `AWAITING_INFORMATION` can be decided
+  again. An offer with no live cycle is not decidable.
+
+| Status | Code                | Meaning                                                              |
+| ------ | ------------------- | -------------------------------------------------------------------- |
+| `401`  | `unauthorized`      | No valid session                                                     |
+| `403`  | `forbidden`         | Signed-in non-admin, or offer outside the admin's scope              |
+| `404`  | `not-found`         | No such offer                                                        |
+| `409`  | `admin-state-final` | The cycle is already `TREATED` or `REJECTED`                         |
+| `409`  | `no-pending-cycle`  | The offer has no live cycle (unclaimed or cancelled)                 |
+| `409`  | `claim-changed`     | A concurrent claim replaced the cycle the admin was deciding on      |
+| `409`  | `invalid-items`     | Revalidation failed; the message names the moves that no longer hold |
+| `422`  | `validation-error`  | Malformed `:id`                                                      |
+
+### `POST /admin/exchanges/:id/assign` — body and response
+
+Assigns an in-scope `URGENT` offer to a student. The offer must still be `OPEN`;
+the student must exist, must not be the offer's creator, and must be enrolled in
+the class the offer asks for. The creator must still hold the class they offer
+to leave.
+
+```json
+{ "studentId": "202304123" }
+```
+
+The admin layer only validates scope and assignability. Cycle creation is
+delegated to the same `createMaterialiseCycle` use case a marketplace claim
+uses, with `origin: URGENT`: the offer becomes `MATCHED`, its `targetUserId` is
+the assigned student, and the new `PENDING` cycle is returned as `201` in the
+[claim response shape](#post-exchangesidclaim--response). No cycle or enrollment
+is written on any failure.
+
+| Status | Code                   | Meaning                                                     |
+| ------ | ---------------------- | ----------------------------------------------------------- |
+| `401`  | `unauthorized`         | No valid session                                            |
+| `403`  | `forbidden`            | Signed-in non-admin, or offer outside the admin's scope     |
+| `404`  | `not-found`            | No such offer, or no such student                           |
+| `409`  | `not-urgent`           | The offer is not of type `URGENT`                           |
+| `409`  | `already-claimed`      | The offer has already been claimed or assigned              |
+| `409`  | `offer-not-open`       | The offer is no longer `OPEN`                               |
+| `409`  | `creator-not-enrolled` | The creator no longer holds the class they offered          |
+| `400`  | `own-offer`            | `studentId` is the offer's creator                          |
+| `400`  | `not-enrolled`         | The student is not enrolled in the class the offer asks for |
+| `400`  | `invalid-permutation`  | The two moves are not a valid exchange                      |
+| `422`  | `validation-error`     | Missing `studentId`, or malformed `:id`                     |
 
 Legacy mapping:
 
 - `GET /exchange/direct/?page=&page_size=` → `GET /admin/exchanges?type=DIRECT&page=&page_size=`
 - `GET /exchange/urgent/?page=&page_size=` → `GET /admin/exchanges?type=URGENT&page=&page_size=`
-- `GET /exchange/admin/marketplace?page=&page_size=` → `GET /admin/exchanges?type=MARKETPLACE&page=&page_size=` (or keep `/admin/marketplace` as an alias)
+- `GET /exchange/admin/marketplace?page=&page_size=` → `GET /admin/exchanges/marketplace?page=&page_size=`
 - `GET /exchange/admin/statistics/` → `GET /admin/exchanges/statistics`
 - `PUT /exchange/admin/request/<str:request_type>/<int:id>/accept/` → `POST /admin/exchanges/:id/accept`
 - `PUT /exchange/admin/request/<str:request_type>/<int:id>/reject/` → `POST /admin/exchanges/:id/reject`
 - `PUT /exchange/admin/request/<str:request_type>/<int:id>/awaiting-information/` → `POST /admin/exchanges/:id/awaiting-information`
-- `GET /exchange/export/csv` → `GET /admin/exchanges/export.csv`
+- Assignment has no legacy endpoint; admins previously resolved urgent offers outside TTS.
 
 ---
 
@@ -2407,7 +2582,7 @@ These are called by the current frontend but should be removed once the frontend
 | `GET /exchange/admin/course_units/`                                             | `GET /v1/admin/occurrences`                            |                                                               |
 | `GET /exchange/admin/classes/`                                                  | —                                                      | Dropped by decision                                           |
 | `GET /exchange/admin/statistics/`                                               | `GET /v1/admin/exchanges/statistics`                   |                                                               |
-| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges?type=MARKETPLACE`             | or keep `/admin/marketplace` alias                            |
+| `GET /exchange/admin/marketplace`                                               | `GET /v1/admin/exchanges/marketplace`                  | Scoped alias, `MARKETPLACE` only                              |
 | `GET /exchange/admin/course_unit/periods/`                                      | —                                                      | Dropped by decision                                           |
 | `GET /exchange/admin/courses/periods/`                                          | —                                                      | Dropped by decision                                           |
 | `POST /exchange/admin/course_unit/<int:course_unit_id>/period/`                 | `POST /v1/occurrences/:id/periods`                     |                                                               |
@@ -2430,7 +2605,7 @@ These are called by the current frontend but should be removed once the frontend
 3. **Student state**: `GET /users/me/schedule`, `PUT /users/me/schedule/refresh`, `GET /users/me/enrollments`, `GET /users/me/eligible-occurrences`, `GET /users/me/exchange-eligible-occurrences`
 4. **Planner state**: `GET /users/me/planner-state/:year`, `PUT /users/me/planner-state/:year`
 5. **Exchanges**: `POST /exchanges`, `GET /exchanges/:id`, `DELETE /exchanges/:id`, `POST /exchanges/:id/accept`, `POST /exchanges/:id/claim`, `DELETE /exchanges/:id/claim`
-6. **Admin**: `GET /admin/exchanges`, `POST /admin/exchanges/:id/accept|reject|awaiting-information`, `GET /admin/exchanges/statistics`
+6. **Admin**: `GET /admin/exchanges`, `GET /admin/exchanges/marketplace`, `GET /admin/exchanges/statistics`, `POST /admin/exchanges/:id/accept|reject|awaiting-information|assign`
 7. **Enrollment requests**: `POST /enrollment-requests`, `GET /admin/enrollment-requests`, admin accept/reject
 8. **Period management**: `POST /occurrences/:id/periods`, `POST /courses/:id/periods`
 9. **Compatibility shims**: `/oidc-auth/*`, `/sigarra_login/` (only if frontend is not migrated yet)

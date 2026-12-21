@@ -76,7 +76,7 @@ type ExchangeRequestRow = {
 }
 
 /** The item columns every read exposes, shared by offers, cycles and lists. */
-const EXCHANGE_ITEM_COLUMNS = [
+export const EXCHANGE_ITEM_COLUMNS = [
   'userId',
   'occurrenceId',
   'occurrenceYear',
@@ -119,11 +119,18 @@ export function mapExchangeCycle(row: ExchangeCycleRow): ExchangeCycle {
 
 export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
   // An offer can cite an older cancelled cycle and a newer live one after a
-  // re-claim. Prefer the live cycle so reads show the swap that matters. A
+  // re-claim. Prefer the live cycle so reads show the swap that matters; a
   // reopened OPEN offer has no swap even when it still cites a cancelled cycle.
+  // With no live cycle, pick the newest cancelled one so reads are deterministic.
   const cycles = row.cycles.flatMap((source) => (source.cycle === null ? [] : [source.cycle]))
   const liveCycle = cycles.find((candidate) => candidate.status !== 'CANCELLED')
-  const cycle = liveCycle ?? (row.status === 'OPEN' ? null : (cycles[0] ?? null))
+  const cancelled = cycles
+    .filter((candidate) => candidate.status === 'CANCELLED')
+    .sort(
+      (first, second) =>
+        second.createdAt.epochMilliseconds - first.createdAt.epochMilliseconds || second.id.localeCompare(first.id),
+    )
+  const cycle = liveCycle ?? (row.status === 'OPEN' ? null : (cancelled[0] ?? null))
 
   return {
     id: row.id,
@@ -146,7 +153,7 @@ export function mapExchangeRequest(row: ExchangeRequestRow): ExchangeRequest {
  * Loads one offer with its cycle (when present). Extracted so creation and
  * detail reads hydrate through the same mapper as the list endpoints.
  */
-async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest | null> {
+export async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest | null> {
   const row = await client.orm.public.ExchangeRequest.where({ id })
     .include('cycles', (sources) =>
       sources.include('cycle', (cycle) => cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))),
@@ -157,7 +164,7 @@ async function loadOffer(client: OrmClient, id: string): Promise<ExchangeRequest
 }
 
 /** Loads one cycle with the items the API exposes. */
-async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle | null> {
+export async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle | null> {
   const row = await client.orm.public.ExchangeCycle.where({ id })
     .include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))
     .first()
@@ -169,7 +176,7 @@ async function loadCycle(client: OrmClient, id: string): Promise<ExchangeCycle |
  * Locks the live cycle after the caller has locked its offer. Email verification
  * takes the cycle lock directly and never needs an offer lock.
  */
-async function lockLiveCycle(client: OrmClient, requestId: string) {
+export async function lockLiveCycle(client: OrmClient, requestId: string) {
   const sources = await client.orm.public.ExchangeCycleSource.where({ requestId }).select('cycleId').all()
   if (sources.length === 0) return null
 
@@ -177,7 +184,7 @@ async function lockLiveCycle(client: OrmClient, requestId: string) {
     and(cycle.id.in(sources.map((source) => source.cycleId)), cycle.status.neq('CANCELLED')),
   )
     .forNoKeyUpdate()
-    .select('id', 'status')
+    .select('id', 'status', 'adminState')
     .first()
 }
 
@@ -367,6 +374,16 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
     async materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome> {
       return db.transaction(async (tx): Promise<MaterialiseCycleOutcome> => {
+        // Serialize an admin assignment with scope and role changes, which lock
+        // the target user row before updating AdminOccurrence.
+        if (input.adminUserId !== undefined) {
+          const admin = await tx.orm.public.User.where({ id: input.adminUserId })
+            .forNoKeyUpdate()
+            .select('role')
+            .first()
+          if (!admin || (admin.role !== 'ADMIN' && admin.role !== 'SUPERUSER')) return { kind: 'forbidden' }
+        }
+
         // Lock the offer for the whole transaction. Two claims racing here are
         // serialized: the loser re-reads a non-OPEN offer (or its live cycle)
         // and leaves without writing anything.
@@ -376,6 +393,17 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           .first()
 
         if (!offer) return { kind: 'offer-not-found' }
+
+        if (input.adminUserId !== undefined) {
+          const scope = await tx.orm.public.AdminOccurrence.where({
+            userId: input.adminUserId,
+            occurrenceId: offer.occurrenceId,
+            occurrenceYear: offer.occurrenceYear,
+          })
+            .select('occurrenceId')
+            .first()
+          if (!scope) return { kind: 'forbidden' }
+        }
 
         // The source link catches the ordinary second claim, and also the
         // inconsistent case where the offer was flipped back to OPEN while a
@@ -455,7 +483,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         }
 
         const cycle = await lockLiveCycle(tx, offer.id)
-        if (cycle?.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+        if (cycle?.status === 'ACCEPTED' || cycle?.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
         if (cycle !== null) {
           await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
@@ -492,7 +520,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // cancel the new one.
         if ((cycle?.id ?? null) !== input.cycleId) return { kind: 'claim-changed' }
         if (cycle === null) return { kind: 'no-live-cycle' }
-        if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+        if (cycle.status === 'ACCEPTED' || cycle.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
         await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
           status: 'CANCELLED',
@@ -603,7 +631,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // a new cycle, so a mismatch means this verdict belongs to a swap that
         // no longer exists.
         if (live.id !== input.cycleId) return { kind: 'cycle-changed' }
-        if (live.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+        if (live.status === 'ACCEPTED' || live.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
         if (input.invalidItems.length === 0) {
           const now = Temporal.Now.instant()
@@ -759,9 +787,9 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           for (const cycle of cycles) {
             const locked = await tx.orm.public.ExchangeCycle.where({ id: cycle.id })
               .forNoKeyUpdate()
-              .select('id', 'status')
+              .select('id', 'status', 'adminState')
               .first()
-            if (!locked || locked.status !== 'PENDING') return { kind: 'duplicate' }
+            if (!locked || locked.status !== 'PENDING' || locked.adminState === 'TREATED') return { kind: 'duplicate' }
             lockedCycles.push(locked)
           }
 

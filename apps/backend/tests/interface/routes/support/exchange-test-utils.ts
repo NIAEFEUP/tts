@@ -1,4 +1,17 @@
-import type { AuthUser } from '@/core/auth/user'
+import type { AuthUser, UserRole } from '@/core/auth/user'
+import type {
+  AdminExchangeCycleSummary,
+  AdminExchangeDecision,
+  AdminExchangeFilters,
+  AdminExchangeListItem,
+  AdminExchangePage,
+  AdminExchangeRepository,
+  AdminExchangeStatistics,
+  AdminMarketplaceFilters,
+  AdminMarketplaceItem,
+  AdminMarketplacePage,
+  AdminUrgentAssignmentTarget,
+} from '@/domain/ports/admin-exchange.repository'
 import type { ClassRepository, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
@@ -12,7 +25,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import { createApp } from '@/main'
 
-import { TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
+import { ADMIN, TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
 import { OCCURRENCES, createFakeExchangePeriodsRepository, createFakeOccurrenceRepository } from './catalog-test-utils'
 import { createRequester } from './http-test-utils'
 
@@ -178,6 +191,8 @@ export type ExchangesAppOptions = {
   classes?: ClassWithSlots[]
   /** Users the fake user repository knows besides the session user. */
   knownUsers?: AuthUser[]
+  /** Injected by `createAdminExchangesApp`; the exchange routes do not need it. */
+  adminExchangeRepository?: AdminExchangeRepository
 }
 
 export function createExchangesApp({
@@ -189,6 +204,7 @@ export function createExchangesApp({
   enrollments = {},
   classes = [],
   knownUsers = [],
+  adminExchangeRepository,
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   const relatedCalls: RelatedOfferFilters[] = []
@@ -452,8 +468,149 @@ export function createExchangesApp({
         findById: async (id) => [sessionUser, ...knownUsers].find((user) => user.id === id) ?? null,
       },
       classRepository,
+      ...(adminExchangeRepository ? { adminExchangeRepository } : {}),
     },
   })
 
   return { app, store, cancelReasons, relatedCalls, ...createRequester(app) }
+}
+
+// Admin exchange route fixtures and fake. The fake only records what the
+// router forwarded and returns configured outcomes: scope, revalidation and
+// cycle writes are owned by the real repository and covered by DB tests.
+
+const ADMIN_FIXTURE_DATE = new Date('2026-12-20T10:00:00.000Z')
+const ADMIN_CYCLE_SUMMARY: AdminExchangeCycleSummary = {
+  id: 'cycle-list',
+  status: 'PENDING',
+  adminState: 'AWAITING_INFORMATION',
+  origin: 'URGENT',
+  itemCount: 2,
+  acceptedItemCount: 1,
+  invalidItemCount: 0,
+  lastValidatedAt: ADMIN_FIXTURE_DATE,
+  createdAt: ADMIN_FIXTURE_DATE,
+  updatedAt: ADMIN_FIXTURE_DATE,
+}
+
+export const ADMIN_EXCHANGE_LIST_ITEM: AdminExchangeListItem = {
+  id: 'offer-list',
+  creatorId: TEST_USER.id,
+  creatorName: TEST_USER.name,
+  targetUserId: CLAIMER.id,
+  type: 'URGENT',
+  status: 'MATCHED',
+  message: 'Overlapping lab',
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  fromClassId: FROM_CLASS_ID,
+  toClassId: TO_CLASS_ID,
+  createdAt: ADMIN_FIXTURE_DATE,
+  updatedAt: ADMIN_FIXTURE_DATE,
+  cycle: ADMIN_CYCLE_SUMMARY,
+}
+
+export const ADMIN_EXCHANGE_PAGE: AdminExchangePage = {
+  requests: [ADMIN_EXCHANGE_LIST_ITEM],
+  page: 2,
+  pageSize: 5,
+  total: 7,
+  totalPages: 2,
+}
+
+export const ADMIN_EXCHANGE_STATISTICS: AdminExchangeStatistics = {
+  total: 7,
+  byType: { DIRECT: 1, MARKETPLACE: 4, URGENT: 2 },
+  byAdminState: { UNTREATED: 2, TREATED: 3, REJECTED: 1, AWAITING_INFORMATION: 1 },
+}
+
+export const ADMIN_MARKETPLACE_ITEM: AdminMarketplaceItem = {
+  id: 'offer-market',
+  creatorId: TEST_USER.id,
+  creatorName: TEST_USER.name,
+  targetUserId: null,
+  status: 'OPEN',
+  adminState: null,
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  fromClassId: FROM_CLASS_ID,
+  toClassId: TO_CLASS_ID,
+  createdAt: ADMIN_FIXTURE_DATE,
+}
+
+export const ADMIN_MARKETPLACE_PAGE: AdminMarketplacePage = {
+  offers: [ADMIN_MARKETPLACE_ITEM],
+  page: 1,
+  pageSize: 20,
+  total: 1,
+  totalPages: 1,
+}
+
+export type AdminDecisionAction = 'accept' | 'reject' | 'awaiting-information'
+
+export type AdminExchangeAppOptions = ExchangesAppOptions & {
+  role?: UserRole
+  adminPage?: AdminExchangePage
+  adminStatistics?: AdminExchangeStatistics
+  marketplacePage?: AdminMarketplacePage
+  /** Fallback decision for any offer id not named in `decisions`. */
+  decision?: AdminExchangeDecision
+  decisions?: Record<string, AdminExchangeDecision>
+  assignmentTarget?: AdminUrgentAssignmentTarget
+}
+
+export function createAdminExchangesApp({
+  role = 'ADMIN',
+  adminPage = ADMIN_EXCHANGE_PAGE,
+  adminStatistics = ADMIN_EXCHANGE_STATISTICS,
+  marketplacePage = ADMIN_MARKETPLACE_PAGE,
+  decision = { kind: 'not-found' },
+  decisions = {},
+  assignmentTarget = { kind: 'ok' },
+  sessionUser = { ...ADMIN, role },
+  ...options
+}: AdminExchangeAppOptions = {}) {
+  const calls: {
+    list: Array<{ adminUserId: string; filters: AdminExchangeFilters }>
+    statistics: string[]
+    marketplace: Array<{ adminUserId: string; filters: AdminMarketplaceFilters }>
+    decisions: Array<{ action: AdminDecisionAction; adminUserId: string; offerId: string }>
+    assignmentTargets: Array<{ adminUserId: string; offerId: string }>
+  } = { list: [], statistics: [], marketplace: [], decisions: [], assignmentTargets: [] }
+
+  const decide = (action: AdminDecisionAction, adminUserId: string, offerId: string) => {
+    calls.decisions.push({ action, adminUserId, offerId })
+    return structuredClone(decisions[offerId] ?? decision)
+  }
+
+  const adminExchangeRepository: AdminExchangeRepository = {
+    async findForAdmin(adminUserId, filters) {
+      calls.list.push({ adminUserId, filters })
+      return structuredClone(adminPage)
+    },
+    async getStatisticsForAdmin(adminUserId) {
+      calls.statistics.push(adminUserId)
+      return structuredClone(adminStatistics)
+    },
+    async findMarketplaceForAdmin(adminUserId, filters) {
+      calls.marketplace.push({ adminUserId, filters })
+      return structuredClone(marketplacePage)
+    },
+    async acceptForAdmin(adminUserId, offerId) {
+      return decide('accept', adminUserId, offerId)
+    },
+    async rejectForAdmin(adminUserId, offerId) {
+      return decide('reject', adminUserId, offerId)
+    },
+    async markAwaitingInformationForAdmin(adminUserId, offerId) {
+      return decide('awaiting-information', adminUserId, offerId)
+    },
+    async resolveUrgentAssignmentTarget(adminUserId, offerId) {
+      calls.assignmentTargets.push({ adminUserId, offerId })
+      return structuredClone(assignmentTarget)
+    },
+  }
+
+  const app = createExchangesApp({ ...options, sessionUser, adminExchangeRepository })
+  return { ...app, calls }
 }

@@ -221,6 +221,8 @@ function toCreateDirectHttpError(failure: CreateDirectExchangeFailure): HttpErro
 function toClaimHttpError(failure: ClaimOfferFailure): HttpError {
   switch (failure.kind) {
     // A non-marketplace id answers like an unknown one.
+    case 'forbidden':
+      return httpError.forbidden()
     case 'offer-not-found':
     case 'origin-mismatch':
       return httpError.notFound('The exchange offer was not found')
@@ -253,7 +255,7 @@ function toCancelHttpError(failure: CancelExchangeFailure, id: string): HttpErro
     case 'offer-closed':
       return new HttpError('offer-closed', `The offer is ${failure.status} and can no longer be cancelled`, 409)
     case 'cycle-accepted':
-      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+      return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
   }
 }
 
@@ -277,7 +279,7 @@ function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): Ht
     case 'direct-exchange':
       return new HttpError('direct-exchange', 'A direct exchange has no claim to withdraw; cancel it instead', 409)
     case 'cycle-accepted':
-      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+      return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
   }
 }
 
@@ -325,7 +327,7 @@ function toRevalidateHttpError(failure: RevalidateExchangeFailure, id: string): 
     case 'claim-changed':
       return claimChanged()
     case 'cycle-accepted':
-      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+      return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
   }
 }
 
