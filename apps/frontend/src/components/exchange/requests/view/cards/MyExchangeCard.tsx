@@ -1,3 +1,4 @@
+import { ArchiveBoxIcon, ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline'
 import { useContext, useState } from 'react'
 import { MoonLoader } from 'react-spinners'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../../../../ui/card'
@@ -17,14 +18,25 @@ const statusLabels = {
 type Props = {
   exchange: MyExchange
   role: 'sent' | 'received'
+  previewed: boolean
+  onTogglePreview: () => void
+  onHide: () => void
   onChanged?: () => void | Promise<unknown>
 }
 
-export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
+export const MyExchangeCard = ({ exchange, role, previewed, onTogglePreview, onHide, onChanged }: Props) => {
   const { user } = useContext(SessionContext)
   const [editing, setEditing] = useState(false)
   const [draftMessage, setDraftMessage] = useState(exchange.message ?? '')
   const [saving, setSaving] = useState(false)
+
+  const handleHide = () => {
+    onHide()
+    toast({
+      title: 'Pedido escondido',
+      description: 'O pedido foi escondido da lista de pedidos.',
+    })
+  }
 
   const myItems = exchange.items.filter((item) => item.userId === user?.username)
   const acceptedByMe = myItems.length > 0 && myItems.every((item) => item.status === 'ACCEPTED')
@@ -112,7 +124,29 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
         <div className="flex flex-col w-full">
           <div className="flex flex-row justify-between items-center gap-x-2">
             <CardTitle>{exchange.issuerName}</CardTitle>
-            <span className="text-sm">{statusLabels[exchange.status]}</span>
+            <div className="flex items-center gap-x-1">
+              <span className="text-sm">{statusLabels[exchange.status]}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                square
+                aria-label={previewed ? 'Esconder do horário' : 'Ver no horário'}
+                title={previewed ? 'Esconder do horário' : 'Ver no horário'}
+                onClick={onTogglePreview}
+              >
+                {previewed ? <ChevronUpIcon className="h-5 w-5" /> : <ChevronDownIcon className="h-5 w-5" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                square
+                aria-label="Esconder pedido"
+                title="Esconder pedido"
+                onClick={handleHide}
+              >
+                <ArchiveBoxIcon className="h-5 w-5" />
+              </Button>
+            </div>
           </div>
           <CardDescription>
             {exchange.issuerId} · {new Date(exchange.createdAt).toLocaleDateString('pt-PT')}

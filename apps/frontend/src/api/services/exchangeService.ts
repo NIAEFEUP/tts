@@ -1,3 +1,4 @@
+import type { ClassInfo, CourseInfo } from '@/@types'
 import { client } from '@/api/client'
 import occurrenceService from '@/api/services/occurrenceService'
 
@@ -6,6 +7,11 @@ export type ExchangeStatus = 'pending' | 'accepted' | 'canceled'
 export type ExchangeOfferStatus = 'OPEN' | 'MATCHED' | 'CANCELLED' | 'EXPIRED'
 export type ExchangeItemStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED' | 'INVALID'
 
+export type ExchangeMovePreview = {
+  courseInfo: CourseInfo
+  destinationClass: ClassInfo
+}
+
 export type ExchangeMove = {
   userId: string
   userName: string
@@ -13,6 +19,7 @@ export type ExchangeMove = {
   courseName: string
   fromClass: string
   toClass: string
+  preview: ExchangeMovePreview | null
 }
 
 export type MyExchange = {
@@ -58,10 +65,8 @@ export type MyExchangePage = {
   failedCount: number
 }
 
-const getClassName = (course: OccurrenceClasses | undefined, classId: number) => {
-  const foundClass = course?.classes?.find(({ id }) => id === classId)
-  return foundClass?.name ?? `Turma ${classId}`
-}
+const getClassInfo = (course: OccurrenceClasses | undefined, classId: number) =>
+  course?.classes?.find(({ id }) => id === classId)
 
 const toExchangeStatus = (exchange: MyExchangeDto): ExchangeStatus => {
   if (exchange.status === 'OPEN') return 'pending'
@@ -147,14 +152,17 @@ const toMyExchange = async (exchange: MyExchangeDto): Promise<MyExchange> => {
     items: cycle?.items.map(({ userId, status }) => ({ userId, status })) ?? [],
     moves: moves.map((move) => {
       const course = coursesByOccurrence.get(`${move.occurrenceId}:${move.occurrenceYear}`)
+      const fromClassInfo = getClassInfo(course, move.fromClassId)
+      const toClassInfo = getClassInfo(course, move.toClassId)
 
       return {
         userId: move.userId,
         userName: profilesByUser.get(move.userId) ?? move.userId,
         course: course?.acronym ?? `#${move.occurrenceId}`,
         courseName: course?.name ?? '',
-        fromClass: getClassName(course, move.fromClassId),
-        toClass: getClassName(course, move.toClassId),
+        fromClass: fromClassInfo?.name ?? `Turma ${move.fromClassId}`,
+        toClass: toClassInfo?.name ?? `Turma ${move.toClassId}`,
+        preview: course && toClassInfo ? { courseInfo: course, destinationClass: toClassInfo } : null,
       }
     }),
   }

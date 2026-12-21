@@ -1,9 +1,11 @@
 import { PlusIcon } from '@heroicons/react/24/outline'
-import { Dispatch, SetStateAction, useContext, useRef, useState } from 'react'
+import { Dispatch, SetStateAction, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ClassDescriptor } from '../../../../@types'
 import { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
 import type { MyExchange } from '../../../../api/services/exchangeService'
 import { CommonExchangeRequest } from '../../../../contexts/ExchangeRequestCommonContext'
 import ScheduleContext from '../../../../contexts/ScheduleContext'
+import SessionContext from '../../../../contexts/SessionContext'
 import useMarketplaceRequests from '../../../../hooks/useMarketplaceRequests'
 import { Desert } from '../../../svgs'
 import { Button } from '../../../ui/new/button'
@@ -36,6 +38,41 @@ const isRequestVisible = (request: RequestWithStatus, filter: string) => {
 
 const isMyExchange = (request: CommonExchangeRequest | MarketplaceOffer | MyExchange): request is MyExchange =>
   'issuerId' in request
+
+const buildExchangePreview = (
+  exchange: MyExchange,
+  userId: string | undefined,
+  originalSchedule: Array<ClassDescriptor>,
+): Array<ClassDescriptor> | null => {
+  if (!userId) return null
+
+  const myMoves = exchange.moves.filter((move) => move.userId === userId)
+  if (myMoves.length === 0) return null
+
+  const movedAcronyms = new Set(myMoves.map((move) => move.preview?.courseInfo.acronym ?? move.course))
+  const previewSchedule = originalSchedule.filter(
+    (classDescriptor) => !movedAcronyms.has(classDescriptor.courseInfo.acronym),
+  )
+
+  for (const move of myMoves) {
+    const preview = move.preview
+    if (!preview) continue
+
+    for (const slot of preview.destinationClass.slots) {
+      previewSchedule.push({
+        courseInfo: preview.courseInfo,
+        classInfo: {
+          id: preview.destinationClass.id,
+          name: preview.destinationClass.name,
+          filteredTeachers: [],
+          slots: [slot],
+        },
+      })
+    }
+  }
+
+  return previewSchedule
+}
 
 const EmptyRequestGuard = ({
   requests,
@@ -118,19 +155,77 @@ const ViewMoreButton = ({
 
 export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
   const { originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
+  const { user } = useContext(SessionContext)
   const requestCardsContainerRef = useRef(null)
+  const previewActiveRef = useRef(false)
+  const previewBaselineRef = useRef(originalExchangeSchedule)
   const [hiddenRequests, setHiddenRequests] = useState<Set<string | number>>(new Set())
   const [currentRequestTypeFilter, setCurrentRequestTypeFilter] = useState<number>(0)
   const [filterCourseUnitNames, setFilterCourseUnitNames] = useState<Set<number>>(new Set())
   const [classesFilter, setClassesFilter] = useState<Map<string, Set<string>>>(new Map())
   const [requestStateFilter, setRequestStateFilter] = useState<string>('all')
   const [chosenRequest, setChosenRequest] = useState<CommonExchangeRequest | null>(null)
+  const [previewedExchangeId, setPreviewedExchangeId] = useState<string | null>(null)
 
   const { requests, size, setSize, isLoading, hasNext, isValidating, error, mutate } = useMarketplaceRequests(
     filterCourseUnitNames,
     requestTypeFilters[currentRequestTypeFilter],
     classesFilter,
   )
+
+  const myRequests = ((requests ?? []) as Array<CommonExchangeRequest | MarketplaceOffer | MyExchange>)
+    .filter(isMyExchange)
+    .filter((request) => !hiddenRequests.has(request.id))
+
+  const previewedExchange = useMemo(() => {
+    if (!previewedExchangeId || currentRequestTypeFilter === 0) return null
+    return myRequests.find((request) => request.id === previewedExchangeId) ?? null
+  }, [currentRequestTypeFilter, myRequests, previewedExchangeId])
+
+  useEffect(() => {
+    previewBaselineRef.current = originalExchangeSchedule
+  }, [originalExchangeSchedule])
+
+  useEffect(() => {
+    if (!previewedExchange) {
+      if (previewActiveRef.current) {
+        previewActiveRef.current = false
+        setExchangeSchedule(previewBaselineRef.current)
+      }
+      return
+    }
+
+    const preview = buildExchangePreview(previewedExchange, user?.username, originalExchangeSchedule)
+    if (!preview) {
+      if (previewActiveRef.current) {
+        previewActiveRef.current = false
+        setExchangeSchedule(previewBaselineRef.current)
+      }
+      return
+    }
+
+    previewActiveRef.current = true
+    setExchangeSchedule(preview)
+  }, [originalExchangeSchedule, previewedExchange, setExchangeSchedule, user?.username])
+
+  useEffect(
+    () => () => {
+      if (previewActiveRef.current) {
+        previewActiveRef.current = false
+        setExchangeSchedule(previewBaselineRef.current)
+      }
+    },
+    [setExchangeSchedule],
+  )
+
+  const hideRequest = (id: string | number) => {
+    setHiddenRequests((previous) => new Set(previous).add(id))
+    setPreviewedExchangeId((current) => (current === id ? null : current))
+  }
+
+  const togglePreview = (id: string) => {
+    setPreviewedExchangeId((current) => (current === id ? null : id))
+  }
 
   return (
     <div className="relative flex flex-col items-start gap-y-4 w-full overflow-x-hidden">
@@ -150,7 +245,14 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
         </div>
       </div>
 
-      <Tabs defaultIndex={0} onChange={setCurrentRequestTypeFilter} className="w-full flex flex-col">
+      <Tabs
+        defaultIndex={0}
+        onChange={(index) => {
+          setCurrentRequestTypeFilter(index)
+          setPreviewedExchangeId(null)
+        }}
+        className="w-full flex flex-col"
+      >
         <Tabs.Items className="flex flex-row justify-between w-full">
           <Tabs.Item className="flex-1">Todos</Tabs.Item>
           <Tabs.Item className="flex-1">Enviados</Tabs.Item>
@@ -212,12 +314,19 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               ) : (
                 <>
                   {error && <RequestErrorState onRetry={() => mutate()} />}
-                  <EmptyRequestGuard requests={requests}>
-                    {requests
-                      .filter(isMyExchange)
+                  <EmptyRequestGuard requests={myRequests}>
+                    {myRequests
                       .filter((request) => isRequestVisible(request, requestStateFilter))
                       .map((request) => (
-                        <MyExchangeCard key={request.id} exchange={request} role="sent" onChanged={() => mutate()} />
+                        <MyExchangeCard
+                          key={request.id}
+                          exchange={request}
+                          role="sent"
+                          previewed={previewedExchangeId === request.id}
+                          onTogglePreview={() => togglePreview(request.id)}
+                          onHide={() => hideRequest(request.id)}
+                          onChanged={() => mutate()}
+                        />
                       ))}
                     <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
                   </EmptyRequestGuard>
@@ -246,15 +355,17 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               ) : (
                 <>
                   {error && <RequestErrorState onRetry={() => mutate()} />}
-                  <EmptyRequestGuard requests={requests}>
-                    {requests
-                      .filter(isMyExchange)
+                  <EmptyRequestGuard requests={myRequests}>
+                    {myRequests
                       .filter((request) => isRequestVisible(request, requestStateFilter))
                       .map((request) => (
                         <MyExchangeCard
                           key={request.id}
                           exchange={request}
                           role="received"
+                          previewed={previewedExchangeId === request.id}
+                          onTogglePreview={() => togglePreview(request.id)}
+                          onHide={() => hideRequest(request.id)}
                           onChanged={() => mutate()}
                         />
                       ))}
