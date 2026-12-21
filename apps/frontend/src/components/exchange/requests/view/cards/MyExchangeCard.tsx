@@ -61,6 +61,22 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
     }
   }
 
+  const handleWithdrawClaim = async () => {
+    setSaving(true)
+    try {
+      await exchangeRequestService.withdrawClaim(exchange.id)
+      toast({
+        title: exchange.type === 'URGENT' ? 'Recusaste a troca.' : 'Proposta retirada com sucesso.',
+      })
+      await onChanged?.()
+    } catch (error) {
+      console.error(error)
+      toast({ title: 'Erro ao retirar a proposta.', variant: 'negative' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSaveMessage = async () => {
     const message = draftMessage.trim()
     if (!message) return
@@ -82,6 +98,8 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
   const showAccept = exchange.status === 'pending' && Boolean(exchange.cycleId) && !acceptedByMe
   const showCancel = role === 'sent' && exchange.status === 'pending' && exchange.type !== 'URGENT'
   const showDecline = role === 'received' && exchange.type === 'DIRECT' && exchange.status === 'pending'
+  const showWithdrawClaim =
+    role === 'received' && exchange.type !== 'DIRECT' && exchange.status === 'pending' && Boolean(exchange.cycleId)
 
   return (
     <Card>
@@ -159,7 +177,7 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
           )}
         </div>
       </CardContent>
-      {(showCancel || showDecline || showAccept || awaitingOthers) && (
+      {(showCancel || showDecline || showWithdrawClaim || showAccept || awaitingOthers) && (
         <CardFooter className="px-4 pb-4">
           {awaitingOthers && (
             <p className="text-sm text-muted-foreground">Aceite. A aguardar os outros participantes.</p>
@@ -177,6 +195,11 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
               onClick={() => handleCancel('Recusaste a troca.', 'Erro ao recusar a troca.')}
             >
               {saving ? <MoonLoader size={16} /> : 'Recusar'}
+            </Button>
+          )}
+          {showWithdrawClaim && (
+            <Button variant="outline" size="sm" disabled={saving} onClick={handleWithdrawClaim}>
+              {saving ? <MoonLoader size={16} /> : exchange.type === 'URGENT' ? 'Recusar' : 'Retirar proposta'}
             </Button>
           )}
           {showAccept && (
