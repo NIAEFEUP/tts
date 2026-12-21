@@ -2,11 +2,12 @@ import { ArchiveBoxIcon, ChevronDownIcon, ChevronUpIcon } from '@heroicons/react
 import { useContext, useState } from 'react'
 import { MoonLoader } from 'react-spinners'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../../../../ui/card'
+import { Avatar } from '../../../../ui/new/avatar'
 import { Button } from '../../../../ui/new/button'
 import { toast } from '../../../../ui/new/toaster'
 import type { MyExchange } from '../../../../../api/services/exchangeService'
 import exchangeRequestService from '../../../../../api/services/exchangeRequestService'
-import api from '../../../../../api/backend'
+import studentInfoService from '../../../../../api/services/studentInfo'
 import SessionContext from '../../../../../contexts/SessionContext'
 
 const statusLabels = {
@@ -107,11 +108,10 @@ export const MyExchangeCard = ({ exchange, role, previewed, onTogglePreview, onH
   return (
     <Card>
       <CardHeader className="flex flex-row gap-x-3 items-center p-4">
-        <img
-          className="w-10 h-10 rounded-full shadow-md"
-          src={`${api.BACKEND_URL}/v1/students/${encodeURIComponent(exchange.issuerId)}/photo`}
-          alt=""
-        />
+        <Avatar className="shrink-0 shadow-md">
+          <Avatar.Image src={studentInfoService.getStudentPictureUrl(exchange.issuerId)} />
+          <Avatar.Fallback>{exchange.issuerName}</Avatar.Fallback>
+        </Avatar>
         <div className="flex flex-col w-full">
           <div className="flex flex-row justify-between items-center gap-x-2">
             <CardTitle>{exchange.issuerName}</CardTitle>
