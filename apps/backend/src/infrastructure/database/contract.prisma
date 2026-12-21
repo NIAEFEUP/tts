@@ -120,6 +120,7 @@ model UserAdminChange {
 
   @@index([userId, createdAt])
   @@index([changedById, createdAt])
+  @@index([createdAt, id])
   @@check(
     expression: "kind <> 'ROLE' OR (action IS NULL AND \"fromRole\" IS NOT NULL AND \"toRole\" IS NOT NULL AND \"courseId\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
     name: "UserAdminChange_role_payload_check"

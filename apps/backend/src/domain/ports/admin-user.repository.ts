@@ -39,6 +39,8 @@ export type AdminUserPage = {
 
 export type UserAdminChangeAction = 'GRANT' | 'REVOKE'
 
+export type UserAdminChangeKind = 'ROLE' | 'COURSE_SCOPE' | 'OCCURRENCE_SCOPE'
+
 type UserAdminChangeBase = {
   id: string
   changedBy: { id: string; name: string }
@@ -56,13 +58,35 @@ export type UserAdminChange =
       occurrenceYear: number
     })
 
+/** A global audit entry: the row plus its target user, since no path implies it. */
+export type GlobalUserAdminChange = UserAdminChange & {
+  user: { id: string; name: string }
+}
+
 export type UserAdminChangeFilters = {
   page: number
   pageSize: number
 }
 
+export type GlobalUserAdminChangeFilters = {
+  page: number
+  pageSize: number
+  userId?: string
+  changedById?: string
+  kind?: UserAdminChangeKind[]
+  action?: UserAdminChangeAction
+}
+
 export type UserAdminChangePage = {
   changes: UserAdminChange[]
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
+export type GlobalUserAdminChangePage = {
+  changes: GlobalUserAdminChange[]
   page: number
   pageSize: number
   total: number
@@ -124,6 +148,9 @@ export type AdminUserRepository = {
 
   /** Paginated audit trail across role and scope changes, newest first. `null` when the user does not exist. */
   listChanges(userId: string, filters: UserAdminChangeFilters): Promise<UserAdminChangePage | null>
+
+  /** Paginated audit trail across all users, newest first, with target user and actor names. */
+  listAllChanges(filters: GlobalUserAdminChangeFilters): Promise<GlobalUserAdminChangePage>
 
   /**
    * Grants/revokes `AdminCourse` and `AdminOccurrence` rows. Grants require the

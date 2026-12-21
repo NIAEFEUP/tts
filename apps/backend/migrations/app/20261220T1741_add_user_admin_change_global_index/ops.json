@@ -1,0 +1,37 @@
+[
+  {
+    "id": "index.UserAdminChange.UserAdminChange_createdAt_id_idx_3855cff1",
+    "label": "Create index \"UserAdminChange_createdAt_id_idx_3855cff1\" on \"UserAdminChange\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserAdminChange_createdAt_id_idx_3855cff1",
+        "table": "UserAdminChange"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserAdminChange_createdAt_id_idx_3855cff1\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_createdAt_id_idx_3855cff1\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"UserAdminChange_createdAt_id_idx_3855cff1\"",
+        "sql": "CREATE INDEX \"UserAdminChange_createdAt_id_idx_3855cff1\" ON \"public\".\"UserAdminChange\" (\"createdAt\", \"id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserAdminChange_createdAt_id_idx_3855cff1\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"UserAdminChange_createdAt_id_idx_3855cff1\""]
+      }
+    ]
+  }
+]

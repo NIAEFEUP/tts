@@ -9,6 +9,9 @@ import type {
   ChangeUserRoleInput,
   ChangeUserRoleOutcome,
   CourseScopeInput,
+  GlobalUserAdminChange,
+  GlobalUserAdminChangeFilters,
+  GlobalUserAdminChangePage,
   OccurrenceScopeInput,
   UserAdminChange,
   UserAdminChangeAction,
@@ -42,6 +45,8 @@ type ChangeRow = {
   createdAt: InstantLike
   changedBy: { id: string; name: string } | null
 }
+
+type GlobalChangeRow = ChangeRow & { user: { id: string; name: string } | null }
 
 const USER_COLUMNS = ['id', 'name', 'email', 'role', 'createdAt'] as const
 
@@ -90,6 +95,11 @@ function mapChange(row: ChangeRow): UserAdminChange {
   }
 }
 
+function mapGlobalChange(row: GlobalChangeRow): GlobalUserAdminChange {
+  if (!row.user) throw new Error(`UserAdminChange ${row.id} has no target user row`)
+  return { ...mapChange(row), user: { id: row.user.id, name: row.user.name } }
+}
+
 /** `%`, `_` and `\` are LIKE metacharacters; search matches them literally. */
 function likePattern(term: string): string {
   return `%${term.replace(/[\\%_]/g, '\\$&')}%`
@@ -109,6 +119,20 @@ function usersForSearch(client: OrmClient, search: string | undefined, roles?: U
     const matchesSearch = or(user.id.ilike(pattern), user.name.ilike(pattern), user.email.ilike(pattern))
     return roleFilter ? and(matchesSearch, user.role.in(roleFilter)) : matchesSearch
   })
+}
+
+function adminChangesForFilters(client: OrmClient, filters: GlobalUserAdminChangeFilters) {
+  let query = client.orm.public.UserAdminChange
+
+  if (filters.userId !== undefined) query = query.where({ userId: filters.userId })
+  if (filters.changedById !== undefined) query = query.where({ changedById: filters.changedById })
+  if (filters.kind && filters.kind.length > 0) {
+    const kinds = filters.kind
+    query = query.where((change) => change.kind.in(kinds))
+  }
+  if (filters.action !== undefined) query = query.where({ action: filters.action })
+
+  return query
 }
 
 type ScopeChangeInput =
@@ -369,6 +393,42 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
             occurrenceId: row.occurrenceId,
             occurrenceYear: row.occurrenceYear,
             createdAt: row.createdAt,
+            changedBy: row.changedBy,
+          }),
+        ),
+        page: filters.page,
+        pageSize: filters.pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
+      }
+    },
+
+    async listAllChanges(filters): Promise<GlobalUserAdminChangePage> {
+      const { total } = await adminChangesForFilters(db, filters).aggregate((aggregate) => ({
+        total: aggregate.count(),
+      }))
+
+      const rows = await adminChangesForFilters(db, filters)
+        .include('user', (user) => user.select('id', 'name'))
+        .include('changedBy', (changedBy) => changedBy.select('id', 'name'))
+        .orderBy([(change) => change.createdAt.desc(), (change) => change.id.desc()])
+        .limit(filters.pageSize)
+        .offset((filters.page - 1) * filters.pageSize)
+        .all()
+
+      return {
+        changes: rows.map((row) =>
+          mapGlobalChange({
+            ...row,
+            kind: row.kind,
+            action: row.action,
+            fromRole: row.fromRole,
+            toRole: row.toRole,
+            courseId: row.courseId,
+            occurrenceId: row.occurrenceId,
+            occurrenceYear: row.occurrenceYear,
+            createdAt: row.createdAt,
+            user: row.user,
             changedBy: row.changedBy,
           }),
         ),

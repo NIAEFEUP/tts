@@ -6,6 +6,7 @@ import {
   createAdminUsersApp,
   createFakeAdminRepository,
   createFakeAdminUserRepository,
+  unreachableAdminUserRepository as unreachable,
   type FakeAdminChange,
 } from '../support/admin-test-utils'
 
@@ -55,32 +56,6 @@ function errorCode(body: unknown): string {
 }
 
 // A repository that fails if it is reached: auth/role guards must stop first.
-const unreachable: AdminUserRepository = {
-  async list() {
-    throw new Error('the repository must not be called')
-  },
-  async exists() {
-    throw new Error('the repository must not be called')
-  },
-  async changeRole() {
-    throw new Error('the repository must not be called')
-  },
-  async listChanges() {
-    throw new Error('the repository must not be called')
-  },
-  async grantCourseScope() {
-    throw new Error('the repository must not be called')
-  },
-  async revokeCourseScope() {
-    throw new Error('the repository must not be called')
-  },
-  async grantOccurrenceScope() {
-    throw new Error('the repository must not be called')
-  },
-  async revokeOccurrenceScope() {
-    throw new Error('the repository must not be called')
-  },
-}
 
 describe('admin user routes', () => {
   describe('authentication and role', () => {
