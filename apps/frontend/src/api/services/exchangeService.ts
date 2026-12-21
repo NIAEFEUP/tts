@@ -50,6 +50,7 @@ const getClassName = (course: OccurrenceClasses | undefined, classId: number) =>
 }
 
 const toExchangeStatus = (exchange: MyExchangeDto): ExchangeStatus => {
+  if (exchange.status === 'OPEN') return 'pending'
   if (exchange.status === 'CANCELLED' || exchange.status === 'EXPIRED' || exchange.cycle?.status === 'CANCELLED') {
     return 'canceled'
   }
@@ -63,8 +64,9 @@ const toMyExchange = async (
   profileCache: Map<string, Promise<string>>,
   occurrenceCache: Map<string, Promise<OccurrenceClasses | null>>,
 ): Promise<MyExchange> => {
-  const moves = exchange.cycle?.items.length
-    ? exchange.cycle.items
+  const cycle = exchange.status === 'OPEN' ? null : exchange.cycle
+  const moves = cycle?.items.length
+    ? cycle.items
     : [
         {
           userId: exchange.creatorId,
@@ -123,14 +125,14 @@ const toMyExchange = async (
     type: exchange.type,
     issuerId: exchange.creatorId,
     issuerName: profilesByUser.get(exchange.creatorId) ?? exchange.creatorId,
-    cycleId: exchange.cycle?.id ?? null,
+    cycleId: cycle?.id ?? null,
     createdAt: exchange.createdAt,
     offerStatus: exchange.status,
     status,
     accepted: status === 'accepted',
     canceled: status === 'canceled',
     message: exchange.message,
-    items: exchange.cycle?.items.map(({ userId, status }) => ({ userId, status })) ?? [],
+    items: cycle?.items.map(({ userId, status }) => ({ userId, status })) ?? [],
     moves: moves.map((move) => {
       const course = coursesByOccurrence.get(`${move.occurrenceId}:${move.occurrenceYear}`)
 
