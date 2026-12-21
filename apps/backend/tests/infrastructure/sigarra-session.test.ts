@@ -38,9 +38,9 @@ describe('sigarra session', () => {
     const first = session.get(new URL('https://sigarra.up.pt/first'))
     const late = session.get(new URL('https://sigarra.up.pt/late'))
 
-    await expect(first).resolves.toBeDefined()
+    expect(await first).toBeDefined()
     releaseLate403()
-    await expect(late).resolves.toBeDefined()
+    expect(await late).toBeDefined()
 
     // One login for the first use, one for the expired session. The late 403
     // was sent with the old cookie, so it must not invalidate the new one.

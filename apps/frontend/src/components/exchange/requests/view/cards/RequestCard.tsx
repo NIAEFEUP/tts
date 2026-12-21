@@ -9,13 +9,12 @@ import ConflictsContext from '../../../../../contexts/ConflictsContext'
 import { toast } from '../../../../ui/new/toaster'
 import useMarketplaceAcceptExchange from '../../../../../hooks/useMarketplaceAcceptExchange'
 import { MoonLoader } from 'react-spinners'
-import { SWRInfiniteKeyedMutator } from 'swr/infinite'
 
 type Props = {
-  mutate?: SWRInfiniteKeyedMutator<any>
+  onClaimed?: () => void
 }
 
-export const RequestCard = ({ mutate }: Props) => {
+export const RequestCard = ({ onClaimed }: Props) => {
   const {
     chosenRequest,
     hiddenRequests,
@@ -57,7 +56,7 @@ export const RequestCard = ({ mutate }: Props) => {
       // Closing restores the schedule before the card is hidden and refetched away.
       setOpen(false)
       setHiddenRequests((hidden) => new Set(hidden).add(request.id))
-      mutate?.()
+      onClaimed?.()
     } catch (error) {
       toast({
         title: 'Erro ao propor a troca.',

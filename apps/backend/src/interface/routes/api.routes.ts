@@ -20,6 +20,7 @@ import { slotRoutes } from './slots.routes'
 import { myExchangesRoutes } from './users/exchanges.routes'
 import { exchangeVerificationRoutes } from './exchange-verification.routes'
 import { exchangesRoutes } from './exchanges.routes'
+import { adminChangesRoutes } from './admin/admin-changes.routes'
 import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
 import { adminUsersRoutes } from './admin/admin-users.routes'
@@ -66,4 +67,5 @@ export const createApiRoutes = (
     .use(adminScopeRoutes({ sessions: deps.sessions }))
     .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
     .use(adminUsersRoutes({ sessions: deps.sessions }))
+    .use(adminChangesRoutes({ sessions: deps.sessions }))
 }

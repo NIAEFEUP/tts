@@ -9,6 +9,9 @@ import type {
   ChangeUserRoleInput,
   ChangeUserRoleOutcome,
   CourseScopeInput,
+  GlobalUserAdminChange,
+  GlobalUserAdminChangeFilters,
+  GlobalUserAdminChangePage,
   OccurrenceScopeInput,
   UserAdminChange,
   UserAdminChangeAction,
@@ -42,6 +45,8 @@ type ChangeRow = {
   createdAt: InstantLike
   changedBy: { id: string; name: string } | null
 }
+
+type GlobalChangeRow = ChangeRow & { user: { id: string; name: string } | null }
 
 const USER_COLUMNS = ['id', 'name', 'email', 'role', 'createdAt'] as const
 
@@ -90,6 +95,11 @@ function mapChange(row: ChangeRow): UserAdminChange {
   }
 }
 
+function mapGlobalChange(row: GlobalChangeRow): GlobalUserAdminChange {
+  if (!row.user) throw new Error(`UserAdminChange ${row.id} has no target user row`)
+  return { ...mapChange(row), user: { id: row.user.id, name: row.user.name } }
+}
+
 /** `%`, `_` and `\` are LIKE metacharacters; search matches them literally. */
 function likePattern(term: string): string {
   return `%${term.replace(/[\\%_]/g, '\\$&')}%`
@@ -111,6 +121,20 @@ function usersForSearch(client: OrmClient, search: string | undefined, roles?: U
   })
 }
 
+function adminChangesForFilters(client: OrmClient, filters: GlobalUserAdminChangeFilters) {
+  let query = client.orm.public.UserAdminChange
+
+  if (filters.userId !== undefined) query = query.where({ userId: filters.userId })
+  if (filters.changedById !== undefined) query = query.where({ changedById: filters.changedById })
+  if (filters.kind && filters.kind.length > 0) {
+    const kinds = filters.kind
+    query = query.where((change) => change.kind.in(kinds))
+  }
+  if (filters.action !== undefined) query = query.where({ action: filters.action })
+
+  return query
+}
+
 type ScopeChangeInput =
   | ({ kind: 'COURSE' } & CourseScopeInput & { grant: boolean })
   | ({ kind: 'OCCURRENCE' } & OccurrenceScopeInput & { grant: boolean })
@@ -121,10 +145,14 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
 
   async function applyScopeChange(input: ScopeChangeInput): Promise<UserScopeMutationOutcome> {
     return db.transaction(async (tx): Promise<UserScopeMutationOutcome> => {
-      // Serialize with role changes (which take the same superuser-row locks in
-      // the same order) so a grant/revoke cannot commit after its actor was
-      // demoted, nor can a concurrent demotion deadlock with it.
-      await tx.orm.public.User.where({ role: 'SUPERUSER' })
+      // Serialize with role changes and enrollment decisions by locking every
+      // involved user row in ascending id order. The set includes all current
+      // superusers so a grant/revoke cannot commit after its actor was
+      // demoted, and the actor/target so the same global order holds across
+      // paths (and prevents deadlocks).
+      await tx.orm.public.User.where((user) =>
+        or(user.role.eq('SUPERUSER'), user.id.in([input.actorId, input.targetUserId])),
+      )
         .orderBy((user) => user.id.asc())
         .forNoKeyUpdate()
         .select('id')
@@ -280,17 +308,22 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
       const { actorId, targetUserId, role } = input
 
       return db.transaction(async (tx) => {
-        // Serialize every role change on the current superuser rows, locked in
-        // a deterministic order so two demotions cannot deadlock. Two
-        // concurrent demotions of different superusers then run one after the
-        // other, and the second re-reads the remaining superuser count.
-        // FOR NO KEY UPDATE still conflicts with another role change's lock,
-        // but not with the FOR KEY SHARE taken by FK checks on these users.
-        const superusers = await tx.orm.public.User.where({ role: 'SUPERUSER' })
+        // Serialize every role change on the current superuser rows plus the
+        // actor and target, all locked in ascending id order so paths that
+        // lock multiple users (role changes, scope changes, enrollment
+        // decisions) cannot deadlock. Two concurrent demotions of different
+        // superusers then run one after the other, and the second re-reads the
+        // remaining superuser count. FOR NO KEY UPDATE still conflicts with
+        // another role change's lock, but not with the FOR KEY SHARE taken by
+        // FK checks on these users.
+        const lockedSuperusers = await tx.orm.public.User.where((user) =>
+          or(user.role.eq('SUPERUSER'), user.id.in([actorId, targetUserId])),
+        )
           .orderBy((user) => user.id.asc())
           .forNoKeyUpdate()
-          .select('id')
+          .select('id', 'role')
           .all()
+        const superuserCount = lockedSuperusers.filter((user) => user.role === 'SUPERUSER').length
 
         const actor = await tx.orm.public.User.where({ id: actorId }).select('role').first()
         if (!actor) throw new Error(`User ${actorId} not found`)
@@ -307,7 +340,7 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
           targetUserId,
           fromRole: target.role,
           toRole: role,
-          superuserCount: superusers.length,
+          superuserCount,
         })
         if (decision.kind === 'rejected') return { kind: decision.reason }
 
@@ -360,6 +393,42 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
             occurrenceId: row.occurrenceId,
             occurrenceYear: row.occurrenceYear,
             createdAt: row.createdAt,
+            changedBy: row.changedBy,
+          }),
+        ),
+        page: filters.page,
+        pageSize: filters.pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
+      }
+    },
+
+    async listAllChanges(filters): Promise<GlobalUserAdminChangePage> {
+      const { total } = await adminChangesForFilters(db, filters).aggregate((aggregate) => ({
+        total: aggregate.count(),
+      }))
+
+      const rows = await adminChangesForFilters(db, filters)
+        .include('user', (user) => user.select('id', 'name'))
+        .include('changedBy', (changedBy) => changedBy.select('id', 'name'))
+        .orderBy([(change) => change.createdAt.desc(), (change) => change.id.desc()])
+        .limit(filters.pageSize)
+        .offset((filters.page - 1) * filters.pageSize)
+        .all()
+
+      return {
+        changes: rows.map((row) =>
+          mapGlobalChange({
+            ...row,
+            kind: row.kind,
+            action: row.action,
+            fromRole: row.fromRole,
+            toRole: row.toRole,
+            courseId: row.courseId,
+            occurrenceId: row.occurrenceId,
+            occurrenceYear: row.occurrenceYear,
+            createdAt: row.createdAt,
+            user: row.user,
             changedBy: row.changedBy,
           }),
         ),

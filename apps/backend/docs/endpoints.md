@@ -1339,9 +1339,12 @@ replaced cannot cancel the new claimer's swap.
 
 ### `POST /exchanges/:id/accept`
 
-Accepts the caller's side of the swap the offer produced. There is no body.
+Accepts the caller's side of the swap the offer produced. There is no body. The
+optional `cycleId` query parameter names the swap to accept; if another claim has
+replaced it, the route answers `409 claim-changed` and changes nothing.
 Only the creator or the claimer/assignee may accept; admins cannot accept on a
-student's behalf.
+student's behalf. This is checked against the current swap before `cycleId`, so a
+claimer who was replaced by another student gets `403`.
 
 One acceptance covers all of the caller's moves: it sets `acceptedAt` on their
 `ExchangeParticipant` row and sets their items to `ACCEPTED` with the same
@@ -1388,12 +1391,12 @@ of two participants accepts:
 }
 ```
 
-| Status | Code(s)                                                                     |
-| ------ | --------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                              |
-| `403`  | `forbidden` (not a participant)                                             |
-| `404`  | `not-found`                                                                 |
-| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled) |
+| Status | Code(s)                                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                  |
+| `403`  | `forbidden` (not a participant)                                                                                                 |
+| `404`  | `not-found`                                                                                                                     |
+| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled), `claim-changed` (another claim replaced `cycleId`) |
 
 ### `GET /exchanges/:id/related`
 
@@ -1431,12 +1434,28 @@ The link issuer generates a token for the recipient and deadline and stores
 its digest on `ExchangeParticipant.verificationTokenHash` before delivery. Each
 participant has one current link per cycle. A resend replaces only that
 participant’s link, and the replaced link returns `404 verification-token-not-found`.
-The verification page can read the credential from the email URL fragment and
-post it in the body. Issuance and delivery are separate from redemption.
+The verification page reads the credential from the email URL fragment
+(`/exchange/verify#<token>`) and posts it in the body. Issuance and delivery are separate from redemption.
 
 A current link returns `409 verification-token-used` if its recipient already
 accepted, including through their session, even after expiry or cancellation.
 A replay leaves timestamps and statuses unchanged.
+
+An expired link also returns `exchangeId`, the offer behind the cycle, and
+`cycleId`, the swap the link was sent for. Pass both to
+[`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate) and then
+[`POST /exchanges/:id/accept`](#post-exchangesidaccept), which require a session. A cancelled swap answers `409 verification-cycle-unavailable` even
+after the link expires, because there is nothing left to revalidate. No other
+error includes these ids:
+
+```json
+{
+  "error": "The exchange verification token has expired",
+  "code": "verification-token-expired",
+  "exchangeId": "975d5855-723d-4b8d-bd07-9c3975b35ef2",
+  "cycleId": "0c6e2f1a-5b8e-4d0c-9a51-3f1f6a2b7d10"
+}
+```
 
 | Status | Code                             |
 | ------ | -------------------------------- |
@@ -1449,7 +1468,9 @@ A replay leaves timestamps and statuses unchanged.
 ### `POST /exchanges/:id/revalidate`
 
 Re-checks the swap that a claimed offer (or an admin assignment) materialised
-against the participants' **current enrollments**. There is no body.
+against the participants' **current enrollments**. There is no body. The optional
+`cycleId` query parameter works as in [accept](#post-exchangesidaccept), including
+the `403` for a claimer who was replaced by another student.
 
 `:id` is the **offer** id even though the check is cycle-level: an offer that
 was never claimed has no swap to validate. The participants (creator and
@@ -1614,12 +1635,12 @@ The student UI and the admin panel each decide what to show and what to block.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                             |
-| ------ | ------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                      |
-| `403`  | `forbidden` (not a participant; admins may revalidate)                                                              |
-| `404`  | `not-found`                                                                                                         |
-| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `cycle-accepted` (everyone already accepted) |
+| Status | Code(s)                                                                                                                                                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                                                          |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                  |
+| `404`  | `not-found`                                                                                                                                                             |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted) |
 
 Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
 swap can no longer be invalidated and answers `cycle-accepted`.
@@ -1964,16 +1985,17 @@ grant/revocation updates its table and appends a `UserAdminChange` audit row in
 the same transaction. Sessions resolve the role from the database on each
 request, so a role change takes effect on the user's next request.
 
-| Method   | Path                                                         | Auth      | Purpose                                     |
-| -------- | ------------------------------------------------------------ | --------- | ------------------------------------------- |
-| `GET`    | `/admin/users`                                               | superuser | Paginated list of existing users            |
-| `PATCH`  | `/admin/users/:id/role`                                      | superuser | Change a user's global role                 |
-| `GET`    | `/admin/users/:id/changes`                                   | superuser | Paginated audit trail of role/scope changes |
-| `GET`    | `/admin/users/:id/scopes`                                    | superuser | Courses and occurrences scoped to the user  |
-| `PUT`    | `/admin/users/:id/courses/:courseId`                         | superuser | Grant admin scope over a course             |
-| `DELETE` | `/admin/users/:id/courses/:courseId`                         | superuser | Revoke admin scope over a course            |
-| `PUT`    | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Grant admin scope over an occurrence        |
-| `DELETE` | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Revoke admin scope over an occurrence       |
+| Method   | Path                                                         | Auth      | Purpose                                            |
+| -------- | ------------------------------------------------------------ | --------- | -------------------------------------------------- |
+| `GET`    | `/admin/users`                                               | superuser | Paginated list of existing users                   |
+| `PATCH`  | `/admin/users/:id/role`                                      | superuser | Change a user's global role                        |
+| `GET`    | `/admin/users/:id/changes`                                   | superuser | Paginated audit trail of role/scope changes        |
+| `GET`    | `/admin/changes`                                             | superuser | Paginated global audit trail of role/scope changes |
+| `GET`    | `/admin/users/:id/scopes`                                    | superuser | Courses and occurrences scoped to the user         |
+| `PUT`    | `/admin/users/:id/courses/:courseId`                         | superuser | Grant admin scope over a course                    |
+| `DELETE` | `/admin/users/:id/courses/:courseId`                         | superuser | Revoke admin scope over a course                   |
+| `PUT`    | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Grant admin scope over an occurrence               |
+| `DELETE` | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Revoke admin scope over an occurrence              |
 
 ### `GET /admin/users` — query params and response
 
@@ -2010,7 +2032,8 @@ Ordered deterministically by name, then `id`.
 
 Body: `{ "role": "USER" | "ADMIN" | "SUPERUSER" }`. Any existing user can be
 set to any role (no need to pass through `ADMIN` to grant `SUPERUSER`).
-Response `200` is the updated user in the same shape as a list item.
+Response `200` is the updated user (`id`, `name`, `email`, `role`,
+`createdAt`); `scopeCounts` is returned only by the user list.
 
 | Status | Code                     | When                                         |
 | ------ | ------------------------ | -------------------------------------------- |
@@ -2019,13 +2042,16 @@ Response `200` is the updated user in the same shape as a list item.
 | `403`  | `cannot-change-own-role` | A `SUPERUSER` tries to change their own role |
 | `404`  | `user-not-found`         | Unknown user id                              |
 | `409`  | `role-unchanged`         | The target already has the requested role    |
-| `409`  | `last-superuser`         | Demoting the only remaining `SUPERUSER`      |
 | `422`  | `validation-error`       | Unknown role or malformed body               |
 
-The actor's `SUPERUSER` role, self-change, same-role and last-superuser checks
-run in the transaction that writes the role and audit row. Concurrent demotions
-of different superusers are serialized, so only one can succeed when two are
-left; the losing request answers `403 forbidden` if its actor was demoted.
+The actor's `SUPERUSER` role, self-change and same-role checks run in the
+transaction that writes the role and audit row. The role-change policy also
+keeps a last-superuser guard as a defense-in-depth safety net, but this feature
+cannot reach it: a superuser cannot change their own role and any actor changing
+another superuser's role is another superuser, so at least two exist.
+Concurrent demotions of different superusers are serialized, so only one can
+succeed when two are left; the losing request answers `403 forbidden` if its
+actor was demoted.
 Demoting a user to `USER` leaves any existing `AdminCourse` / `AdminOccurrence`
 rows unchanged; re-promoting restores the same scope.
 
@@ -2072,6 +2098,61 @@ their respective kind:
   "totalPages": 1
 }
 ```
+
+### `GET /admin/changes` — query params and response
+
+Read-only global audit trail across all users, newest first by `(createdAt, id)`
+descending (same ordering as the per-user endpoint, including timestamp ties).
+`page` (default `1`) and `page_size` (default `20`, maximum `100`) paginate the
+list. Unlike `GET /admin/users/:id/changes`, each entry also carries the target
+`user`, because no path parameter implies it. The per-user endpoint is unchanged.
+
+Optional filters:
+
+- `userId` — target user id (NMEC). Unknown ids return an empty page (`200`), not `404`.
+- `changedById` — actor/superuser id (NMEC). Unknown ids return an empty page (`200`), not `404`.
+- `kind` — comma-separated list of `ROLE`, `COURSE_SCOPE`, `OCCURRENCE_SCOPE`.
+- `action` — `GRANT` or `REVOKE`; matches scope entries only, so role entries are
+  excluded.
+
+```json
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "ROLE",
+      "fromRole": "ADMIN",
+      "toRole": "USER",
+      "createdAt": "2026-12-20T17:11:00.000Z"
+    },
+    {
+      "id": "1a7f6b77-8b36-4e6e-9e51-5a6a7b4f2c3d",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "COURSE_SCOPE",
+      "action": "GRANT",
+      "courseId": 22841,
+      "createdAt": "2026-12-20T17:10:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 42,
+  "totalPages": 3
+}
+```
+
+`ROLE` entries have `fromRole`/`toRole`; `COURSE_SCOPE` entries have `action`
+and `courseId`; `OCCURRENCE_SCOPE` entries have `action`, `occurrenceId` and
+`occurrenceYear`.
+
+| Status | Code               | When                                                  |
+| ------ | ------------------ | ----------------------------------------------------- |
+| `401`  | `unauthorized`     | No session                                            |
+| `403`  | `forbidden`        | Signed in, but not a `SUPERUSER`                      |
+| `422`  | `validation-error` | Malformed pagination, ids, `kind`, or `action` values |
 
 ### `GET /admin/users/:id/scopes` — response
 

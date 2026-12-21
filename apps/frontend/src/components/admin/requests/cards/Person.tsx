@@ -1,13 +1,13 @@
 import { CardDescription, CardTitle } from '../../../ui/card'
+import { Avatar } from '../../../ui/new/avatar'
 import studentInfoService from '../../../../api/services/studentInfo'
 
 export const Person = ({ name, nmec }: { name: string; nmec: string }) => (
   <div className="flex gap-1 items-center">
-    <img
-      src={studentInfoService.getStudentPictureUrl(nmec)}
-      alt="Foto do estudante"
-      className="w-16 h-16 rounded-full"
-    />
+    <Avatar size="2xl" className="shrink-0">
+      <Avatar.Image src={studentInfoService.getStudentPictureUrl(nmec)} alt="Foto do estudante" />
+      <Avatar.Fallback>{name}</Avatar.Fallback>
+    </Avatar>
     <div className="flex flex-col gap-1">
       <CardTitle>
         <a

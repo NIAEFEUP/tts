@@ -6,6 +6,7 @@ import {
   createAdminUsersApp,
   createFakeAdminRepository,
   createFakeAdminUserRepository,
+  unreachableAdminUserRepository as unreachable,
   type FakeAdminChange,
 } from '../support/admin-test-utils'
 
@@ -55,32 +56,6 @@ function errorCode(body: unknown): string {
 }
 
 // A repository that fails if it is reached: auth/role guards must stop first.
-const unreachable: AdminUserRepository = {
-  async list() {
-    throw new Error('the repository must not be called')
-  },
-  async exists() {
-    throw new Error('the repository must not be called')
-  },
-  async changeRole() {
-    throw new Error('the repository must not be called')
-  },
-  async listChanges() {
-    throw new Error('the repository must not be called')
-  },
-  async grantCourseScope() {
-    throw new Error('the repository must not be called')
-  },
-  async revokeCourseScope() {
-    throw new Error('the repository must not be called')
-  },
-  async grantOccurrenceScope() {
-    throw new Error('the repository must not be called')
-  },
-  async revokeOccurrenceScope() {
-    throw new Error('the repository must not be called')
-  },
-}
 
 describe('admin user routes', () => {
   describe('authentication and role', () => {
@@ -203,6 +178,17 @@ describe('admin user routes', () => {
         pageSize: 1,
         total: 4,
         totalPages: 4,
+      })
+
+      const filtered = await get(`${LIST}?page=1&page_size=1&search=costa`)
+
+      expect(filtered.status).toBe(200)
+      expect(filtered.body).toEqual({
+        users: [listedUser(fixtureUsers()[1]!)],
+        page: 1,
+        pageSize: 1,
+        total: 1,
+        totalPages: 1,
       })
     })
 
@@ -572,30 +558,20 @@ describe('admin user routes', () => {
       expect(store.changes).toHaveLength(0)
     })
 
-    it('maps unknown course and occurrence scope targets to 404', async () => {
-      const base = createFakeAdminUserRepository({
-        users: [],
-        changes: [],
-        courseScopes: {},
-        occurrenceScopes: {},
-      })
-      const repository: AdminUserRepository = {
-        ...base,
-        grantCourseScope: async () => ({ kind: 'course-not-found' }),
-        grantOccurrenceScope: async () => ({ kind: 'occurrence-not-found' }),
-      }
-      const { put } = createAdminUsersApp({ adminUserRepository: repository })
+    it('answers 404 for unknown course and occurrence scope grants without writing changes', async () => {
+      const { put, store } = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
 
-      const course = await put(courseScopePath('202300001', 22841))
+      const course = await put(courseScopePath('202300001', 999999))
       expect(course.status).toBe(404)
-      expect(errorCode(course.body)).toBe('course-not-found')
+      expect(course.body).toEqual({ error: 'Course 999999 not found', code: 'course-not-found' })
 
-      const occurrence = await put(occurrenceScopePath('202300001', 587177, 2025))
+      const occurrence = await put(occurrenceScopePath('202300001', 999999, 2025))
       expect(occurrence.status).toBe(404)
       expect(occurrence.body).toEqual({
-        error: 'Occurrence 587177/2025 not found',
+        error: 'Occurrence 999999/2025 not found',
         code: 'occurrence-not-found',
       })
+      expect(store.changes).toHaveLength(0)
     })
   })
 })

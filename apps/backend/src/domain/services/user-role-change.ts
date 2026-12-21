@@ -20,6 +20,9 @@ export function evaluateUserRoleChange(input: {
   if (input.actorRole !== 'SUPERUSER') return { kind: 'rejected', reason: 'actor-not-superuser' }
   if (input.actorId === input.targetUserId) return { kind: 'rejected', reason: 'self-role-change' }
   if (input.fromRole === input.toRole) return { kind: 'rejected', reason: 'same-role' }
+  // Defense in depth: the management feature cannot reach this. Changing your
+  // own role is already refused, and anyone allowed to change another person's
+  // role is another superuser, so at least two superusers exist by then.
   if (input.fromRole === 'SUPERUSER' && input.toRole !== 'SUPERUSER' && input.superuserCount <= 1) {
     return { kind: 'rejected', reason: 'last-superuser' }
   }

@@ -1,32 +1,35 @@
-import { useMemo } from 'react'
 import useSWR from 'swr'
 import { CreateRequestData } from '../../@types'
-import exchangeRequestService from '../../api/services/exchangeRequestService'
+import exchangeRequestService, { DraftMove, MarketplaceOffer } from '../../api/services/exchangeRequestService'
 
-export default (requestKeys: string, requests: Map<number, CreateRequestData>) => {
-  const getRelatedExchange = async () => {
-    try {
-      const res = await exchangeRequestService.getRelatedExchanges(requests)
+const NO_OFFERS: MarketplaceOffer[] = []
 
-      if (res.ok) {
-        return await res.json()
-      }
+/**
+ * Finds marketplace offers that already satisfy a draft, so the student can take one
+ * instead of creating a new request. An offer moves a single course, so only a draft
+ * with one course can be fully satisfied.
+ */
+export default (draft: CreateRequestData[], enabled: boolean) => {
+  const [request] = draft
+  const move: DraftMove | null =
+    enabled && draft.length === 1
+      ? {
+          occurrenceId: request.courseUnitId,
+          acronym: request.courseUnitAcronym,
+          fromClassId: request.classIdRequesterGoesFrom,
+          toClassName: request.classNameRequesterGoesTo,
+        }
+      : null
 
-      return []
-    } catch (e) {
-      console.error(e)
-      return []
-    }
-  }
-
-  const { data, error, mutate, isValidating } = useSWR(`${requestKeys}`, getRelatedExchange, {})
-  const relatedExchanges = useMemo(() => (data ? data.exchanges : null), [data])
+  const { data, error, isValidating } = useSWR(
+    move ? (['v1/exchanges', 'reverse', move] as const) : null,
+    ([, , draftMove]) => exchangeRequestService.getReverseOffers(draftMove),
+    { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false },
+  )
 
   return {
-    relatedExchanges,
+    relatedExchanges: data ?? NO_OFFERS,
     error,
-    loading: !data,
-    isValidating,
-    mutate,
+    loading: isValidating,
   }
 }

@@ -14,23 +14,6 @@ const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   return true
 }
 
-const getRelatedExchanges = async (requests: Map<number, CreateRequestData>) => {
-  const formData = new FormData()
-
-  for (const request of requests.values()) {
-    formData.append('exchangeChoices[]', JSON.stringify(request))
-  }
-
-  return fetch(`${api.BACKEND_URL}/exchange/related/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-    body: formData,
-  })
-}
-
 const submitExchangeRequest = async (
   requests: Map<number, CreateRequestData>,
   urgentMessage: string = '',
@@ -123,6 +106,32 @@ const getMarketplace = async ({
   return data
 }
 
+export type DraftMove = {
+  occurrenceId: number
+  acronym: string
+  fromClassId: number
+  toClassName: string
+}
+
+/** Open marketplace offers that make the opposite move, from the newest page that has any. */
+const getReverseOffers = async ({
+  occurrenceId,
+  acronym,
+  fromClassId,
+  toClassName,
+}: DraftMove): Promise<MarketplaceOffer[]> => {
+  for (let page = 1; ; page++) {
+    const { data, page: pageInfo } = await getMarketplace({
+      page,
+      limit: 100,
+      courseUnitNameFilter: [occurrenceId],
+      classesFilter: new Map([[acronym, new Set([toClassName])]]),
+    })
+    const offers = data.filter((offer) => offer.toClassId === fromClassId)
+    if (offers.length > 0 || !pageInfo.has_next) return offers
+  }
+}
+
 const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear()): Promise<ExchangeMetadata> => {
   const { data, error } = await client.v1.occurrences({ id: occurrenceId })['exchange-metadata'].get({
     query: { year },
@@ -177,32 +186,40 @@ const adminMarkRequestAsAwaitingInformation = async (requestType: AdminRequestTy
   })
 }
 
-const verifyExchangeRequest = async (token: string): Promise<boolean> => {
-  token = atob(token)
-  return fetch(`${api.BACKEND_URL}/exchange/verify/${token}`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-    .then(async (res) => {
-      if (res.ok) {
-        const json = await res.json()
-        return json
-      } else {
-        return false
-      }
-    })
-    .catch((e) => {
-      console.error(e)
-      return false
-    })
-}
-
 const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
   throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
+}
+
+export type VerifyResult = {
+  verified: boolean
+  expired: boolean
+  /** The offer to revalidate. Only an expired link has one. */
+  exchange_id?: string
+  /** The swap the link was sent for, which the offer may no longer hold. */
+  cycle_id?: string
+}
+
+/** Confirms the recipient's side of a swap with the token of their email link. Works without a session. */
+const verifyToken = async (token: string): Promise<VerifyResult> => {
+  const { error } = await client.v1.exchanges.verify.post({ token })
+  if (!error) return { verified: true, expired: false }
+
+  if (error.status === 410) {
+    const { exchangeId, cycleId } = error.value
+    return { verified: false, expired: true, exchange_id: exchangeId, cycle_id: cycleId }
+  }
+
+  switch (readEdenError(error)?.code) {
+    // The recipient had already confirmed, e.g. by opening the link twice.
+    case 'verification-token-used':
+      return { verified: true, expired: false }
+    case 'verification-token-not-found':
+    case 'verification-cycle-unavailable':
+      return { verified: false, expired: false }
+    default:
+      throw new Error('Não foi possível verificar a troca.')
+  }
 }
 
 /** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
@@ -219,9 +236,9 @@ const withdrawClaim = async (id: string) => {
   return data
 }
 
-/** Accepts the session user's side of the swap the offer produced. */
-const acceptExchange = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).accept.post()
+/** Accepts the session user's side of the swap the offer produced, or only of `cycleId` when given. */
+const acceptExchange = async (id: string, cycleId?: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).accept.post(undefined, { query: { cycleId } })
   if (error) throwExchangeError(error)
   return data
 }
@@ -233,32 +250,29 @@ const claimOffer = async (id: string) => {
   return data
 }
 
-const revalidateExchangeRequest = async (exchangeRequestId: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/${exchangeRequestId}/revalidate/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
+/** Checks the swap against current enrollments. When `valid` is false, the backend has cancelled it. */
+const revalidate = async (id: string, cycleId?: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).revalidate.post(undefined, { query: { cycleId } })
+  if (error) throwExchangeError(error)
+  return data
 }
 
 const exchangeRequestService = {
   submitExchangeRequest,
   getMarketplace,
+  getReverseOffers,
   getExchangeMetadata,
   retrieveMarketplaceRequest,
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
-  verifyExchangeRequest,
+  verifyToken,
   cancelOffer,
   withdrawClaim,
   acceptExchange,
   claimOffer,
+  revalidate,
   isDirectExchange,
-  revalidateExchangeRequest,
-  getRelatedExchanges,
 }
 
 export default exchangeRequestService
