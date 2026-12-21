@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import type { ClassSlot, ClassWithSlots } from '@/domain/ports/class.repository'
+import type { ClassSlot } from '@/domain/ports/class.repository'
 import type { StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
 
 import { TEST_USER } from '../support/auth-test-utils'
-import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
+import { makeClass, registerCatalogAuthGuard } from '../support/catalog-test-utils'
 import { CLAIMER, OPEN_PERIODS, OTHER_ADMIN, STRANGER, createExchangesApp } from '../support/exchange-test-utils'
 import { FORBIDDEN_BODY, VALIDATION_ERROR_BODY } from '../support/http-test-utils'
 
@@ -25,19 +25,10 @@ const slot = (id: number, lessonType: string, dayOfWeek: number, startMinute: nu
   professors: [],
 })
 
-const makeClass = (id: number, occurrence: typeof BD, name: string, slots: ClassSlot[] = []): ClassWithSlots => ({
-  id,
-  ...occurrence,
-  name,
-  vacancies: null,
-  filteredTeachers: [],
-  slots,
-})
-
-const BD_1 = makeClass(501, BD, '2LEIC01', [slot(1, 'TP', 1, 600)])
-const BD_2 = makeClass(504, BD, '2LEIC04', [slot(2, 'TP', 2, 600)])
-const OTHER_1 = makeClass(601, OTHER, '2LEIC01', [slot(3, 'TP', 3, 600)])
-const OTHER_2 = makeClass(602, OTHER, '2LEIC02', [slot(4, 'TP', 4, 600)])
+const BD_1 = makeClass({ id: 501, name: '2LEIC01', slots: [slot(1, 'TP', 1, 600)] })
+const BD_2 = makeClass({ id: 504, name: '2LEIC04', slots: [slot(2, 'TP', 2, 600)] })
+const OTHER_1 = makeClass({ ...OTHER, id: 601, name: '2LEIC01', slots: [slot(3, 'TP', 3, 600)] })
+const OTHER_2 = makeClass({ ...OTHER, id: 602, name: '2LEIC02', slots: [slot(4, 'TP', 4, 600)] })
 const CLASSES = [BD_1, BD_2, OTHER_1, OTHER_2]
 
 const ENROLLED = { [TEST_USER.id]: [BD_1.id, OTHER_1.id], [CLAIMER.id]: [BD_2.id, OTHER_2.id] }
