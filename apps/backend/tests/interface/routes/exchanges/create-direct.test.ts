@@ -259,6 +259,32 @@ describe('create direct exchange route', () => {
     expect(store.size).toBe(0)
   })
 
+  it('rejects a swap whose destination overlaps a class kept in a moved occurrence', async () => {
+    // The creator keeps another BD class on Thursday 10:00, when OTHER_2 meets.
+    const keptInMovedOccurrence: StudentEnrollment = {
+      occurrence: {
+        id: BD.occurrenceId,
+        year: BD.occurrenceYear,
+        semester: 1,
+        url: 'https://example.test',
+        courseUnit: { id: 2, acronym: 'BD', name: 'Bases de Dados' },
+      },
+      class: {
+        id: 505,
+        name: '2LEIC05',
+        vacancies: null,
+        slots: [{ ...slot(10, 'TP', 4, 600), location: null, professors: [] }],
+      },
+    }
+    const { post, store } = createApp({ enrollments: { [TEST_USER.id]: [keptInMovedOccurrence] } })
+
+    const { status, body } = await postDirect(post, directBody([...BD_SWAP, ...OTHER_SWAP]))
+
+    expect(status).toBe(400)
+    expect(body).toMatchObject({ code: 'classes-overlap' })
+    expect(store.size).toBe(0)
+  })
+
   it('ignores an overlap with a lecture (T), as the legacy check did', async () => {
     const lecture: StudentEnrollment = {
       occurrence: {

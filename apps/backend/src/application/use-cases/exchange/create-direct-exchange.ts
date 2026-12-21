@@ -188,14 +188,14 @@ async function createsOverlap(
   classes: ReadonlyMap<number, ClassWithSlots>,
 ): Promise<boolean> {
   const moves = items.filter((item) => item.userId === userId)
-  const movedOccurrences = new Set(moves.map(occurrenceKey))
+  const outgoingClassIds = new Set(moves.map((move) => move.fromClassId))
 
   type HeldSlot = ClassSlot & HeldLessonOrigin
   const toHeld = (slots: readonly ClassSlot[], origin: HeldLessonOrigin): HeldSlot[] =>
     slots.filter(isBlocking).map((slot) => ({ ...slot, ...origin }))
 
   const kept = (await deps.enrollments.findByUserId(userId))
-    .filter((enrollment) => !movedOccurrences.has(`${enrollment.occurrence.id}:${enrollment.occurrence.year}`))
+    .filter((enrollment) => !outgoingClassIds.has(enrollment.class.id))
     .flatMap((enrollment) =>
       toHeld(enrollment.class.slots, {
         occurrenceId: enrollment.occurrence.id,
