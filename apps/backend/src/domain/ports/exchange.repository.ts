@@ -206,11 +206,14 @@ export type MaterialiseCycleRequest = {
   offerId: string
   secondParticipantId: string
   origin: MaterialiseCycleOrigin
+  /** Admin assignment: scope and role are re-checked under the write lock. */
+  adminUserId?: string
 }
 
 /** What the write transaction produced, or why it left every row untouched. */
 export type MaterialiseCycleOutcome =
   | { kind: 'created'; cycle: ExchangeCycle }
+  | { kind: 'forbidden' }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
   /**

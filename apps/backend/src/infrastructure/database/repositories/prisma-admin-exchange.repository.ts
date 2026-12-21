@@ -236,6 +236,11 @@ async function loadScopedDecisionTarget(
   return { kind: 'ok', cycleId: offer.cycle.id }
 }
 
+async function lockAdminUser(db: DbLike, adminUserId: string): Promise<boolean> {
+  const admin = await db.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id').first()
+  return admin !== null
+}
+
 /**
  * Re-checks the decision target under the same locks the claim, cancel and
  * accept paths use, so a concurrent re-claim cannot make a decision land on a
@@ -251,6 +256,9 @@ async function lockScopedDecisionCycle(
   | { kind: 'cycle-changed'; cycleId: string }
   | { kind: 'ok'; cycleId: string }
 > {
+  // Serialize with scope and role changes, which lock the target user row.
+  if (!(await lockAdminUser(db, adminUserId))) return { kind: 'forbidden' }
+
   const offer = await db.orm.public.ExchangeRequest.where({ id: offerId })
     .forNoKeyUpdate()
     .select('id', 'occurrenceId', 'occurrenceYear')

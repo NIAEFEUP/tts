@@ -15,6 +15,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import { db } from '@/infrastructure/database/prisma'
 import { createPrismaAdminExchangeRepository } from '@/infrastructure/database/repositories/prisma-admin-exchange.repository'
+import { createExchangeRepository } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 
 import {
   createTestUsers,
@@ -1115,6 +1116,31 @@ describeDb('admin exchange repository against the database', () => {
     expect(idsOf(secondPage)).toEqual(['first'])
     expect(firstPage).toMatchObject({ total: 3, totalPages: 2 })
     expect(secondPage).toMatchObject({ total: 3, totalPages: 2 })
+  })
+
+  it('re-checks admin scope when materialising an assigned urgent offer', async () => {
+    await addOffer({
+      id: 'assign-after-revoke',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await db.orm.public.AdminOccurrence.where({
+      userId: ADMIN_ID,
+      occurrenceId: primaryOccurrence.id,
+      occurrenceYear: primaryOccurrence.year,
+    }).deleteAll()
+
+    const outcome = await createExchangeRepository({ db }).materialiseCycle({
+      offerId: 'assign-after-revoke',
+      secondParticipantId: TARGET_ID,
+      origin: 'URGENT',
+      adminUserId: ADMIN_ID,
+    })
+
+    expect(outcome).toEqual({ kind: 'forbidden' })
   })
 
   it('returns an empty page for an admin without occurrence scope', async () => {

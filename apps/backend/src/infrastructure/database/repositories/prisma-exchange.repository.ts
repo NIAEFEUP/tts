@@ -373,6 +373,13 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
     async materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleOutcome> {
       return db.transaction(async (tx): Promise<MaterialiseCycleOutcome> => {
+        // Serialize an admin assignment with scope and role changes, which lock
+        // the target user row before updating AdminOccurrence.
+        if (input.adminUserId !== undefined) {
+          const admin = await tx.orm.public.User.where({ id: input.adminUserId }).forNoKeyUpdate().select('id').first()
+          if (!admin) return { kind: 'forbidden' }
+        }
+
         // Lock the offer for the whole transaction. Two claims racing here are
         // serialized: the loser re-reads a non-OPEN offer (or its live cycle)
         // and leaves without writing anything.
@@ -382,6 +389,17 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           .first()
 
         if (!offer) return { kind: 'offer-not-found' }
+
+        if (input.adminUserId !== undefined) {
+          const scope = await tx.orm.public.AdminOccurrence.where({
+            userId: input.adminUserId,
+            occurrenceId: offer.occurrenceId,
+            occurrenceYear: offer.occurrenceYear,
+          })
+            .select('occurrenceId')
+            .first()
+          if (!scope) return { kind: 'forbidden' }
+        }
 
         // The source link catches the ordinary second claim, and also the
         // inconsistent case where the offer was flipped back to OPEN while a

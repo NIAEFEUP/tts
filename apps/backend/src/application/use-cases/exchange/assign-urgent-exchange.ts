@@ -31,6 +31,11 @@ export function createAssignUrgentExchange(deps: {
     const target = await deps.adminExchanges.resolveUrgentAssignmentTarget(adminUserId, offerId)
     if (target.kind !== 'ok') return target
 
-    return materialiseCycle({ offerId, secondParticipantId: participantId, origin: 'URGENT' })
+    return materialiseCycle({
+      offerId,
+      secondParticipantId: participantId,
+      origin: 'URGENT',
+      adminUserId,
+    })
   }
 }

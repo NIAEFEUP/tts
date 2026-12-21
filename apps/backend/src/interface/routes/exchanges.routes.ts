@@ -221,6 +221,8 @@ function toCreateDirectHttpError(failure: CreateDirectExchangeFailure): HttpErro
 function toClaimHttpError(failure: ClaimOfferFailure): HttpError {
   switch (failure.kind) {
     // A non-marketplace id answers like an unknown one.
+    case 'forbidden':
+      return httpError.forbidden()
     case 'offer-not-found':
     case 'origin-mismatch':
       return httpError.notFound('The exchange offer was not found')

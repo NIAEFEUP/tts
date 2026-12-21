@@ -113,7 +113,9 @@ describe('assign urgent exchange use case', () => {
     const result = await assign(ADMIN_ID, 'offer-1', PARTICIPANT_ID)
 
     expect(result).toMatchObject({ kind: 'ok', cycle: { origin: 'URGENT' } })
-    expect(calls).toEqual([{ offerId: 'offer-1', secondParticipantId: PARTICIPANT_ID, origin: 'URGENT' }])
+    expect(calls).toEqual([
+      { offerId: 'offer-1', secondParticipantId: PARTICIPANT_ID, origin: 'URGENT', adminUserId: ADMIN_ID },
+    ])
   })
 
   it('does not materialise anything when the admin target is refused', async () => {
