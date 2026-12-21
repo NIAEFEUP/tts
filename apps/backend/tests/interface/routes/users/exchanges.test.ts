@@ -182,6 +182,32 @@ describe('exchange routes', () => {
     expect(mapped.cycle?.id).toBe('cycle-live')
   })
 
+  it('gives a reopened OPEN offer no cycle when it only cites a cancelled one', () => {
+    const timestamp = { epochMilliseconds: Date.parse('2025-01-02T00:00:00.000Z') }
+
+    const mapped = mapExchangeRequest({
+      ...openRequest,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      cycles: [
+        {
+          cycle: {
+            id: 'cycle-cancelled',
+            status: 'CANCELLED',
+            adminState: 'UNTREATED',
+            origin: 'MARKETPLACE',
+            lastValidatedAt: null,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            items: [],
+          },
+        },
+      ],
+    })
+
+    expect(mapped.cycle).toBeNull()
+  })
+
   it('forwards the user and filters to the exchange query and serialises the page', async () => {
     let receivedUserId = ''
     let receivedFilters: unknown
