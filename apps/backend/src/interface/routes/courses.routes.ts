@@ -18,6 +18,7 @@ import { createCreateExchangeCoursePeriods } from '@/application/use-cases/excha
 import type { CoursePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { integerParam } from '@/interface/validators/integer-param.validator'
 import {
   courseSchema,
   courseUnitSchema,
@@ -119,7 +120,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       },
       {
         response: { 200: courseSchema, 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         detail: { tags: ['courses'], summary: 'Get one course' },
       },
     )
@@ -137,7 +138,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       },
       {
         response: { 200: t.Array(courseUnitSchema), 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         detail: { tags: ['courses'], summary: 'Course units of a course' },
       },
     )
@@ -159,7 +160,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       },
       {
         response: { 200: t.Array(occurrenceWithUnitSchema), 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({
           year: t.Optional(t.Integer()),
           semester: t.Optional(t.Integer({ minimum: 1, maximum: 2 })),
@@ -184,7 +185,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       },
       {
         response: { 200: t.Array(t.Pick(exchangePeriodSchema, ['id', 'startsAt', 'endsAt'])), 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         detail: { tags: ['courses'], summary: 'List exchange periods of a course' },
       },
     )
@@ -224,7 +225,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
         return status(201, result.periods.map(presentPeriod))
       },
       {
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         body: createExchangePeriodSchema,
         response: {
           201: t.Array(exchangePeriodSchema),
