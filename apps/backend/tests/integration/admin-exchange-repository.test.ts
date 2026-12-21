@@ -106,6 +106,7 @@ describeDb('admin exchange repository against the database', () => {
 
       await db.orm.public.ExchangeCycleSource.where((source) => source.requestId.in(requestIds)).deleteAll()
       if (cycleIds.length > 0) {
+        await db.orm.public.ExchangeCycleAdminAction.where((action) => action.cycleId.in(cycleIds)).deleteAll()
         await db.orm.public.ExchangeItem.where((item) => item.cycleId.in(cycleIds)).deleteAll()
         await db.orm.public.ExchangeParticipant.where((participant) => participant.cycleId.in(cycleIds)).deleteAll()
         await db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(cycleIds)).deleteAll()
@@ -660,6 +661,11 @@ describeDb('admin exchange repository against the database', () => {
 
     expect(creatorEnrollments.map((row) => row.classId)).toEqual([primaryClasses[1]!.id])
     expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
+    expect(
+      await db.orm.public.ExchangeCycleAdminAction.where({ cycleId: outcome.cycle.id })
+        .select('adminId', 'fromState', 'toState')
+        .all(),
+    ).toEqual([{ adminId: ADMIN_ID, fromState: 'UNTREATED', toState: 'TREATED' }])
   })
 
   it('refuses decisions when any occurrence in the cycle is outside admin scope', async () => {
@@ -975,6 +981,14 @@ describeDb('admin exchange repository against the database', () => {
     expect((await cycleOf('state-reject'))?.adminState).toBe('REJECTED')
     expect((await cycleOf('state-awaiting'))?.adminState).toBe('AWAITING_INFORMATION')
     expect((await cycleOf('state-from-awaiting'))?.adminState).toBe('REJECTED')
+    const rejectedSources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'state-reject' })
+      .select('cycleId')
+      .all()
+    expect(
+      await db.orm.public.ExchangeCycleAdminAction.where({ cycleId: rejectedSources[0]!.cycleId })
+        .select('adminId', 'fromState', 'toState')
+        .all(),
+    ).toEqual([{ adminId: ADMIN_ID, fromState: 'UNTREATED', toState: 'REJECTED' }])
 
     const enrollments = await db.orm.public.Enrollment.where((enrollment) =>
       enrollment.userId.in([CREATOR_ID, TARGET_ID]),

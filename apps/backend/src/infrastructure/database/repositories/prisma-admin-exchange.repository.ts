@@ -259,7 +259,7 @@ async function lockScopedDecisionCycle(
 ): Promise<
   | { kind: 'not-found' | 'forbidden' | 'no-pending-cycle' | 'not-decidable' }
   | { kind: 'cycle-changed'; cycleId: string }
-  | { kind: 'ok'; cycleId: string }
+  | { kind: 'ok'; cycleId: string; fromState: AdminValidationState }
 > {
   // Serialize with scope and role changes, which lock the target user row.
   if (!(await lockAdminUser(db, adminUserId))) return { kind: 'forbidden' }
@@ -287,7 +287,7 @@ async function lockScopedDecisionCycle(
   const cycle = await db.orm.public.ExchangeCycle.where({ id: live.id }).select('status', 'adminState').first()
   if (!cycle || cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
   if (!DECIDABLE_ADMIN_STATES.includes(cycle.adminState)) return { kind: 'not-decidable' }
-  return { kind: 'ok', cycleId: live.id }
+  return { kind: 'ok', cycleId: live.id, fromState: cycle.adminState }
 }
 
 function revalidatedInvalidItem(item: {
@@ -318,6 +318,12 @@ async function decideCycleAdminState(
     if (locked.kind !== 'ok') return locked
 
     await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({ adminState })
+    await tx.orm.public.ExchangeCycleAdminAction.create({
+      cycleId: locked.cycleId,
+      adminId: adminUserId,
+      fromState: locked.fromState,
+      toState: adminState,
+    })
 
     const cycle = await loadCycle(tx, locked.cycleId)
     if (!cycle) throw new Error(`Exchange cycle ${locked.cycleId} not found after the admin decision`)
@@ -467,6 +473,12 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
         await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({
           adminState: 'TREATED',
           lastValidatedAt: Temporal.Now.instant(),
+        })
+        await tx.orm.public.ExchangeCycleAdminAction.create({
+          cycleId: locked.cycleId,
+          adminId: adminUserId,
+          fromState: locked.fromState,
+          toState: 'TREATED',
         })
 
         const updated = await loadCycle(tx, locked.cycleId)
