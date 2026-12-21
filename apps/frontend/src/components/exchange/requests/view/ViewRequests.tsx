@@ -205,7 +205,10 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               {isLoading ? (
                 <RequestCardSkeletons />
               ) : error && requests.length === 0 ? (
-                <RequestErrorState onRetry={() => mutate()} />
+                <>
+                  <RequestErrorState onRetry={() => mutate()} />
+                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                </>
               ) : (
                 <>
                   {error && <RequestErrorState onRetry={() => mutate()} />}
@@ -236,7 +239,10 @@ export const ViewRequests = ({ setExchangeSidebarStatus }: Props) => {
               {isLoading ? (
                 <RequestCardSkeletons />
               ) : error && requests.length === 0 ? (
-                <RequestErrorState onRetry={() => mutate()} />
+                <>
+                  <RequestErrorState onRetry={() => mutate()} />
+                  <ViewMoreButton hasNext={hasNext} setSize={setSize} size={size} isValidating={isValidating} />
+                </>
               ) : (
                 <>
                   {error && <RequestErrorState onRetry={() => mutate()} />}
