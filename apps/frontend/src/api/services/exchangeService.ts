@@ -34,6 +34,20 @@ export type MyExchange = {
 type MyExchangeDto = NonNullable<Awaited<ReturnType<typeof client.v1.users.me.exchanges.get>>['data']>['data'][number]
 type OccurrenceClasses = Awaited<ReturnType<typeof occurrenceService.getClasses>>
 
+const CACHE_TTL_MS = 5 * 60 * 1000
+type CacheEntry<T> = { expiresAt: number; promise: Promise<T> }
+const profileCache = new Map<string, CacheEntry<string>>()
+const occurrenceCache = new Map<string, CacheEntry<OccurrenceClasses | null>>()
+
+const readThroughCache = <T>(cache: Map<string, CacheEntry<T>>, key: string, load: () => Promise<T>): Promise<T> => {
+  const cached = cache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.promise
+
+  const promise = load()
+  cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, promise })
+  return promise
+}
+
 export type MyExchangePage = {
   data: MyExchange[]
   page: {
@@ -59,11 +73,7 @@ const toExchangeStatus = (exchange: MyExchangeDto): ExchangeStatus => {
   return 'pending'
 }
 
-const toMyExchange = async (
-  exchange: MyExchangeDto,
-  profileCache: Map<string, Promise<string>>,
-  occurrenceCache: Map<string, Promise<OccurrenceClasses | null>>,
-): Promise<MyExchange> => {
+const toMyExchange = async (exchange: MyExchangeDto): Promise<MyExchange> => {
   const cycle = exchange.status === 'OPEN' ? null : exchange.cycle
   const moves = cycle?.items.length
     ? cycle.items
@@ -85,27 +95,29 @@ const toMyExchange = async (
     })
   }
 
-  const getProfileName = (userId: string) => {
-    const cached = profileCache.get(userId)
-    if (cached) return cached
-
-    const request = client.v1
-      .students({ nmec: userId })
-      .get()
-      .then(({ data, error }) => (error ? userId : data.name))
-      .catch(() => userId)
-    profileCache.set(userId, request)
-    return request
-  }
+  const getProfileName = (userId: string) =>
+    readThroughCache(profileCache, userId, () =>
+      client.v1
+        .students({ nmec: userId })
+        .get()
+        .then(({ data, error }) => {
+          if (error) throw error
+          return data.name
+        })
+        .catch(() => {
+          profileCache.delete(userId)
+          return userId
+        }),
+    )
 
   const getOccurrence = (occurrence: { id: number; year: number }) => {
     const key = `${occurrence.id}:${occurrence.year}`
-    const cached = occurrenceCache.get(key)
-    if (cached) return cached
-
-    const request = occurrenceService.getClasses(occurrence.id, occurrence.year).catch(() => null)
-    occurrenceCache.set(key, request)
-    return request
+    return readThroughCache(occurrenceCache, key, () =>
+      occurrenceService.getClasses(occurrence.id, occurrence.year).catch(() => {
+        occurrenceCache.delete(key)
+        return null
+      }),
+    )
   }
 
   const userIds = new Set([exchange.creatorId, ...moves.map((move) => move.userId)])
@@ -162,11 +174,7 @@ const getMyExchanges = async ({
   })
 
   if (error) throw error
-  const profileCache = new Map<string, Promise<string>>()
-  const occurrenceCache = new Map<string, Promise<OccurrenceClasses | null>>()
-  const mapped = await Promise.allSettled(
-    data.data.map((exchange) => toMyExchange(exchange, profileCache, occurrenceCache)),
-  )
+  const mapped = await Promise.allSettled(data.data.map((exchange) => toMyExchange(exchange)))
 
   return {
     data: mapped.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
