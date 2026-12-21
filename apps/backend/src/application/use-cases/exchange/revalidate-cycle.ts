@@ -145,7 +145,7 @@ export function createRevalidateExchange(deps: {
     // An unclaimed offer has no swap, and a cancelled one no longer exists.
     if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
     if (cycleId !== undefined && offer.cycle.id !== cycleId) return { kind: 'claim-changed' }
-    if (offer.cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+    if (offer.cycle.status === 'ACCEPTED' || offer.cycle.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
     // Read the whole snapshot before the write: the verdict and the reported
     // clashes must describe the same timetable. Re-reading after the write

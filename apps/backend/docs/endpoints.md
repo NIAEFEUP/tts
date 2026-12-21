@@ -1393,12 +1393,12 @@ creator or an admin may cancel any offer; the recipient of a `DIRECT` exchange
 may also cancel (decline) it. A claimer/assignee of a `MARKETPLACE` or `URGENT`
 offer gets `403`. No row is deleted: everything ends with a `CANCELLED` status.
 
-| Offer state                 | Result                                                  |
-| --------------------------- | ------------------------------------------------------- |
-| `OPEN`                      | offer → `CANCELLED`                                     |
-| `MATCHED`, cycle `PENDING`  | cycle and every item → `CANCELLED`; offer → `CANCELLED` |
-| `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
-| `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
+| Offer state                                           | Result                                                  |
+| ----------------------------------------------------- | ------------------------------------------------------- |
+| `OPEN`                                                | offer → `CANCELLED`                                     |
+| `MATCHED`, cycle `PENDING`                            | cycle and every item → `CANCELLED`; offer → `CANCELLED` |
+| `MATCHED`, cycle `ACCEPTED` or `adminState` `TREATED` | `409 cycle-accepted`                                    |
+| `CANCELLED` / `EXPIRED`                               | `409 offer-closed`                                      |
 
 Each cancelled item gets a `statusReason`: `Cancelled by the offer creator`,
 `Cancelled by the direct exchange recipient` or `Cancelled by an admin`.
@@ -1437,12 +1437,12 @@ claimer, the creator or an admin may withdraw; anyone else gets `403`. No row
 is deleted: the old cycle and its items stay as `CANCELLED`. To cancel the
 offer itself, use [`DELETE /exchanges/:id`](#delete-exchangesid).
 
-| Offer state                      | Result                                             |
-| -------------------------------- | -------------------------------------------------- |
-| `DIRECT` (any state)             | `409 direct-exchange` (cancel it instead)          |
-| `MATCHED`, cycle `PENDING`       | cycle and every item → `CANCELLED`; offer → `OPEN` |
-| `MATCHED`, cycle `ACCEPTED`      | `409 cycle-accepted`                               |
-| `OPEN` / `CANCELLED` / `EXPIRED` | `409 no-pending-cycle`                             |
+| Offer state                                           | Result                                             |
+| ----------------------------------------------------- | -------------------------------------------------- |
+| `DIRECT` (any state)                                  | `409 direct-exchange` (cancel it instead)          |
+| `MATCHED`, cycle `PENDING`                            | cycle and every item → `CANCELLED`; offer → `OPEN` |
+| `MATCHED`, cycle `ACCEPTED` or `adminState` `TREATED` | `409 cycle-accepted`                               |
+| `OPEN` / `CANCELLED` / `EXPIRED`                      | `409 no-pending-cycle`                             |
 
 A direct exchange has no claim: its creator, target or an admin gets
 `409 direct-exchange`, and anyone else still gets `403`. For the other offer
@@ -1766,15 +1766,15 @@ The student UI and the admin panel each decide what to show and what to block.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                                                                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                                                                          |
-| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                  |
-| `404`  | `not-found`                                                                                                                                                             |
-| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted) |
+| Status | Code(s)                                                                                                                                                                                      |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                                                                               |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                                       |
+| `404`  | `not-found`                                                                                                                                                                                  |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted or an admin approved) |
 
 Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
-swap can no longer be invalidated and answers `cycle-accepted`.
+or admin-approved swap can no longer be invalidated and answers `cycle-accepted`.
 
 Legacy mapping:
 

@@ -56,6 +56,7 @@ type OfferInput = {
 
 describeDb('admin exchange repository against the database', () => {
   const repository = createPrismaAdminExchangeRepository({ db })
+  const exchanges = createExchangeRepository({ db })
   let primaryOccurrence: OccurrenceDetails
   let secondOccurrence: OccurrenceDetails
   let outOfScopeOccurrence: OccurrenceDetails
@@ -1163,7 +1164,7 @@ describeDb('admin exchange repository against the database', () => {
       occurrenceYear: primaryOccurrence.year,
     }).deleteAll()
 
-    const outcome = await createExchangeRepository({ db }).materialiseCycle({
+    const outcome = await exchanges.materialiseCycle({
       offerId: 'assign-after-revoke',
       secondParticipantId: TARGET_ID,
       origin: 'URGENT',
@@ -1171,6 +1172,56 @@ describeDb('admin exchange repository against the database', () => {
     })
 
     expect(outcome).toEqual({ kind: 'forbidden' })
+  })
+
+  it('protects an approved exchange from revalidation, cancellation and withdrawal', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'approved-guard',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+
+    const approved = await repository.acceptForAdmin(ADMIN_ID, 'approved-guard')
+    expect(approved.kind).toBe('ok')
+    if (approved.kind !== 'ok') return
+
+    expect(
+      await exchanges.revalidateCycle({
+        offerId: 'approved-guard',
+        cycleId: approved.cycle.id,
+        invalidItems: [
+          {
+            userId: CREATOR_ID,
+            occurrenceId: primaryOccurrence.id,
+            occurrenceYear: primaryOccurrence.year,
+            reason: 'No longer enrolled',
+          },
+        ],
+        cancellationReason: 'Cycle cancelled because a move became invalid',
+      }),
+    ).toEqual({ kind: 'cycle-accepted' })
+    expect(await exchanges.cancelOffer({ offerId: 'approved-guard', reason: 'Cancelled by admin' })).toEqual({
+      kind: 'cycle-accepted',
+    })
+    expect(
+      await exchanges.withdrawClaim({
+        offerId: 'approved-guard',
+        reason: 'Claim withdrawn by an admin',
+        cycleId: approved.cycle.id,
+      }),
+    ).toEqual({ kind: 'cycle-accepted' })
+    expect(await exchanges.findById('approved-guard')).toMatchObject({
+      status: 'MATCHED',
+      cycle: { status: 'PENDING', adminState: 'TREATED' },
+    })
   })
 
   it('returns an empty page for an admin without occurrence scope', async () => {

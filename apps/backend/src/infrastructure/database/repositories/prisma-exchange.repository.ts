@@ -183,7 +183,7 @@ export async function lockLiveCycle(client: OrmClient, requestId: string) {
     and(cycle.id.in(sources.map((source) => source.cycleId)), cycle.status.neq('CANCELLED')),
   )
     .forNoKeyUpdate()
-    .select('id', 'status')
+    .select('id', 'status', 'adminState')
     .first()
 }
 
@@ -479,7 +479,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         }
 
         const cycle = await lockLiveCycle(tx, offer.id)
-        if (cycle?.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+        if (cycle?.status === 'ACCEPTED' || cycle?.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
         if (cycle !== null) {
           await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
@@ -516,7 +516,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // cancel the new one.
         if ((cycle?.id ?? null) !== input.cycleId) return { kind: 'claim-changed' }
         if (cycle === null) return { kind: 'no-live-cycle' }
-        if (cycle.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+        if (cycle.status === 'ACCEPTED' || cycle.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
         await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
           status: 'CANCELLED',
@@ -627,7 +627,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // a new cycle, so a mismatch means this verdict belongs to a swap that
         // no longer exists.
         if (live.id !== input.cycleId) return { kind: 'cycle-changed' }
-        if (live.status === 'ACCEPTED') return { kind: 'cycle-accepted' }
+        if (live.status === 'ACCEPTED' || live.adminState === 'TREATED') return { kind: 'cycle-accepted' }
 
         if (input.invalidItems.length === 0) {
           const now = Temporal.Now.instant()
@@ -783,9 +783,9 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           for (const cycle of cycles) {
             const locked = await tx.orm.public.ExchangeCycle.where({ id: cycle.id })
               .forNoKeyUpdate()
-              .select('id', 'status')
+              .select('id', 'status', 'adminState')
               .first()
-            if (!locked || locked.status !== 'PENDING') return { kind: 'duplicate' }
+            if (!locked || locked.status !== 'PENDING' || locked.adminState === 'TREATED') return { kind: 'duplicate' }
             lockedCycles.push(locked)
           }
 
