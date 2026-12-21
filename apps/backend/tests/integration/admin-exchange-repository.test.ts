@@ -173,7 +173,7 @@ describeDb('admin exchange repository against the database', () => {
     await deleteTestUsers(TEST_USER_IDS)
 
     await createTestUsers([
-      { id: ADMIN_ID, name: 'Admin Test' },
+      { id: ADMIN_ID, name: 'Admin Test', role: 'ADMIN' },
       { id: CREATOR_ID, name: 'Creator Test' },
       { id: OTHER_STUDENT_ID, name: 'Other Student Test' },
       { id: TARGET_ID, name: 'Target Test' },
@@ -697,6 +697,21 @@ describeDb('admin exchange repository against the database', () => {
     })
   })
 
+  it('refuses decisions after the admin is demoted', async () => {
+    await addOffer({
+      id: 'demoted-admin',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'USER' })
+
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'demoted-admin')).toEqual({ kind: 'forbidden' })
+  })
+
   it('lets admins still decide a live cycle after every participant accepted', async () => {
     await db.orm.public.Enrollment.createAll([
       { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
@@ -1180,6 +1195,27 @@ describeDb('admin exchange repository against the database', () => {
 
     const outcome = await exchanges.materialiseCycle({
       offerId: 'assign-after-revoke',
+      secondParticipantId: TARGET_ID,
+      origin: 'URGENT',
+      adminUserId: ADMIN_ID,
+    })
+
+    expect(outcome).toEqual({ kind: 'forbidden' })
+  })
+
+  it('refuses urgent assignment materialisation after the admin is demoted', async () => {
+    await addOffer({
+      id: 'assign-after-demotion',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'USER' })
+
+    const outcome = await exchanges.materialiseCycle({
+      offerId: 'assign-after-demotion',
       secondParticipantId: TARGET_ID,
       origin: 'URGENT',
       adminUserId: ADMIN_ID,

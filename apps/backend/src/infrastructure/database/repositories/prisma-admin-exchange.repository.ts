@@ -242,8 +242,8 @@ async function loadScopedDecisionTarget(
 }
 
 async function lockAdminUser(db: DbLike, adminUserId: string): Promise<boolean> {
-  const admin = await db.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id').first()
-  return admin !== null
+  const admin = await db.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id', 'role').first()
+  return admin !== null && (admin.role === 'ADMIN' || admin.role === 'SUPERUSER')
 }
 
 /**

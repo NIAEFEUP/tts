@@ -376,8 +376,11 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         // Serialize an admin assignment with scope and role changes, which lock
         // the target user row before updating AdminOccurrence.
         if (input.adminUserId !== undefined) {
-          const admin = await tx.orm.public.User.where({ id: input.adminUserId }).forNoKeyUpdate().select('id').first()
-          if (!admin) return { kind: 'forbidden' }
+          const admin = await tx.orm.public.User.where({ id: input.adminUserId })
+            .forNoKeyUpdate()
+            .select('role')
+            .first()
+          if (!admin || (admin.role !== 'ADMIN' && admin.role !== 'SUPERUSER')) return { kind: 'forbidden' }
         }
 
         // Lock the offer for the whole transaction. Two claims racing here are
