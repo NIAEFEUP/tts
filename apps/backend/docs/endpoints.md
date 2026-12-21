@@ -1712,13 +1712,14 @@ previous successful check recorded (`null` when the swap was never valid).
 #### What `conflicts` contains
 
 `conflicts` lists the timetable clashes the swap would create for each
-participant, computed from the **current** class slots after the swap is
-applied: the lessons of the class the student joins (`toClassId`) against the
-lessons of every other class they are enrolled in. A pair is reported when both
-lessons are on the same `dayOfWeek` and their intervals intersect
-(`start < otherEnd && otherStart < end`). Pairs from the same occurrence are
-skipped, because that is the same course unit and its shared lecture is not a
-clash the student chooses.
+participant, computed from the **resulting** timetable after every move of the
+swap is applied: the classes the student keeps plus every destination class
+(`toClassId`). Classes the student gives up (`fromClassId`) are excluded, so a
+multi-course-unit direct swap does not report a destination against an outgoing
+class. A pair is reported when both lessons are on the same `dayOfWeek` and
+their intervals intersect (`start < otherEnd && otherStart < end`). Pairs from
+the same occurrence are skipped, because that is the same course unit and its
+shared lecture is not a clash the student chooses.
 
 ```json
 {
