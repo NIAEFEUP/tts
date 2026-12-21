@@ -113,6 +113,8 @@ After the handoff, the init container runs `bun run db:deploy` from the backend 
 `DATABASE_URL` from the deployment secret. The script applies pending migrations from the
 contract bundled in the image. All pending migrations run in one transaction: a failure rolls
 back the whole run, so the database keeps its previous schema and a re-run starts again from there.
+It then runs the same check as `db:verify -- --strict` against the live schema, also when nothing
+was pending, so a drifted schema stops the pod even if the migration marker is current.
 The script uses `@prisma/orm-postgres/control`. The Prisma CLI stays a
 devDependency.
 
@@ -122,8 +124,10 @@ database and review the pending packages against the serving image and the image
 back to. For example, the committed chain drops `CourseUnit.semester` and `ExchangeCycle.hash`.
 If either drop is pending and an image still relies on the column, schedule it separately after
 deploying compatible code. Rolling back the image alone cannot restore a dropped column. A
-failed init container prevents the new pod from starting. Because the failed run applied none of
-its migrations, the previous pod keeps serving on the schema it already had.
+failed init container prevents the new pod from starting while the previous pod keeps serving.
+Read the init container's log to know the database state: if `migrate` failed, none of the run's
+migrations were applied; if schema verification failed, the listed migrations were committed (or
+none were pending) and the live schema differs from the contract, so fix that drift before retrying.
 
 **Repair curricular years only after the relevant backfill.** If
 `20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the

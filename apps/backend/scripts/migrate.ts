@@ -3,6 +3,7 @@
 // Uses the migration engine that `@prisma/orm-postgres` already ships in the production
 // image, so the ~1 GB Prisma CLI stays a devDependency. Same behaviour as `prisma db migrate`:
 // all pending migrations run in one transaction, so a failure rolls back the whole run.
+// It then checks the live schema strictly, even when nothing was pending.
 //
 //   bun run db:deploy   # needs DATABASE_URL and an emitted contract.json
 
@@ -31,6 +32,17 @@ try {
   } else {
     console.log(result.value.summary)
     for (const m of result.value.applied) console.log(`  applied ${m.dirName}`)
+
+    // The marker can say "up to date" while the live schema has drifted, so check the schema itself
+    // (same as `db:verify --strict`) before the app is allowed to start.
+    const verified = await client.schemaVerify({ contract, strict: true })
+    if (!verified.ok) {
+      console.error(`Schema verification failed: ${verified.summary}`)
+      for (const issue of verified.schema.issues) console.error(`  ${JSON.stringify(issue)}`)
+      process.exitCode = 1
+    } else {
+      console.log('Schema matches the contract')
+    }
   }
 } finally {
   await client.close()
