@@ -9,9 +9,10 @@ export type CancelExchangeFailure =
 export type CancelExchangeResult = { kind: 'ok'; offer: ExchangeRequest } | CancelExchangeFailure
 
 /**
- * Cancels an offer and the swap it produced, if any. Only the creator or an
- * admin may cancel; the other participant of a claimed or assigned offer
- * cannot. A swap every participant accepted can no longer be cancelled.
+ * Cancels an offer and the swap it produced, if any. The creator or an admin
+ * may cancel any offer; the recipient of a DIRECT exchange may also decline it.
+ * The claimer/assignee of a MARKETPLACE or URGENT offer cannot cancel the offer
+ * itself. A swap every participant accepted can no longer be cancelled.
  */
 export function createCancelExchange(deps: { exchanges: ExchangeRepository }) {
   return async function cancelExchange(
@@ -22,11 +23,16 @@ export function createCancelExchange(deps: { exchanges: ExchangeRepository }) {
     if (!offer) return { kind: 'not-found' }
 
     const isCreator = offer.creatorId === actor.id
-    if (!isCreator && !actor.isAdmin) return { kind: 'forbidden' }
+    const isDirectRecipient = offer.type === 'DIRECT' && offer.targetUserId === actor.id
+    if (!isCreator && !isDirectRecipient && !actor.isAdmin) return { kind: 'forbidden' }
 
     // The offer and cycle states are checked by the repository, under the
     // offer lock.
-    const reason = isCreator ? 'Cancelled by the offer creator' : 'Cancelled by an admin'
+    const reason = isCreator
+      ? 'Cancelled by the offer creator'
+      : isDirectRecipient
+        ? 'Cancelled by the direct exchange recipient'
+        : 'Cancelled by an admin'
     const outcome = await deps.exchanges.cancelOffer({ offerId, reason })
 
     switch (outcome.kind) {

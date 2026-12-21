@@ -1258,7 +1258,7 @@ it), the other student as `targetUserId`, and the cycle with every item:
 Both students then accept with
 [`POST /exchanges/:id/accept`](#post-exchangesidaccept): one acceptance covers
 all of that student's items, and the cycle becomes `ACCEPTED` only once every
-item is. The creator or an admin cancels it with
+item is. The creator, the recipient or an admin cancels it with
 [`DELETE /exchanges/:id`](#delete-exchangesid); a direct exchange has no claim
 to withdraw.
 
@@ -1388,9 +1388,10 @@ Errors use the standard `{ error, code }` body:
 
 ### `DELETE /exchanges/:id`
 
-Cancels an offer and the swap it produced, if any. There is no body. Only the
-creator or an admin may cancel; the claimer/assignee gets `403`. No row is
-deleted: everything ends with a `CANCELLED` status.
+Cancels an offer and the swap it produced, if any. There is no body. The
+creator or an admin may cancel any offer; the recipient of a `DIRECT` exchange
+may also cancel (decline) it. A claimer/assignee of a `MARKETPLACE` or `URGENT`
+offer gets `403`. No row is deleted: everything ends with a `CANCELLED` status.
 
 | Offer state                 | Result                                                  |
 | --------------------------- | ------------------------------------------------------- |
@@ -1399,8 +1400,8 @@ deleted: everything ends with a `CANCELLED` status.
 | `MATCHED`, cycle `ACCEPTED` | `409 cycle-accepted`                                    |
 | `CANCELLED` / `EXPIRED`     | `409 offer-closed`                                      |
 
-Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
-`Cancelled by an admin`.
+Each cancelled item gets a `statusReason`: `Cancelled by the offer creator`,
+`Cancelled by the direct exchange recipient` or `Cancelled by an admin`.
 
 ### `DELETE /exchanges/:id` — response
 
@@ -1420,12 +1421,12 @@ Each cancelled item gets a `statusReason`: `Cancelled by the offer creator` or
 }
 ```
 
-| Status | Code(s)                                   |
-| ------ | ----------------------------------------- |
-| `401`  | `unauthorized`                            |
-| `403`  | `forbidden` (not the creator or an admin) |
-| `404`  | `not-found`                               |
-| `409`  | `offer-closed`, `cycle-accepted`          |
+| Status | Code(s)                                                                  |
+| ------ | ------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                                                           |
+| `403`  | `forbidden` (not the creator, the direct exchange recipient or an admin) |
+| `404`  | `not-found`                                                              |
+| `409`  | `offer-closed`, `cycle-accepted`                                         |
 
 ### `DELETE /exchanges/:id/claim`
 

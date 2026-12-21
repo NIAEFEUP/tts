@@ -551,12 +551,12 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         const result = await cancelExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
         if (result.kind !== 'ok') throw toCancelHttpError(result, params.id)
 
-        return serializeOffer(result.offer)
+        return result.offer.type === 'DIRECT' ? serializeDirectExchange(result.offer) : serializeOffer(result.offer)
       },
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
         response: {
-          200: exchangeOfferSchema,
+          200: t.Union([directExchangeSchema, exchangeOfferSchema]),
           401: 'ApiError',
           403: 'ApiError',
           404: 'ApiError',
