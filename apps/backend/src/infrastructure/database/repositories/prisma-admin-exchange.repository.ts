@@ -1,4 +1,5 @@
 import { and, or } from '@prisma/orm-postgres/orm-client'
+import { Temporal } from 'temporal-polyfill'
 
 import type {
   AdminExchangeCycleSummary,
@@ -463,7 +464,10 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
           }
         }
 
-        await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({ adminState: 'TREATED' })
+        await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({
+          adminState: 'TREATED',
+          lastValidatedAt: Temporal.Now.instant(),
+        })
 
         const updated = await loadCycle(tx, locked.cycleId)
         if (!updated) throw new Error(`Exchange cycle ${locked.cycleId} not found after admin acceptance`)

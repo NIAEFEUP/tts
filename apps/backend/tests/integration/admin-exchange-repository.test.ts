@@ -646,6 +646,7 @@ describeDb('admin exchange repository against the database', () => {
     if (outcome.kind !== 'ok') return
     expect(outcome.cycle.adminState).toBe('TREATED')
     expect(outcome.cycle.status).toBe('PENDING')
+    expect(outcome.cycle.lastValidatedAt).not.toBeNull()
 
     const creatorEnrollments = await db.orm.public.Enrollment.where({ userId: CREATOR_ID })
       .where((enrollment) => enrollment.classId.in([primaryClasses[0]!.id, primaryClasses[1]!.id]))
