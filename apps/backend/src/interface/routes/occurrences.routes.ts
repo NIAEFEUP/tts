@@ -27,6 +27,7 @@ import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/en
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { integerParam } from '@/interface/validators/integer-param.validator'
 import { occurrenceIdsQuerySchema, parseOccurrenceIds } from '@/interface/validators/occurrence-ids.validator'
 import {
   createExchangePeriodSchema,
@@ -225,7 +226,7 @@ export const occurrenceRoutes = ({
       },
       {
         response: { 200: occurrenceWithUnitSchema, 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'Get one occurrence' },
       },
@@ -250,7 +251,7 @@ export const occurrenceRoutes = ({
       },
       {
         response: { 200: t.Array(exchangePeriodSchema), 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'List exchange periods' },
       },
@@ -297,7 +298,7 @@ export const occurrenceRoutes = ({
       },
       {
         response: { 200: occurrenceWithClassesSchema, 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'Get occurrence with classes' },
       },
@@ -323,7 +324,7 @@ export const occurrenceRoutes = ({
       },
       {
         response: { 200: t.Array(occurrenceStudentSchema), 401: 'ApiError', 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'List students enrolled in the occurrence' },
       },
@@ -359,7 +360,7 @@ export const occurrenceRoutes = ({
         return status(201, presentPeriod(result.period))
       },
       {
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         body: createExchangePeriodSchema,
         response: {
@@ -407,7 +408,7 @@ export const occurrenceRoutes = ({
         return presentPeriod(result.period)
       },
       {
-        params: t.Object({ id: t.Integer(), periodId: t.String() }),
+        params: t.Object({ id: integerParam, periodId: t.String() }),
         body: updateExchangePeriodSchema,
         response: {
           200: exchangePeriodSchema,
@@ -452,7 +453,7 @@ export const occurrenceRoutes = ({
         return status(204)
       },
       {
-        params: t.Object({ id: t.Integer(), periodId: t.String() }),
+        params: t.Object({ id: integerParam, periodId: t.String() }),
         response: {
           204: t.Void(),
           401: 'ApiError',
@@ -473,7 +474,7 @@ export const occurrenceRoutes = ({
       },
       {
         response: { 200: t.Array(slotDetailsSchema), 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'List occurrence schedule slots' },
       },
@@ -501,7 +502,7 @@ export const occurrenceRoutes = ({
       },
       {
         response: { 200: exchangeMetadataSchema, 404: 'ApiError' },
-        params: t.Object({ id: t.Integer() }),
+        params: t.Object({ id: integerParam }),
         query: t.Object({ year: t.Integer() }),
         detail: { tags: ['occurrences'], summary: 'Get exchange request card metadata' },
       },
