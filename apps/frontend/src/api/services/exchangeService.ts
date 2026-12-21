@@ -3,6 +3,7 @@ import occurrenceService from '@/api/services/occurrenceService'
 
 export type ExchangeRole = 'sent' | 'received'
 export type ExchangeStatus = 'pending' | 'accepted' | 'canceled'
+export type ExchangeOfferStatus = 'OPEN' | 'MATCHED' | 'CANCELLED' | 'EXPIRED'
 export type ExchangeItemStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED' | 'INVALID'
 
 export type ExchangeMove = {
@@ -21,6 +22,7 @@ export type MyExchange = {
   issuerName: string
   cycleId: string | null
   createdAt: string
+  offerStatus: ExchangeOfferStatus
   status: ExchangeStatus
   accepted: boolean
   canceled: boolean
@@ -124,6 +126,7 @@ const toMyExchange = async (
     issuerName: profilesByUser.get(exchange.creatorId)?.name ?? exchange.creatorId,
     cycleId: exchange.cycle?.id ?? null,
     createdAt: exchange.createdAt,
+    offerStatus: exchange.status,
     status,
     accepted: status === 'accepted',
     canceled: status === 'canceled',

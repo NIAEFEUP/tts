@@ -110,7 +110,7 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
               </span>
             </div>
           ))}
-          {exchange.type === 'URGENT' && role === 'sent' ? (
+          {exchange.type === 'URGENT' && role === 'sent' && exchange.offerStatus === 'OPEN' ? (
             editing ? (
               <div className="flex flex-col gap-2 pt-2">
                 <textarea
