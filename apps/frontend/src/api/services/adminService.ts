@@ -10,6 +10,10 @@ type AdminRole = AdminUser['role']
 type AdminUserScopes = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.admin.users>['scopes']['get']>>['data']
 >
+type AdminChangePage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.changes.get>>['data']>
+type AdminChange = AdminChangePage['changes'][number]
+type AdminChangeKind = AdminChange['kind']
+type AdminChangeAction = Extract<AdminChange, { kind: 'COURSE_SCOPE' }>['action']
 type CatalogCourseOccurrence = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.courses>['occurrences']['get']>>['data']
 >[number]
@@ -35,6 +39,12 @@ const SCOPE_ERROR_MESSAGES: Record<string, string> = {
   'occurrence-not-found': 'A unidade curricular selecionada já não existe.',
 }
 
+const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
+  forbidden: 'Não tem permissão para ver a atividade.',
+  'validation-error': 'Os filtros de atividade não são válidos.',
+}
+
 /** Paginated existing users — `GET /v1/admin/users`. */
 const listUsers = async ({
   page,
@@ -57,6 +67,37 @@ const listUsers = async ({
   })
 
   if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar utilizadores.', USER_ERROR_MESSAGES))
+  return data
+}
+
+/** Global audit trail across users — `GET /v1/admin/changes`. */
+const listAllChanges = async ({
+  page,
+  pageSize,
+  userId,
+  changedById,
+  kind,
+  action,
+}: {
+  page: number
+  pageSize: number
+  userId?: string
+  changedById?: string
+  kind?: AdminChangeKind[]
+  action?: AdminChangeAction
+}): Promise<AdminChangePage> => {
+  const { data, error } = await client.v1.admin.changes.get({
+    query: {
+      page,
+      page_size: pageSize,
+      ...(userId ? { userId } : {}),
+      ...(changedById ? { changedById } : {}),
+      ...(kind?.length ? { kind: kind.join(',') } : {}),
+      ...(action ? { action } : {}),
+    },
+  })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar a atividade.', ACTIVITY_ERROR_MESSAGES))
   return data
 }
 
@@ -216,6 +257,7 @@ const adminService = {
   deletePeriod,
   createCoursePeriod,
   listUsers,
+  listAllChanges,
   changeUserRole,
   getUserScopes,
   grantCourseScope,
@@ -226,6 +268,10 @@ const adminService = {
 }
 
 export type {
+  AdminChange,
+  AdminChangeAction,
+  AdminChangeKind,
+  AdminChangePage,
   AdminCourse,
   AdminOccurrence,
   AdminRole,
