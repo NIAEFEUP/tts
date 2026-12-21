@@ -77,7 +77,7 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
   }
 
   const showAccept = exchange.status === 'pending' && Boolean(exchange.cycleId) && !acceptedByMe
-  const showCancel = role === 'sent' && exchange.status === 'pending'
+  const showCancel = role === 'sent' && exchange.status === 'pending' && exchange.type !== 'URGENT'
   const showDecline = role === 'received' && exchange.type === 'DIRECT' && exchange.status === 'pending'
 
   return (
