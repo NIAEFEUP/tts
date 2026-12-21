@@ -60,9 +60,8 @@ const withRetryParam = (src: string, attempt: number) => {
   return `${base}${base.includes('?') ? '&' : '?'}retry=${attempt}${hash}`
 }
 
-const AvatarImage = ({ className, src, onError, ...props }: AvatarImageProps) => {
-  const [failure, setFailure] = useState<{ src: string; attempts: number } | null>(null)
-  const attempts = failure?.src === src ? failure.attempts : 0
+const AvatarImageInner = ({ className, src, onError, ...props }: AvatarImageProps) => {
+  const [attempts, setAttempts] = useState(0)
 
   if (!src || attempts > AVATAR_MAX_RETRIES) return null
 
@@ -72,16 +71,15 @@ const AvatarImage = ({ className, src, onError, ...props }: AvatarImageProps) =>
       src={attempts === 0 ? src : withRetryParam(src, attempts)}
       alt=""
       onError={(event) => {
-        setFailure((current) => ({
-          src,
-          attempts: (current?.src === src ? current.attempts : 0) + 1,
-        }))
+        setAttempts((current) => current + 1)
         onError?.(event)
       }}
       {...props}
     />
   )
 }
+
+const AvatarImage = (props: AvatarImageProps) => <AvatarImageInner key={props.src} {...props} />
 
 interface AvatarFallbackProps extends React.ComponentPropsWithRef<'div'> {
   children?: string
