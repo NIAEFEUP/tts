@@ -78,7 +78,6 @@
     "unique-names-generator": "^4.7.1",
     "vite": "^5.4.21",
     "vite-tsconfig-paths": "^4.3.2",
-    "web-vitals": "^2.1.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
