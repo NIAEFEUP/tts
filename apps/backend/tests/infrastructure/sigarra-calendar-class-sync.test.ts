@@ -6,6 +6,8 @@ import {
   parseCalendarOccurrenceSchedule,
 } from '@/infrastructure/external/sigarra-calendar-class-sync'
 
+import { expectRejects } from '../support/promise-assertions'
+
 const rawEvent = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: 187574,
   name: 'FLUP_A_ARQPHE_187574',
@@ -462,7 +464,7 @@ describe('sigarra calendar class sync', () => {
       fetch: stub,
     })
 
-    await expect(
+    await expectRejects(
       source.fetchSchedule({
         id: 584060,
         year: 2026,
@@ -470,7 +472,8 @@ describe('sigarra calendar class sync', () => {
         semester: 1,
         faculty: null,
       }),
-    ).rejects.toThrow('has no Sigarra faculty')
+      'has no Sigarra faculty',
+    )
     expect(requests).toEqual([])
     expect(logins()).toBe(0)
   })
@@ -522,9 +525,10 @@ describe('sigarra calendar class sync', () => {
     const { stub } = createSigarraFetch({}, 403)
     const source = createSigarraCalendarClassSync({ username: 'u', password: 'p', fetch: stub })
 
-    await expect(
+    await expectRejects(
       source.fetchSchedule({ id: 584060, year: 2026, courseId: 339, semester: 1, faculty: 'flup' }),
-    ).rejects.toThrow('returned 403')
+      'returned 403',
+    )
   })
 
   it('surfaces an invalid JSON calendar response clearly', async () => {
@@ -537,8 +541,9 @@ describe('sigarra calendar class sync', () => {
     }) as typeof fetch
     const source = createSigarraCalendarClassSync({ username: 'u', password: 'p', fetch: stub })
 
-    await expect(
+    await expectRejects(
       source.fetchSchedule({ id: 584060, year: 2026, courseId: 339, semester: 1, faculty: 'flup' }),
-    ).rejects.toThrow('returned invalid JSON')
+      'returned invalid JSON',
+    )
   })
 })

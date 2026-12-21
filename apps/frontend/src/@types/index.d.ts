@@ -121,6 +121,8 @@ export type CreateRequestCardMetadata = {
 export type CreateRequestData = {
   courseUnitId: number
   courseUnitName: string
+  courseUnitAcronym: string
+  classIdRequesterGoesFrom?: number
   classNameRequesterGoesFrom: string
   classNameRequesterGoesTo: string
   other_student?: Student

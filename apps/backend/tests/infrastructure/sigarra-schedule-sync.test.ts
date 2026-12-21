@@ -7,6 +7,8 @@ import {
   semesterWeeks,
 } from '@/infrastructure/external/sigarra-schedule-sync'
 
+import { expectRejects } from '../support/promise-assertions'
+
 const date = (value: string) => new Date(`${value}T00:00:00Z`)
 
 /**
@@ -198,7 +200,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(await sync.fetchEnrollments('202012345')).toEqual([])
     expect(requests).toHaveLength(26)
   })
 
@@ -243,7 +245,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(await sync.fetchEnrollments('202012345')).toEqual([])
     expect(logins).toBe(2)
     expect(requests.filter((request) => request.cookie === 'SI_SECURITY=secret-1')).toHaveLength(4)
     expect(requests.filter((request) => request.cookie === 'SI_SECURITY=secret-2')).toHaveLength(26)
@@ -282,7 +284,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('Sigarra schedule returned 500')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'Sigarra schedule returned 500')
     expect(slowRequestSettled).toBe(true)
   })
 
@@ -301,7 +303,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(await sync.fetchEnrollments('202012345')).toEqual([])
     expect(logins()).toBe(2)
     // One rejected request, its retry, then the remaining 25 weeks.
     expect(requests).toHaveLength(27)
@@ -321,7 +323,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('horario')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'horario')
   })
 
   it('fails instead of dropping a tracked assignment without a class name', async () => {
@@ -338,7 +340,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('TP assignment')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'TP assignment')
     // One week is enough: the first unusable assignment fails the refresh.
     expect(requests).toHaveLength(1)
   })
@@ -357,7 +359,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('PL assignment')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'PL assignment')
   })
 
   it('fails when an item has no lesson type', async () => {
@@ -374,7 +376,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('lesson type')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'lesson type')
   })
 
   it('fails when the lesson type is blank', async () => {
@@ -391,7 +393,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('lesson type')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'lesson type')
   })
 
   it('fails before any request when the service account is not configured', async () => {
@@ -406,7 +408,7 @@ describe('sigarra schedule sync', () => {
       now: () => date('2026-03-01'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('not configured')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'not configured')
     expect(requests).toHaveLength(0)
   })
 })
@@ -490,7 +492,7 @@ describe('sigarra calendar schedule sync', () => {
       now: () => date('2026-09-15'),
     })
 
-    await expect(sync.fetchEnrollments('up202207150')).resolves.toEqual([
+    expect(await sync.fetchEnrollments('up202207150')).toEqual([
       { occurrenceId: 587179, occurrenceYear: 2026, className: '1MESW02' },
     ])
     expect(logins()).toBe(1)
@@ -517,7 +519,7 @@ describe('sigarra calendar schedule sync', () => {
       now: () => date('2026-02-15'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([
+    expect(await sync.fetchEnrollments('202012345')).toEqual([
       { occurrenceId: 111, occurrenceYear: 2025, className: '1LEIC01' },
     ])
     expect(pageRequests[0]!.searchParams.get('pv_ano_lectivo')).toBe('2025')
@@ -538,7 +540,7 @@ describe('sigarra calendar schedule sync', () => {
       now: () => date('2026-09-15'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([
+    expect(await sync.fetchEnrollments('202012345')).toEqual([
       { occurrenceId: 111, occurrenceYear: 2026, className: '1LEIC01' },
     ])
     expect(pageRequests).toHaveLength(1)
@@ -560,7 +562,7 @@ describe('sigarra calendar schedule sync', () => {
       now: () => date('2026-09-15'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).resolves.toEqual([])
+    expect(await sync.fetchEnrollments('202012345')).toEqual([])
     expect(eventRequests).toHaveLength(1)
     expect(weeklyRequests).toHaveLength(22)
   })
@@ -578,7 +580,7 @@ describe('sigarra calendar schedule sync', () => {
       now: () => date('2026-09-15'),
     })
 
-    await expect(sync.fetchEnrollments('202012345')).rejects.toThrow('calendar source URL')
+    await expectRejects(sync.fetchEnrollments('202012345'), 'calendar source URL')
     expect(weeklyRequests).toHaveLength(0)
   })
 })
