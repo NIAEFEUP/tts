@@ -432,7 +432,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
 
         switch (result.kind) {
           case 'ok':
-            return serializeOffer(result.offer)
+            return result.offer.type === 'DIRECT' ? serializeDirectExchange(result.offer) : serializeOffer(result.offer)
           case 'not-found':
             throw httpError.notFound(`Exchange offer ${params.id} not found`)
           case 'forbidden':
@@ -441,7 +441,12 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
       },
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
-        response: { 200: exchangeOfferSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
+        response: {
+          200: t.Union([directExchangeSchema, exchangeOfferSchema]),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+        },
         detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
       },
     )

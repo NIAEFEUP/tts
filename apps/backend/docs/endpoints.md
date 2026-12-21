@@ -1272,8 +1272,11 @@ to withdraw.
 
 ### `GET /exchanges/:id`
 
-Returns the same flat offer representation, whether it was created as
-`MARKETPLACE` or `URGENT`. Authentication is required.
+Authentication is required. A `MARKETPLACE` or `URGENT` offer returns the flat
+offer representation. A `DIRECT` exchange returns the same representation as
+[`POST /exchanges` with `type: DIRECT`](#post-exchanges-with-type-direct--response):
+the flat offer plus `targetUserId` and the `cycle` with every move, so a
+participant reloading by id can see the other student and the moves.
 
 - The creator, the target user (`targetUserId`), and admins (`ADMIN`/`SUPERUSER`)
   may read it.
