@@ -231,7 +231,7 @@ async function loadScopedDecisionTarget(
     return { kind: 'forbidden' }
   }
 
-  if (offer.cycle === null || offer.cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
+  if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
   if (!DECIDABLE_ADMIN_STATES.includes(offer.cycle.adminState)) return { kind: 'not-decidable' }
   return { kind: 'ok', cycleId: offer.cycle.id }
 }
@@ -268,7 +268,7 @@ async function lockScopedDecisionCycle(
   if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: live.id }
 
   const cycle = await db.orm.public.ExchangeCycle.where({ id: live.id }).select('status', 'adminState').first()
-  if (!cycle || cycle.status !== 'PENDING') return { kind: 'no-pending-cycle' }
+  if (!cycle || cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
   if (!DECIDABLE_ADMIN_STATES.includes(cycle.adminState)) return { kind: 'not-decidable' }
   return { kind: 'ok', cycleId: live.id }
 }

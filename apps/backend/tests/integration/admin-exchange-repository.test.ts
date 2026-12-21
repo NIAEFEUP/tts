@@ -659,6 +659,26 @@ describeDb('admin exchange repository against the database', () => {
     expect(targetEnrollments.map((row) => row.classId)).toEqual([primaryClasses[0]!.id])
   })
 
+  it('lets admins still decide a live cycle after every participant accepted', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'accepted-undecided',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'ACCEPTED', adminState: 'UNTREATED', itemStatuses: ['ACCEPTED', 'ACCEPTED'] },
+    })
+
+    const outcome = await repository.acceptForAdmin(ADMIN_ID, 'accepted-undecided')
+
+    expect(outcome).toMatchObject({ kind: 'ok', cycle: { status: 'ACCEPTED', adminState: 'TREATED' } })
+  })
+
   it('rejects an invalid approval without writing any enrollment changes', async () => {
     await db.orm.public.Enrollment.create({ userId: CREATOR_ID, classId: primaryClasses[0]!.id })
     // target is missing the fromClass enrollment, so the cycle is invalid
@@ -814,7 +834,7 @@ describeDb('admin exchange repository against the database', () => {
 
     expect(await repository.acceptForAdmin(ADMIN_ID, 'out-of-scope-direct')).toEqual({ kind: 'forbidden' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
-    expect(await repository.acceptForAdmin(ADMIN_ID, 'accepted-cycle')).toEqual({ kind: 'no-pending-cycle' })
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'accepted-cycle')).toEqual({ kind: 'not-decidable' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'unclaimed-offer')).toEqual({ kind: 'no-pending-cycle' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'treated-cycle')).toEqual({ kind: 'not-decidable' })
 
@@ -994,7 +1014,7 @@ describeDb('admin exchange repository against the database', () => {
     })
     expect(await repository.rejectForAdmin(ADMIN_ID, 'state-rejected')).toEqual({ kind: 'not-decidable' })
     expect(await repository.markAwaitingInformationForAdmin(ADMIN_ID, 'state-accepted')).toEqual({
-      kind: 'no-pending-cycle',
+      kind: 'not-decidable',
     })
     expect(await repository.rejectForAdmin(ADMIN_ID, 'state-unclaimed')).toEqual({ kind: 'no-pending-cycle' })
 
