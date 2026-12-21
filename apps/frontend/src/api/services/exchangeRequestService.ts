@@ -1,4 +1,4 @@
-import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData, MarketplaceRequest } from '../../@types'
+import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
@@ -144,18 +144,6 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
-const retrieveMarketplaceRequest = async (url: string): Promise<MarketplaceRequest[]> => {
-  return fetch(url, { credentials: 'include' })
-    .then(async (res) => {
-      const json = await res.json()
-      return json
-    })
-    .catch((e) => {
-      console.error(e)
-      return []
-    })
-}
-
 const adminRejectExchangeRequest = async (requestType: AdminRequestType, id: number) => {
   return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/reject/`, {
     method: 'PUT',
@@ -268,7 +256,6 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
-  retrieveMarketplaceRequest,
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
