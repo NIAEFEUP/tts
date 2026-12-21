@@ -1875,7 +1875,8 @@ A value outside a schema shape answers `422 validation-error`.
 `cycle` is `null` until the offer is claimed or assigned. `itemCount` is the
 number of moves in the cycle; `acceptedItemCount` and `invalidItemCount` count
 `ExchangeItem` rows in `ACCEPTED` and `INVALID`. Dates are ISO strings. Results
-are newest first (`createdAt`, then `id`); `totalPages` is `0` for an empty page.
+are newest first (`createdAt`, then `id`); `totalPages` is `0` when no offers
+match the filters.
 
 ### `GET /admin/exchanges/statistics` — response
 
