@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { createHash } from 'node:crypto'
 
 import { createExchangeVerificationToken } from '@/application/use-cases/exchange/verify-exchange'
-import type { ExchangeRepository, VerifyExchangeOutcome } from '@/domain/ports/exchange.repository'
+import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 
 import { CLAIMER, createExchangesApp } from '../support/exchange-test-utils'
 
@@ -51,14 +51,29 @@ describe('exchange verification routes', () => {
 
   const errors = [
     ['token-not-found', 404, 'verification-token-not-found'],
-    ['token-expired', 410, 'verification-token-expired'],
     ['token-used', 409, 'verification-token-used'],
     ['cycle-unavailable', 409, 'verification-cycle-unavailable'],
-  ] as const satisfies readonly [VerifyExchangeOutcome['kind'], number, string][]
+  ] as const
 
   it.each(errors)('maps %s to HTTP %i with code %s', async (kind, status, code) => {
     const { post } = createExchangesApp({ verifyCycleParticipant: async () => ({ kind }) })
 
     expect(await post(path, { body: { token } })).toMatchObject({ status, body: { code } })
+  })
+
+  it('names the exchange behind an expired link so it can be revalidated', async () => {
+    const { post } = createExchangesApp({
+      verifyCycleParticipant: async () => ({ kind: 'token-expired', exchangeId: 'offer-1', cycleId: 'cycle-offer-1' }),
+    })
+
+    const response = await post(path, { authenticated: false, body: { token } })
+    expect(response.status).toBe(410)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.body).toEqual({
+      error: 'The exchange verification token has expired',
+      code: 'verification-token-expired',
+      exchangeId: 'offer-1',
+      cycleId: 'cycle-offer-1',
+    })
   })
 })
