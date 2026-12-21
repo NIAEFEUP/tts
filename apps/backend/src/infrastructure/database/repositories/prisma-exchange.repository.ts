@@ -729,13 +729,41 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (duplicates.length > 0) {
           // `replace` only reaches the creator's own requests: the other
           // student's identical request is theirs to cancel.
-          const requests = duplicates.flatMap((cycle) =>
-            cycle.sources.flatMap((source) => (source.request === null ? [] : [source.request])),
+          const requestsById = new Map(
+            duplicates
+              .flatMap((cycle) => cycle.sources.flatMap((source) => (source.request === null ? [] : [source.request])))
+              .map((request) => [request.id, request]),
           )
+          const requests = [...requestsById.values()]
           const ownsAll = requests.every((request) => request.creatorId === input.creatorId)
           if (!input.replace || !ownsAll) return { kind: 'duplicate' }
 
-          for (const cycle of duplicates) {
+          // Lock the duplicate offers first, in the same order as accept,
+          // cancel, withdraw and revalidate: request row, then cycle. Locking
+          // the request rows in sorted order also keeps a replacement racing
+          // another replacement from deadlocking.
+          for (const requestId of [...requestsById.keys()].sort()) {
+            const locked = await tx.orm.public.ExchangeRequest.where({ id: requestId })
+              .forNoKeyUpdate()
+              .select('id')
+              .first()
+            if (!locked) return { kind: 'duplicate' }
+          }
+
+          // Re-read every duplicate cycle under those locks: an acceptance
+          // that committed while this request waited can no longer be replaced.
+          const cycles = [...duplicates].sort((first, second) => first.id.localeCompare(second.id))
+          const lockedCycles: Array<{ id: string; status: string }> = []
+          for (const cycle of cycles) {
+            const locked = await tx.orm.public.ExchangeCycle.where({ id: cycle.id })
+              .forNoKeyUpdate()
+              .select('id', 'status')
+              .first()
+            if (!locked || locked.status !== 'PENDING') return { kind: 'duplicate' }
+            lockedCycles.push(locked)
+          }
+
+          for (const cycle of lockedCycles) {
             await tx.orm.public.ExchangeItem.where({ cycleId: cycle.id }).updateAndCount({
               status: 'CANCELLED',
               statusReason: DIRECT_EXCHANGE_REPLACED_REASON,

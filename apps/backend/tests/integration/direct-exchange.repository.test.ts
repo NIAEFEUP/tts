@@ -195,6 +195,45 @@ describeDb('direct exchange creation against the database', () => {
     ).toBe(true)
   })
 
+  it('refuses to replace a duplicate that is accepted while the replacement waits for its lock', async () => {
+    const original = await exchanges.createDirectExchange(direct())
+    if (original.kind !== 'created' || !original.offer.cycle) throw new Error('setup failed')
+    const offerId = original.offer.id
+    const cycleId = original.offer.cycle.id
+
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let acquired!: () => void
+    const locked = new Promise<void>((resolve) => {
+      acquired = resolve
+    })
+
+    // Hold the offer lock a concurrent acceptance takes, then mark the cycle
+    // accepted before releasing it. The replacement must re-read the cycle
+    // after acquiring the same lock instead of cancelling the accepted swap.
+    const acceptance = db.transaction(async (tx) => {
+      await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
+      acquired()
+      await hold
+      await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
+    })
+
+    await locked
+    const replacing = exchanges.createDirectExchange(direct({ replace: true }))
+    await Bun.sleep(50)
+    release()
+    await acceptance
+
+    expect(await replacing).toEqual({ kind: 'duplicate' })
+    expect(await exchanges.findById(offerId)).toMatchObject({
+      status: 'MATCHED',
+      cycle: { status: 'ACCEPTED' },
+    })
+    expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
+  })
+
   it('lets a cancelled exchange be proposed again', async () => {
     const original = await exchanges.createDirectExchange(direct())
     if (original.kind !== 'created') throw new Error('setup failed')
