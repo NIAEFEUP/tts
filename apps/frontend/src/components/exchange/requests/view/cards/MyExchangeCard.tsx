@@ -62,9 +62,12 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
   }
 
   const handleSaveMessage = async () => {
+    const message = draftMessage.trim()
+    if (!message) return
+
     setSaving(true)
     try {
-      await exchangeRequestService.updateExchangeMessage(exchange.id, draftMessage)
+      await exchangeRequestService.updateExchangeMessage(exchange.id, message)
       toast({ title: 'Mensagem atualizada com sucesso.' })
       setEditing(false)
       await onChanged?.()
@@ -120,7 +123,7 @@ export const MyExchangeCard = ({ exchange, role, onChanged }: Props) => {
                   onChange={(event) => setDraftMessage(event.target.value)}
                 />
                 <div className="flex gap-2">
-                  <Button size="sm" disabled={saving} onClick={handleSaveMessage}>
+                  <Button size="sm" disabled={saving || draftMessage.trim() === ''} onClick={handleSaveMessage}>
                     {saving ? <MoonLoader size={16} /> : 'Guardar'}
                   </Button>
                   <Button
