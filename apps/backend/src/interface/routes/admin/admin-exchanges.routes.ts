@@ -105,6 +105,10 @@ function toAssignmentHttpError(failure: AssignUrgentExchangeFailure, id: string)
 export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
   new Elysia<'/v1/admin', AdminExchangeDependencies>({ prefix: '/v1/admin' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
+    // Refuse signed-in non-admins before Elysia validates query/body/params.
+    .onTransform({ as: 'scoped' }, ({ user }) => {
+      if (user && !isAdmin(user)) throw httpError.forbidden()
+    })
     .model({
       ApiError: apiError,
       AdminExchangePage: adminExchangePageSchema,

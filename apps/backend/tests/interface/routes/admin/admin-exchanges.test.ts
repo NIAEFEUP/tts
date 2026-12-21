@@ -49,6 +49,13 @@ describe('admin exchanges routes', () => {
   registerCatalogAuthGuard(createAdminExchangesApp().app, GUARDED_PATHS)
   registerAdminGuard(createAdminExchangesApp({ role: 'USER' }).app, GUARDED_PATHS)
 
+  it('answers 403 to a signed-in non-admin before request validation', async () => {
+    const requester = createAdminExchangesApp({ role: 'USER' })
+
+    expect((await requester.get(`${LIST}?page=0`)).status).toBe(403)
+    expect((await requester.post(assignPath('offer-auth'), { body: {} })).status).toBe(403)
+  })
+
   describe('GET list and statistics', () => {
     it('forwards every admin filter and serializes dates', async () => {
       const { calls, get } = createAdminExchangesApp()
