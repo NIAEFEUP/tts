@@ -1,4 +1,4 @@
-import useSWR from 'swr'
+import useSWR, { mutate as mutateGlobal } from 'swr'
 import adminService, {
   type AdminChangeAction,
   type AdminChangeKind,
@@ -12,6 +12,16 @@ type AdminChangesOptions = {
   changedById?: string
   kind?: AdminChangeKind[]
   action?: AdminChangeAction
+}
+
+/**
+ * Clears every cached global activity page so the next visit fetches the
+ * current audit trail. Best-effort: a failure never breaks the mutation flow.
+ */
+export const invalidateAdminActivity = async () => {
+  await mutateGlobal((key) => Array.isArray(key) && key[0] === 'v1/admin/changes', undefined, {
+    revalidate: false,
+  }).catch(() => undefined)
 }
 
 /**

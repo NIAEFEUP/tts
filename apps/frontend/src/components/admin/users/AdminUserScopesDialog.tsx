@@ -4,6 +4,7 @@ import { Eraser, Trash2, X } from 'lucide-react'
 import adminService, { type AdminUser, type CatalogCourseOccurrence } from '../../../api/services/adminService'
 import catalogService from '../../../api/services/catalogService'
 import useAdminUserScopes from '../../../hooks/admin/useAdminUserScopes'
+import { invalidateAdminActivity } from '../../../hooks/admin/useAdminChanges'
 import { Dialog } from '../../ui/new/dialog'
 import { Button } from '../../ui/new/button'
 import { Badge } from '../../ui/new/badge'
@@ -343,10 +344,13 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
 
     setSaving(true)
 
+    let mutated = false
     try {
       for (const operation of operations) {
         await operation()
+        mutated = true
       }
+      await invalidateAdminActivity()
       toast({ title: 'Alterações guardadas.', variant: 'positive' })
       // Close before the follow-up refresh so a failed refresh can never turn a
       // successful save into a visible or remembered scopes error.
@@ -359,6 +363,9 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
         await mutateScopes(freshScopes, { revalidate: false }).catch(() => undefined)
       }
     } catch (caughtError) {
+      // Earlier operations may have been committed, and their audit rows are
+      // already written, so the global activity cache must still be cleared.
+      if (mutated) await invalidateAdminActivity()
       // Earlier operations may already be committed, so reload the stored
       // scopes and refresh the list before letting the admin carry on.
       const reloaded = await reconcileAfterFailure()

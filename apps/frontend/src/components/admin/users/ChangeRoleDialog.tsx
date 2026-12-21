@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import adminService, { type AdminRole, type AdminUser } from '../../../api/services/adminService'
+import { invalidateAdminActivity } from '../../../hooks/admin/useAdminChanges'
 import { toast } from '../../ui/new/toaster'
 import { Dialog } from '../../ui/new/dialog'
 import { Button } from '../../ui/new/button'
@@ -39,6 +40,7 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
 
     try {
       await adminService.changeUserRole(pending.user.id, pending.toRole)
+      await invalidateAdminActivity()
       try {
         await onChanged()
       } catch {
