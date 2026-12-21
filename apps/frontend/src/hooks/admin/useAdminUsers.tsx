@@ -39,6 +39,7 @@ export default ({ page, pageSize, search, roles }: AdminUsersOptions) => {
     pageSize: data?.pageSize ?? pageSize,
     total: data?.total ?? 0,
     totalPages: data?.totalPages ?? 1,
+    hasData: data !== undefined,
     error: error ?? null,
     loading: hasCriteria && !data && !error,
     isValidating,

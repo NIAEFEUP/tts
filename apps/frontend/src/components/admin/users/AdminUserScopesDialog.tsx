@@ -291,16 +291,44 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
       // scopes and refresh the list before letting the admin carry on.
       let reloaded = false
       try {
-        const freshScopes = await mutateScopes()
-        if (freshScopes) {
-          const nextCourses = toDraftCourses(freshScopes)
-          const nextOccurrences = toDraftOccurrences(freshScopes)
-          setDraftCourses(nextCourses)
-          setDraftOccurrences(nextOccurrences)
-          setBaselineCourses(nextCourses)
-          setBaselineOccurrences(nextOccurrences)
-          reloaded = true
-        }
+        // Fetch directly so a failed reload rejects instead of resolving cached
+        // data like SWR's bound mutate would.
+        const freshScopes = await adminService.getUserScopes(userId)
+        await mutateScopes(freshScopes, { revalidate: false })
+
+        const freshCourses = toDraftCourses(freshScopes)
+        const freshOccurrences = toDraftOccurrences(freshScopes)
+        const addedCourses = draftCourses.filter((course) => !baselineCourseIds.has(course.id))
+        const removedCourseIds = new Set(
+          baselineCourses.filter((course) => !draftCourseIds.has(course.id)).map((course) => course.id),
+        )
+        const addedOccurrences = draftOccurrences.filter(
+          (occurrence) => !baselineOccurrenceKeys.has(occurrenceKey(occurrence)),
+        )
+        const removedOccurrenceKeys = new Set(
+          baselineOccurrences
+            .filter((occurrence) => !draftOccurrenceKeys.has(occurrenceKey(occurrence)))
+            .map((occurrence) => occurrenceKey(occurrence)),
+        )
+
+        // Rebase the edits that have not been confirmed yet onto the refreshed
+        // server state so unsent changes are not silently dropped.
+        const nextCourses = [
+          ...freshCourses.filter((course) => !removedCourseIds.has(course.id)),
+          ...addedCourses.filter((course) => !freshCourses.some((fresh) => fresh.id === course.id)),
+        ]
+        const nextOccurrences = [
+          ...freshOccurrences.filter((occurrence) => !removedOccurrenceKeys.has(occurrenceKey(occurrence))),
+          ...addedOccurrences.filter(
+            (occurrence) => !freshOccurrences.some((fresh) => occurrenceKey(fresh) === occurrenceKey(occurrence)),
+          ),
+        ]
+
+        setBaselineCourses(freshCourses)
+        setBaselineOccurrences(freshOccurrences)
+        setDraftCourses(nextCourses)
+        setDraftOccurrences(nextOccurrences)
+        reloaded = true
       } catch {
         reloaded = false
       }
