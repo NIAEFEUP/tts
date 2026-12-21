@@ -1985,16 +1985,17 @@ grant/revocation updates its table and appends a `UserAdminChange` audit row in
 the same transaction. Sessions resolve the role from the database on each
 request, so a role change takes effect on the user's next request.
 
-| Method   | Path                                                         | Auth      | Purpose                                     |
-| -------- | ------------------------------------------------------------ | --------- | ------------------------------------------- |
-| `GET`    | `/admin/users`                                               | superuser | Paginated list of existing users            |
-| `PATCH`  | `/admin/users/:id/role`                                      | superuser | Change a user's global role                 |
-| `GET`    | `/admin/users/:id/changes`                                   | superuser | Paginated audit trail of role/scope changes |
-| `GET`    | `/admin/users/:id/scopes`                                    | superuser | Courses and occurrences scoped to the user  |
-| `PUT`    | `/admin/users/:id/courses/:courseId`                         | superuser | Grant admin scope over a course             |
-| `DELETE` | `/admin/users/:id/courses/:courseId`                         | superuser | Revoke admin scope over a course            |
-| `PUT`    | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Grant admin scope over an occurrence        |
-| `DELETE` | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Revoke admin scope over an occurrence       |
+| Method   | Path                                                         | Auth      | Purpose                                            |
+| -------- | ------------------------------------------------------------ | --------- | -------------------------------------------------- |
+| `GET`    | `/admin/users`                                               | superuser | Paginated list of existing users                   |
+| `PATCH`  | `/admin/users/:id/role`                                      | superuser | Change a user's global role                        |
+| `GET`    | `/admin/users/:id/changes`                                   | superuser | Paginated audit trail of role/scope changes        |
+| `GET`    | `/admin/changes`                                             | superuser | Paginated global audit trail of role/scope changes |
+| `GET`    | `/admin/users/:id/scopes`                                    | superuser | Courses and occurrences scoped to the user         |
+| `PUT`    | `/admin/users/:id/courses/:courseId`                         | superuser | Grant admin scope over a course                    |
+| `DELETE` | `/admin/users/:id/courses/:courseId`                         | superuser | Revoke admin scope over a course                   |
+| `PUT`    | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Grant admin scope over an occurrence               |
+| `DELETE` | `/admin/users/:id/occurrences/:occurrenceId/:occurrenceYear` | superuser | Revoke admin scope over an occurrence              |
 
 ### `GET /admin/users` — query params and response
 
@@ -2097,6 +2098,61 @@ their respective kind:
   "totalPages": 1
 }
 ```
+
+### `GET /admin/changes` — query params and response
+
+Read-only global audit trail across all users, newest first by `(createdAt, id)`
+descending (same ordering as the per-user endpoint, including timestamp ties).
+`page` (default `1`) and `page_size` (default `20`, maximum `100`) paginate the
+list. Unlike `GET /admin/users/:id/changes`, each entry also carries the target
+`user`, because no path parameter implies it. The per-user endpoint is unchanged.
+
+Optional filters:
+
+- `userId` — target user id (NMEC). Unknown ids return an empty page (`200`), not `404`.
+- `changedById` — actor/superuser id (NMEC). Unknown ids return an empty page (`200`), not `404`.
+- `kind` — comma-separated list of `ROLE`, `COURSE_SCOPE`, `OCCURRENCE_SCOPE`.
+- `action` — `GRANT` or `REVOKE`; matches scope entries only, so role entries are
+  excluded.
+
+```json
+{
+  "changes": [
+    {
+      "id": "0f4e5a66-7a25-4d5d-8d40-4f5f6a3e1b2c",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "ROLE",
+      "fromRole": "ADMIN",
+      "toRole": "USER",
+      "createdAt": "2026-12-20T17:11:00.000Z"
+    },
+    {
+      "id": "1a7f6b77-8b36-4e6e-9e51-5a6a7b4f2c3d",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "COURSE_SCOPE",
+      "action": "GRANT",
+      "courseId": 22841,
+      "createdAt": "2026-12-20T17:10:00.000Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "total": 42,
+  "totalPages": 3
+}
+```
+
+`ROLE` entries have `fromRole`/`toRole`; `COURSE_SCOPE` entries have `action`
+and `courseId`; `OCCURRENCE_SCOPE` entries have `action`, `occurrenceId` and
+`occurrenceYear`.
+
+| Status | Code               | When                                                  |
+| ------ | ------------------ | ----------------------------------------------------- |
+| `401`  | `unauthorized`     | No session                                            |
+| `403`  | `forbidden`        | Signed in, but not a `SUPERUSER`                      |
+| `422`  | `validation-error` | Malformed pagination, ids, `kind`, or `action` values |
 
 ### `GET /admin/users/:id/scopes` — response
 

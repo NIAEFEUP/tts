@@ -3,6 +3,7 @@ import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type {
   AdminUser,
   AdminUserRepository,
+  GlobalUserAdminChange,
   UserAdminChange,
   UserAdminChangeAction,
   UserAdminChangePage,
@@ -216,6 +217,37 @@ export function userWithRole(role: UserRole): AuthUser {
   return { ...ADMIN, role }
 }
 
+// A repository that fails if it is reached: auth/role guards must stop first.
+export const unreachableAdminUserRepository: AdminUserRepository = {
+  async list() {
+    throw new Error('the repository must not be called')
+  },
+  async exists() {
+    throw new Error('the repository must not be called')
+  },
+  async changeRole() {
+    throw new Error('the repository must not be called')
+  },
+  async listChanges() {
+    throw new Error('the repository must not be called')
+  },
+  async listAllChanges() {
+    throw new Error('the repository must not be called')
+  },
+  async grantCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async revokeCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async grantOccurrenceScope() {
+    throw new Error('the repository must not be called')
+  },
+  async revokeOccurrenceScope() {
+    throw new Error('the repository must not be called')
+  },
+}
+
 type AdminAppOptions = AdminScopeFixtures & {
   /** Role of the signed-in session. Defaults to `ADMIN`. */
   role?: UserRole
@@ -309,6 +341,12 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
     }
   }
 
+  const toGlobalChange = (change: FakeAdminChange): GlobalUserAdminChange => {
+    const target = store.users.find((user) => user.id === change.userId)
+    if (!target) throw new Error(`User ${change.userId} not found`)
+    return { ...toDomainChange(change), user: { id: target.id, name: target.name } }
+  }
+
   return {
     async list({ page, pageSize, search, roles }) {
       const term = search?.trim().toLowerCase()
@@ -384,6 +422,28 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
 
       return {
         changes: matching.slice(offset, offset + pageSize).map(toDomainChange),
+        page,
+        pageSize,
+        total: matching.length,
+        totalPages: matching.length === 0 ? 0 : Math.ceil(matching.length / pageSize),
+      }
+    },
+
+    async listAllChanges({ page, pageSize, userId, changedById, kind, action }) {
+      const kindFilter = kind && kind.length > 0 ? new Set(kind) : null
+      const matching = store.changes
+        .filter(
+          (change) =>
+            (userId === undefined || change.userId === userId) &&
+            (changedById === undefined || change.changedById === changedById) &&
+            (!kindFilter || kindFilter.has(change.kind)) &&
+            (action === undefined || ('action' in change && change.action === action)),
+        )
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+      const offset = (page - 1) * pageSize
+
+      return {
+        changes: matching.slice(offset, offset + pageSize).map(toGlobalChange),
         page,
         pageSize,
         total: matching.length,
