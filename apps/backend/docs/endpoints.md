@@ -1885,6 +1885,7 @@ match the filters.
 ```json
 {
   "total": 12,
+  "pending": 6,
   "byType": { "DIRECT": 2, "MARKETPLACE": 8, "URGENT": 2 },
   "byAdminState": { "UNTREATED": 4, "TREATED": 3, "REJECTED": 1, "AWAITING_INFORMATION": 2 }
 }
@@ -1893,6 +1894,10 @@ match the filters.
 `total` and `byType` count every scoped offer. `byAdminState` counts only
 offers that have a cycle, so its values can sum to less than `total`: an `OPEN`
 offer is still awaiting a claim or assignment and has no decision to count.
+`pending` counts the offers still awaiting an admin decision: unclaimed `OPEN`
+offers and offers with a live (`PENDING` or `ACCEPTED`) cycle in
+`UNTREATED` or `AWAITING_INFORMATION`. Cancelled and expired offers are
+excluded.
 
 ### `GET /admin/exchanges/marketplace` — query params and response
 
@@ -1930,9 +1935,11 @@ is `null` until the offer has a cycle.
 
 ### `POST /admin/exchanges/:id/accept` and the other decisions
 
-These routes take no body. The `:id` is an **offer** id; the decision is
-recorded on that offer's cycle. All three answer `200` with the full cycle in
-the [`POST /exchanges/:id/claim` response shape](#post-exchangesidclaim--response).
+These routes take no body but require the reviewed cycle as the `cycleId` query
+parameter (`?cycleId=<cycle id>`); a different live cycle answers
+`409 claim-changed`. The `:id` is an **offer** id; the decision is recorded on
+that offer's cycle. All three answer `200` with the full cycle in the
+[`POST /exchanges/:id/claim` response shape](#post-exchangesidclaim--response).
 
 - `accept` revalidates every move against the participants' current
   `fromClass` enrollments. It is all-or-nothing: if any move no longer holds,
@@ -1951,9 +1958,9 @@ the [`POST /exchanges/:id/claim` response shape](#post-exchangesidclaim--respons
 | `404`  | `not-found`         | No such offer                                                        |
 | `409`  | `admin-state-final` | The cycle is already `TREATED` or `REJECTED`                         |
 | `409`  | `no-pending-cycle`  | The offer has no live cycle (unclaimed or cancelled)                 |
-| `409`  | `claim-changed`     | A concurrent claim replaced the cycle the admin was deciding on      |
+| `409`  | `claim-changed`     | The live cycle differs from the reviewed `cycleId` (claim replaced)  |
 | `409`  | `invalid-items`     | Revalidation failed; the message names the moves that no longer hold |
-| `422`  | `validation-error`  | Malformed `:id`                                                      |
+| `422`  | `validation-error`  | Malformed `:id` or missing/empty `cycleId`                           |
 
 ### `POST /admin/exchanges/:id/assign` — body and response
 
