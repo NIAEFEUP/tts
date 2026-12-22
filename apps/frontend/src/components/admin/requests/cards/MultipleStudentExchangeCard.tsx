@@ -120,6 +120,11 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
       </CardHeader>
 
       <CardContent className={`w-full ${open ? 'pt-0 pb-4 px-9' : 'p-0'}`}>
+        {exchangeState.detailUnavailable && (
+          <p className="px-9 pb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
+            Não foi possível carregar os detalhes completos desta troca. Os dados mostrados vêm da listagem.
+          </p>
+        )}
         {open && (
           <div className="flex flex-col gap-y-6">
             {participants.map((participant) => (

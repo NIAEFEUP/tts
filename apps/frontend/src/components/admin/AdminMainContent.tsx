@@ -13,10 +13,9 @@ import { AdminMarketplaceExchanges } from './requests/AdminMarketplaceExchanges'
 export const AdminMainContent = () => {
   const [activeCourse, setActiveCourse] = useState<number | undefined>(undefined)
   const [activeCurricularYear, setActiveCurricularYear] = useState<number | undefined>(undefined)
-  const [activeStates, setActiveStates] = useState<Array<AdminRequestState>>([
-    AdminRequestState.AWAITING,
-    AdminRequestState.UNTREATED,
-  ])
+  // Start with no state filter: unclaimed OPEN offers have no admin state yet
+  // and would otherwise be hidden from the default view.
+  const [activeStates, setActiveStates] = useState<Array<AdminRequestState>>([])
 
   const [currPage, setCurrPage] = useState<number>(1)
   const [totalPages, setTotalPages] = useState<number>(1)

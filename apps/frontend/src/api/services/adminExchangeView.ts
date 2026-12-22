@@ -39,6 +39,8 @@ export type AdminExchangeView = {
   cycleStatus: AdminExchangeCycleStatus | null
   lastValidatedAt: string | null
   moves: Array<AdminExchangeMove>
+  /** The offer detail lookup failed; direct cards show the list move as a fallback. */
+  detailUnavailable: boolean
 }
 
 export type AdminExchangePageView = {
@@ -116,27 +118,38 @@ const toOfferMove = (item: AdminExchangeListItem): RawMove => ({
   toClassId: item.toClassId,
 })
 
-const directMoves = async (item: AdminExchangeListItem): Promise<Array<RawMove>> => {
-  const detail = await adminService.getExchangeOffer(item.id)
-  if (!('cycle' in detail) || detail.cycle.items.length === 0) {
-    throw new Error(`Direct exchange ${item.id} has no cycle items`)
-  }
+const directMoves = async (
+  item: AdminExchangeListItem,
+): Promise<{ moves: Array<RawMove>; detailUnavailable: boolean }> => {
+  try {
+    const detail = await adminService.getExchangeOffer(item.id)
+    if (!('cycle' in detail) || detail.cycle.items.length === 0) {
+      return { moves: [toOfferMove(item)], detailUnavailable: true }
+    }
 
-  return detail.cycle.items.map((move) => ({
-    userId: move.userId,
-    userName: move.userId === item.creatorId ? item.creatorName : undefined,
-    occurrenceId: move.occurrenceId,
-    occurrenceYear: move.occurrenceYear,
-    fromClassId: move.fromClassId,
-    toClassId: move.toClassId,
-  }))
+    return {
+      moves: detail.cycle.items.map((move) => ({
+        userId: move.userId,
+        userName: move.userId === item.creatorId ? item.creatorName : undefined,
+        occurrenceId: move.occurrenceId,
+        occurrenceYear: move.occurrenceYear,
+        fromClassId: move.fromClassId,
+        toClassId: move.toClassId,
+      })),
+      detailUnavailable: false,
+    }
+  } catch (error) {
+    console.error(`Failed to load direct exchange ${item.id} details:`, error)
+    return { moves: [toOfferMove(item)], detailUnavailable: true }
+  }
 }
 
 const toAdminExchangeView = async (item: AdminExchangeListItem): Promise<AdminExchangeView> => {
   // A direct exchange can bundle several courses; the list item only carries
   // the creator's first move, so the detail route supplies the cycle items.
-  const rawMoves = item.type === 'DIRECT' ? await directMoves(item) : [toOfferMove(item)]
-  const moves = await Promise.all(rawMoves.map(toMove))
+  const moveResult =
+    item.type === 'DIRECT' ? await directMoves(item) : { moves: [toOfferMove(item)], detailUnavailable: false }
+  const moves = await Promise.all(moveResult.moves.map(toMove))
 
   return {
     id: item.id,
@@ -157,6 +170,7 @@ const toAdminExchangeView = async (item: AdminExchangeListItem): Promise<AdminEx
     cycleStatus: item.cycle?.status ?? null,
     lastValidatedAt: item.cycle?.lastValidatedAt ?? null,
     moves,
+    detailUnavailable: moveResult.detailUnavailable,
   }
 }
 
