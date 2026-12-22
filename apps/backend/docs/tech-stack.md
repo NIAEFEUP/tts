@@ -133,7 +133,7 @@ const rows = await db.runtime().query(plan)
 **Rules:**
 
 - One `db` singleton exported from `src/infrastructure/database/prisma.ts`
-- Never import `contract.json` or `contract.d.ts` directly outside `prisma.ts`
+- Never import `contract.json` or `contract.d.ts` directly outside `prisma.ts`. Exception: `scripts/migrate.ts` (`db:deploy`) imports `contract.json` for the control client, since `prisma.ts` opens a runtime client and needs the varlock-resolved `ENV`
 - Map `db` query results to domain entities in repositories — don't let Prisma types leak into `domain/`
 
 > **Note — Prisma Studio in v8:** Prisma 8 doesn't ship its own Studio, but you can launch the Prisma 7 Studio pointed directly at your database via `bun run db:studio`. It spins up `prisma@prev studio --url $DATABASE_URL` under the hood and gives you the same visual inspector.
