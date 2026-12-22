@@ -47,37 +47,38 @@ type UserAdminChangeBase = {
   createdAt: Date
 }
 
-type GlobalUserAdminChangeBase = UserAdminChangeBase & {
-  user: { id: string; name: string }
+type RoleAdminChange = UserAdminChangeBase & {
+  kind: 'ROLE'
+  fromRole: UserRole
+  toRole: UserRole
+}
+
+type CourseScopeAdminChange = UserAdminChangeBase & {
+  kind: 'COURSE_SCOPE'
+  action: UserAdminChangeAction
+  courseId: number
+}
+
+type OccurrenceScopeAdminChange = UserAdminChangeBase & {
+  kind: 'OCCURRENCE_SCOPE'
+  action: UserAdminChangeAction
+  occurrenceId: number
+  occurrenceYear: number
 }
 
 /** One append-only `UserAdminChange` row, discriminated by `kind`. */
-export type UserAdminChange =
-  | (UserAdminChangeBase & { kind: 'ROLE'; fromRole: UserRole; toRole: UserRole })
-  | (UserAdminChangeBase & { kind: 'COURSE_SCOPE'; action: UserAdminChangeAction; courseId: number })
-  | (UserAdminChangeBase & {
-      kind: 'OCCURRENCE_SCOPE'
-      action: UserAdminChangeAction
-      occurrenceId: number
-      occurrenceYear: number
-    })
+export type UserAdminChange = RoleAdminChange | CourseScopeAdminChange | OccurrenceScopeAdminChange
+
+type WithTargetUser<T> = T & { user: { id: string; name: string } }
 
 /** A global audit entry: the row plus its target user, since no path implies it. */
 export type GlobalUserAdminChange =
-  | (GlobalUserAdminChangeBase & { kind: 'ROLE'; fromRole: UserRole; toRole: UserRole })
-  | (GlobalUserAdminChangeBase & {
-      kind: 'COURSE_SCOPE'
-      action: UserAdminChangeAction
-      courseId: number
+  | WithTargetUser<RoleAdminChange>
+  | (WithTargetUser<CourseScopeAdminChange> & {
       /** Current catalog course for `courseId`, or null when it no longer exists. */
       course: { id: number; acronym: string; name: string } | null
     })
-  | (GlobalUserAdminChangeBase & {
-      kind: 'OCCURRENCE_SCOPE'
-      action: UserAdminChangeAction
-      occurrenceId: number
-      occurrenceYear: number
-    })
+  | WithTargetUser<OccurrenceScopeAdminChange>
 
 export type UserAdminChangeFilters = {
   page: number
