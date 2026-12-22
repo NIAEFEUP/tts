@@ -9,6 +9,8 @@ import { ExchangeSubmissionConfirmation } from './ExchangeSubmissionConfirmation
 import { RelatedExchanges } from './RelatedExchanges'
 import { CurrentView } from './CustomizeRequest'
 import exchangeRequestService, { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
+import exchangeService, { buildDirectExchangeItems } from '../../../../api/services/exchangeService'
+import { readEdenError } from '../../../../api/errors'
 import Alert, { AlertType } from '../../../planner/Alert'
 import { AlertCircle, CheckCircle, XCircle } from 'lucide-react'
 import { exchangeErrorToText } from '../../../../utils/error'
@@ -51,9 +53,19 @@ const PreviewRequestForm = ({
     setSubmittingRequest(true)
 
     const replace = hasDuplicate // If there's a duplicate, ask to replace it
-    const res = await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
+    const isDirect = requests.size > 0 && exchangeRequestService.isDirectExchange(requests.values())
 
     try {
+      if (isDirect) {
+        const items = buildDirectExchangeItems(requests.values())
+        await exchangeService.createExchange({ type: 'DIRECT', items }, { replace })
+        setHasDuplicate(false)
+        setCurrentView(CurrentView.ACCEPTANCE)
+        return
+      }
+
+      const res = await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
+
       if (res.ok) {
         setHasDuplicate(false)
         setCurrentView(CurrentView.ACCEPTANCE)
@@ -68,9 +80,20 @@ const PreviewRequestForm = ({
         }
       }
     } catch (e) {
-      console.error(e)
-      setCurrentView(CurrentView.FAILURE)
-      setError('Erro desconhecido')
+      const apiError = readEdenError(e)
+      if (apiError?.code === 'duplicate-request') {
+        setHasDuplicate(true)
+      } else {
+        console.error(e)
+        setCurrentView(CurrentView.FAILURE)
+        setError(
+          apiError
+            ? (exchangeErrorToText[apiError.code] ?? apiError.error)
+            : e instanceof Error
+              ? e.message
+              : 'Erro desconhecido',
+        )
+      }
     } finally {
       setSubmittingRequest(false)
     }
