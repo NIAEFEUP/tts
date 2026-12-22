@@ -1,36 +1,31 @@
-import { useMemo } from 'react'
-import api from '../api/backend'
+import exchangeRequestService from '../api/services/exchangeRequestService'
 import useSWRMutation from 'swr/mutation'
 
-type ValidationResponse = {
+export type DirectExchangeValidationResult = {
   valid: boolean
-  last_validated?: string
+  last_validated: string | null
+  cycle: Awaited<ReturnType<typeof exchangeRequestService.revalidate>>['cycle'] | null
 }
 
-export default function useValidateExchange(id: number) {
-  const validateRequest = async (url: string): Promise<ValidationResponse> => {
-    try {
-      const res = await fetch(url, { credentials: 'include' })
-      if (!res.ok) return { valid: false }
-
-      return await res.json()
-    } catch (error) {
-      console.error(error)
-      return { valid: false }
+export default function useValidateExchange(id: string, cycleId?: string | null) {
+  const revalidate = async (): Promise<DirectExchangeValidationResult> => {
+    const result = await exchangeRequestService.revalidate(id, cycleId ?? undefined)
+    return {
+      valid: result.valid,
+      last_validated: result.cycle.lastValidatedAt,
+      cycle: result.cycle,
     }
   }
 
   const { data, error, trigger, isMutating } = useSWRMutation(
-    `${api.BACKEND_URL}/exchange/direct/validate/${id}`,
-    validateRequest,
+    ['v1/exchanges', id, 'revalidate', cycleId ?? null],
+    revalidate,
   )
 
-  const directExchangeValid = useMemo(() => data?.valid ?? null, [data])
-  const lastValidated = useMemo(() => data?.last_validated ?? null, [data])
-
   return {
-    directExchangeValid,
-    lastValidated,
+    directExchangeValid: data?.valid ?? null,
+    lastValidated: data?.last_validated ?? null,
+    cycle: data?.cycle ?? null,
     error,
     trigger,
     isMutating,

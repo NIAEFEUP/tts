@@ -28,10 +28,10 @@ const StatCard = ({
 export const AdminStatisticsView = () => {
   const { adminStatistics, error } = useAdminExchangeStatistics()
 
-  const totalPedidos = adminStatistics?.total_exchanges ?? 'N/A'
-  const aceites = adminStatistics?.accepted_exchanges ?? 'N/A'
-  const recusados = adminStatistics?.rejected_exchanges ?? 'N/A'
-  const pendentes = adminStatistics?.pending_exchanges ?? 'N/A'
+  const totalPedidos = adminStatistics?.total ?? 'N/A'
+  const aceites = adminStatistics?.byAdminState.TREATED ?? 'N/A'
+  const recusados = adminStatistics?.byAdminState.REJECTED ?? 'N/A'
+  const pendentes = adminStatistics?.pending ?? 'N/A'
 
   if (error) {
     return (
@@ -81,10 +81,27 @@ export const AdminStatisticsView = () => {
 
       <Card className="rounded-2xl shadow-md">
         <CardHeader>
-          <CardTitle className="text-xl">Gráficos</CardTitle>
+          <CardTitle className="text-xl">Pedidos por tipo</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-gray-600">Aqui seria o espaço para gráficos</p>
+          {adminStatistics ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <p className="text-sm text-muted-foreground">Trocas entre estudantes</p>
+                <p className="text-2xl font-semibold">{adminStatistics.byType.DIRECT}</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Trocas urgentes</p>
+                <p className="text-2xl font-semibold">{adminStatistics.byType.URGENT}</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Marketplace</p>
+                <p className="text-2xl font-semibold">{adminStatistics.byType.MARKETPLACE}</p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-gray-600">A carregar…</p>
+          )}
         </CardContent>
       </Card>
     </div>

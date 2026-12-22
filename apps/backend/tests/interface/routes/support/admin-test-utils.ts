@@ -344,7 +344,29 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
   const toGlobalChange = (change: FakeAdminChange): GlobalUserAdminChange => {
     const target = store.users.find((user) => user.id === change.userId)
     if (!target) throw new Error(`User ${change.userId} not found`)
-    return { ...toDomainChange(change), user: { id: target.id, name: target.name } }
+    const base = toDomainChange(change)
+    const user = { id: target.id, name: target.name }
+    if (base.kind === 'COURSE_SCOPE') {
+      const course = COURSES.find((item) => item.id === base.courseId)
+      return {
+        ...base,
+        user,
+        course: course ? { id: course.id, acronym: course.acronym, name: course.name } : null,
+      }
+    }
+    if (base.kind === 'OCCURRENCE_SCOPE') {
+      const occurrence = OCCURRENCES.find((item) => item.id === base.occurrenceId && item.year === base.occurrenceYear)
+      const unit = occurrence ? COURSE_UNITS.find((item) => item.id === occurrence.courseUnitId) : undefined
+      return {
+        ...base,
+        user,
+        occurrence:
+          occurrence && unit
+            ? { id: occurrence.id, year: occurrence.year, acronym: unit.acronym, name: unit.name }
+            : null,
+      }
+    }
+    return { ...base, user }
   }
 
   return {
