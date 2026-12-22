@@ -56,7 +56,7 @@ export const MyExchangeCard = ({ exchange, role, previewed, onTogglePreview, onH
       onSuccess?.()
     } catch (error) {
       console.error(error)
-      toast({ title: errorTitle, variant: 'negative' })
+      toast({ title: errorTitle, description: error.message, variant: 'negative' })
       setSaving(false)
       return
     }
@@ -162,6 +162,8 @@ export const MyExchangeCard = ({ exchange, role, previewed, onTogglePreview, onH
                 <textarea
                   className="w-full border rounded-md p-2"
                   rows={3}
+                  maxLength={2048}
+                  aria-label="Mensagem do pedido urgente"
                   value={draftMessage}
                   onChange={(event) => setDraftMessage(event.target.value)}
                 />
