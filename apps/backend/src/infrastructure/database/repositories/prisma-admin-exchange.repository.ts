@@ -70,6 +70,7 @@ function emptyMarketplacePage(filters: AdminMarketplaceFilters): AdminMarketplac
 function emptyStatistics(): AdminExchangeStatistics {
   return {
     total: 0,
+    pending: 0,
     byType: { DIRECT: 0, MARKETPLACE: 0, URGENT: 0 } satisfies Record<ExchangeType, number>,
     byAdminState: {
       UNTREATED: 0,
@@ -381,7 +382,17 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       for (const { request } of scoped) {
         stats.total++
         stats.byType[request.type]++
+
+        const liveCycle = request.cycle && request.cycle.status !== 'CANCELLED' ? request.cycle : null
         if (request.cycle) stats.byAdminState[request.cycle.adminState]++
+
+        const isPending =
+          request.status !== 'CANCELLED' &&
+          request.status !== 'EXPIRED' &&
+          (liveCycle === null
+            ? request.status === 'OPEN'
+            : liveCycle.adminState === 'UNTREATED' || liveCycle.adminState === 'AWAITING_INFORMATION')
+        if (isPending) stats.pending++
       }
       return stats
     },

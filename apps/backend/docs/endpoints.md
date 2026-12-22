@@ -1885,6 +1885,7 @@ match the filters.
 ```json
 {
   "total": 12,
+  "pending": 6,
   "byType": { "DIRECT": 2, "MARKETPLACE": 8, "URGENT": 2 },
   "byAdminState": { "UNTREATED": 4, "TREATED": 3, "REJECTED": 1, "AWAITING_INFORMATION": 2 }
 }
@@ -1893,6 +1894,10 @@ match the filters.
 `total` and `byType` count every scoped offer. `byAdminState` counts only
 offers that have a cycle, so its values can sum to less than `total`: an `OPEN`
 offer is still awaiting a claim or assignment and has no decision to count.
+`pending` counts the offers still awaiting an admin decision: unclaimed `OPEN`
+offers and offers with a live (`PENDING` or `ACCEPTED`) cycle in
+`UNTREATED` or `AWAITING_INFORMATION`. Cancelled and expired offers are
+excluded.
 
 ### `GET /admin/exchanges/marketplace` — query params and response
 

@@ -479,6 +479,21 @@ describeDb('admin exchange repository against the database', () => {
       cycle: { adminState: 'UNTREATED' },
     })
     await addOffer({
+      id: 'stats-cancelled-open',
+      status: 'CANCELLED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'stats-cancelled-cycle',
+      status: 'CANCELLED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'CANCELLED', adminState: 'UNTREATED' },
+    })
+    await addOffer({
       id: 'stats-out-of-scope',
       type: 'URGENT',
       status: 'MATCHED',
@@ -489,12 +504,14 @@ describeDb('admin exchange repository against the database', () => {
     })
 
     expect(await repository.getStatisticsForAdmin(ADMIN_ID)).toEqual({
-      total: 6,
-      byType: { DIRECT: 2, MARKETPLACE: 2, URGENT: 2 },
-      byAdminState: { UNTREATED: 1, TREATED: 1, REJECTED: 0, AWAITING_INFORMATION: 1 },
+      total: 8,
+      pending: 5,
+      byType: { DIRECT: 2, MARKETPLACE: 4, URGENT: 2 },
+      byAdminState: { UNTREATED: 2, TREATED: 1, REJECTED: 0, AWAITING_INFORMATION: 1 },
     })
     expect(await repository.getStatisticsForAdmin(OTHER_STUDENT_ID)).toEqual({
       total: 0,
+      pending: 0,
       byType: { DIRECT: 0, MARKETPLACE: 0, URGENT: 0 },
       byAdminState: { UNTREATED: 0, TREATED: 0, REJECTED: 0, AWAITING_INFORMATION: 0 },
     })

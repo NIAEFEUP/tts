@@ -43,6 +43,7 @@ type Props = {
  */
 const decideRequest = async (requestType: AdminRequestType, action: AdminExchangeAction, id: string) => {
   if (requestType === AdminRequestType.ENROLLMENT) {
+    // #956 migrates the enrollment list/card to v1 UUID ids and reuses this branch.
     if (action === 'awaiting-information') return null
     const request = await adminService.decideEnrollmentRequest(id, action)
     return { adminState: request.adminState }
@@ -92,7 +93,7 @@ export const AdminRequestCardFooter = ({
   const { mutate } = useSWRConfig()
   const [busy, setBusy] = useState<AdminExchangeAction | null>(null)
 
-  const revalidateAdminCaches = () => mutate(isAdminExchangeKey, undefined, { revalidate: true })
+  const revalidateAdminCaches = () => mutate(isAdminExchangeKey, undefined, { revalidate: true, populateCache: false })
 
   const runDecision = async (action: AdminExchangeAction) => {
     if (!canDecide || busy !== null) return

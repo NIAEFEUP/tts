@@ -31,11 +31,7 @@ export const AdminStatisticsView = () => {
   const totalPedidos = adminStatistics?.total ?? 'N/A'
   const aceites = adminStatistics?.byAdminState.TREATED ?? 'N/A'
   const recusados = adminStatistics?.byAdminState.REJECTED ?? 'N/A'
-  // `byAdminState` only counts offers with a cycle; unclaimed OPEN offers are
-  // still pending, so derive the complement so the cards add up to the total.
-  const pendentes = adminStatistics
-    ? adminStatistics.total - adminStatistics.byAdminState.TREATED - adminStatistics.byAdminState.REJECTED
-    : 'N/A'
+  const pendentes = adminStatistics?.pending ?? 'N/A'
 
   if (error) {
     return (

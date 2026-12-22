@@ -65,6 +65,7 @@ export type AdminExchangePage = {
 
 export type AdminExchangeStatistics = {
   total: number
+  pending: number
   byType: Record<ExchangeType, number>
   byAdminState: Record<AdminValidationState, number>
 }

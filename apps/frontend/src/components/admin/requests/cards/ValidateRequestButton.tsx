@@ -32,7 +32,9 @@ export const ValidateRequestButton = ({ id, cycleId, onValidation }: Props) => {
             variant: 'negative',
           })
           // The cycle may have been replaced/cancelled/marked final since it loaded.
-          void mutate(isAdminExchangeKey, undefined, { revalidate: true }).catch((err) => console.error(err))
+          void mutate(isAdminExchangeKey, undefined, { revalidate: true, populateCache: false }).catch((err) =>
+            console.error(err),
+          )
         }
       }}
     >

@@ -520,6 +520,7 @@ export const ADMIN_EXCHANGE_PAGE: AdminExchangePage = {
 
 export const ADMIN_EXCHANGE_STATISTICS: AdminExchangeStatistics = {
   total: 7,
+  pending: 3,
   byType: { DIRECT: 1, MARKETPLACE: 4, URGENT: 2 },
   byAdminState: { UNTREATED: 2, TREATED: 3, REJECTED: 1, AWAITING_INFORMATION: 1 },
 }

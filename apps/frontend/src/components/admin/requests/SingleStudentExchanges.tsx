@@ -23,7 +23,7 @@ export const SingleStudentExchanges = () => {
     <>
       {loading && <BarLoader className="w-full" />}
 
-      {error && !hasData && (
+      {error && (!hasData || exchanges.length === 0) && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error.message || 'Erro ao carregar os pedidos.'}</span>
           <button className="underline" onClick={() => void mutate()}>

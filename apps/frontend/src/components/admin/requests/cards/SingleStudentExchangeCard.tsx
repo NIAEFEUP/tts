@@ -12,6 +12,7 @@ import useStudentsSchedule from '../../../../hooks/admin/useStudentsSchedule'
 import { RequestDate } from './RequestDate'
 import { listEmailExchanges } from '../../../../utils/mail'
 import { AdminRequestType } from '../../../../utils/exchange'
+import { hasDecidableAdminCycle } from '../../../../utils/admin/exchanges'
 
 type Props = {
   exchange: AdminExchangeView
@@ -33,9 +34,7 @@ export const SingleStudentExchangeCard = ({ exchange }: Props) => {
   const classesToAdd = exchangeState.moves.flatMap((move): Array<ClassDescriptor> =>
     move.course && move.toClass ? [{ classInfo: move.toClass, courseInfo: move.course, slotInfo: undefined }] : [],
   )
-  const canDecide =
-    exchangeState.cycleStatus === 'PENDING' &&
-    (exchangeState.adminState === 'UNTREATED' || exchangeState.adminState === 'AWAITING_INFORMATION')
+  const canDecide = hasDecidableAdminCycle(exchangeState)
 
   return (
     <>

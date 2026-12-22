@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import type { AdminExchangeMove, AdminExchangeView } from '../../../../api/services/adminExchangeView'
-import { isAdminExchangeKey } from '../../../../utils/admin/exchanges'
+import { canValidateAdminCycle, hasDecidableAdminCycle, isAdminExchangeKey } from '../../../../utils/admin/exchanges'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card'
 import { Button } from '../../../ui/new/button'
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
@@ -54,9 +54,8 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
   const uniqueCourses = new Map(
     exchangeState.moves.flatMap((move) => (move.course ? [[move.course.course, move.course] as const] : [])),
   )
-  const canDecide =
-    exchangeState.cycleStatus === 'PENDING' &&
-    (exchangeState.adminState === 'UNTREATED' || exchangeState.adminState === 'AWAITING_INFORMATION')
+  const canDecide = hasDecidableAdminCycle(exchangeState)
+  const canValidate = canValidateAdminCycle(exchangeState)
 
   const handleValidation = (result: DirectExchangeValidationResult) => {
     setExchangeState((prev) => ({
@@ -67,7 +66,7 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
       cycleStatus: result.cycle?.status ?? prev.cycleStatus,
     }))
     setJustValidated(result.valid ? 'valid' : 'invalid')
-    void mutate(isAdminExchangeKey, undefined, { revalidate: true })
+    void mutate(isAdminExchangeKey, undefined, { revalidate: true, populateCache: false })
   }
 
   return (
@@ -106,7 +105,7 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
 
         {/* Ações (Botão de Validação e Expandir) */}
         <div className="flex gap-2 items-center">
-          {!open && justValidated !== 'invalid' && canDecide && (
+          {!open && justValidated !== 'invalid' && canValidate && (
             <ValidateRequestButton
               id={exchangeState.id}
               cycleId={exchangeState.cycleId}
