@@ -2,6 +2,7 @@ import { useContext, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import type { AdminExchangeAction, AdminExchangeState } from '../../../../api/services/adminService'
 import adminService from '../../../../api/services/adminService'
+import exchangeRequestService from '../../../../api/services/exchangeRequestService'
 import { AdminRequestType } from '../../../../utils/exchange'
 import { isAdminExchangeKey } from '../../../../utils/admin/exchanges'
 import { mailtoStringBuilder } from '../../../../utils/mail'
@@ -30,6 +31,7 @@ type Props = {
   exchangeMessage: string
   requestType: AdminRequestType
   requestId: string | number
+  cycleId?: string | null
   showTreatButton?: boolean
   canDecide?: boolean
   onStateChange?: (update: AdminStateUpdate) => void
@@ -37,19 +39,27 @@ type Props = {
   courseInfo?: Array<CourseInfo>
 }
 
-/**
- * Routes the footer's decision action to the exchange or enrollment admin
- * endpoint. Enrollment has no awaiting-information decision in the new API.
- */
-const decideRequest = async (requestType: AdminRequestType, action: AdminExchangeAction, id: string) => {
+const decideRequest = async (
+  requestType: AdminRequestType,
+  action: AdminExchangeAction,
+  id: string,
+  cycleId?: string | null,
+) => {
   if (requestType === AdminRequestType.ENROLLMENT) {
-    // #956 migrates the enrollment list/card to v1 UUID ids and reuses this branch.
-    if (action === 'awaiting-information') return null
-    const request = await adminService.decideEnrollmentRequest(id, action)
-    return { adminState: request.adminState }
+    // Legacy enrollment cards still carry Django integer ids; #956 migrates
+    // them to v1 UUIDs and switches this branch to the v1 enrollment service.
+    await exchangeRequestService.adminUpdateEnrollmentRequest(id, action)
+    return {
+      adminState: (action === 'accept'
+        ? 'TREATED'
+        : action === 'reject'
+          ? 'REJECTED'
+          : 'AWAITING_INFORMATION') as AdminExchangeState,
+    }
   }
 
-  const cycle = await adminService.decideExchange(id, action)
+  if (!cycleId) throw new Error('A troca não tem um ciclo revisto. Atualize a página e tente novamente.')
+  const cycle = await adminService.decideExchange(id, action, cycleId)
   return {
     adminState: cycle.adminState,
     cycleStatus: cycle.status,
@@ -83,6 +93,7 @@ export const AdminRequestCardFooter = ({
   exchangeMessage,
   requestType,
   requestId,
+  cycleId,
   showTreatButton = true,
   canDecide = true,
   onStateChange,
@@ -99,7 +110,7 @@ export const AdminRequestCardFooter = ({
     if (!canDecide || busy !== null) return
     setBusy(action)
     try {
-      const update = await decideRequest(requestType, action, String(requestId))
+      const update = await decideRequest(requestType, action, String(requestId), cycleId)
       if (update) onStateChange?.(update)
 
       if (action === 'accept' || action === 'reject') {

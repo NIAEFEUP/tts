@@ -144,6 +144,23 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
+export type LegacyAdminEnrollmentAction = 'accept' | 'reject' | 'awaiting-information'
+
+/**
+ * Legacy enrollment decisions stay with the legacy list owner until #956
+ * migrates those cards to v1 UUIDs and switches the shared footer branch.
+ */
+const adminUpdateEnrollmentRequest = async (id: string, action: LegacyAdminEnrollmentAction) => {
+  const res = await fetch(`${api.BACKEND_URL}/exchange/admin/request/enrollment/${id}/${action}/`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: {
+      'X-CSRFToken': api.getCSRFToken(),
+    },
+  })
+  if (!res.ok) throw new Error('Erro ao atualizar o pedido de inscrição.')
+}
+
 const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
   throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
@@ -226,6 +243,7 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
+  adminUpdateEnrollmentRequest,
   verifyToken,
   cancelOffer,
   withdrawClaim,

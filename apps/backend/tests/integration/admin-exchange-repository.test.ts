@@ -902,10 +902,23 @@ describeDb('admin exchange repository against the database', () => {
       cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
     })
 
+    const staleCycleSource = await db.orm.public.ExchangeCycleSource.where({ requestId: 'cycle-changed' })
+      .select('cycleId')
+      .first()
+    expect(staleCycleSource).toBeDefined()
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'cycle-changed', 'already-replaced-cycle')).toEqual({
+      kind: 'cycle-changed',
+      cycleId: staleCycleSource!.cycleId,
+    })
+
     expect(await repository.acceptForAdmin(ADMIN_ID, 'out-of-scope-direct')).toEqual({ kind: 'forbidden' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'accepted-cycle')).toEqual({ kind: 'not-decidable' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'unclaimed-offer')).toEqual({ kind: 'no-pending-cycle' })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'cycle-changed', 'already-replaced-cycle')).toEqual({
+      kind: 'cycle-changed',
+      cycleId: staleCycleSource!.cycleId,
+    })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'treated-cycle')).toEqual({ kind: 'not-decidable' })
 
     const originalTransaction = db.transaction.bind(db)

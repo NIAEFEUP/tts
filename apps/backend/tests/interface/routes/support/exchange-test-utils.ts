@@ -575,12 +575,17 @@ export function createAdminExchangesApp({
     list: Array<{ adminUserId: string; filters: AdminExchangeFilters }>
     statistics: string[]
     marketplace: Array<{ adminUserId: string; filters: AdminMarketplaceFilters }>
-    decisions: Array<{ action: AdminDecisionAction; adminUserId: string; offerId: string }>
+    decisions: Array<{
+      action: AdminDecisionAction
+      adminUserId: string
+      offerId: string
+      expectedCycleId?: string
+    }>
     assignmentTargets: Array<{ adminUserId: string; offerId: string }>
   } = { list: [], statistics: [], marketplace: [], decisions: [], assignmentTargets: [] }
 
-  const decide = (action: AdminDecisionAction, adminUserId: string, offerId: string) => {
-    calls.decisions.push({ action, adminUserId, offerId })
+  const decide = (action: AdminDecisionAction, adminUserId: string, offerId: string, expectedCycleId?: string) => {
+    calls.decisions.push({ action, adminUserId, offerId, expectedCycleId })
     return structuredClone(decisions[offerId] ?? decision)
   }
 
@@ -597,14 +602,14 @@ export function createAdminExchangesApp({
       calls.marketplace.push({ adminUserId, filters })
       return structuredClone(marketplacePage)
     },
-    async acceptForAdmin(adminUserId, offerId) {
-      return decide('accept', adminUserId, offerId)
+    async acceptForAdmin(adminUserId, offerId, expectedCycleId) {
+      return decide('accept', adminUserId, offerId, expectedCycleId)
     },
-    async rejectForAdmin(adminUserId, offerId) {
-      return decide('reject', adminUserId, offerId)
+    async rejectForAdmin(adminUserId, offerId, expectedCycleId) {
+      return decide('reject', adminUserId, offerId, expectedCycleId)
     },
-    async markAwaitingInformationForAdmin(adminUserId, offerId) {
-      return decide('awaiting-information', adminUserId, offerId)
+    async markAwaitingInformationForAdmin(adminUserId, offerId, expectedCycleId) {
+      return decide('awaiting-information', adminUserId, offerId, expectedCycleId)
     },
     async resolveUrgentAssignmentTarget(adminUserId, offerId) {
       calls.assignmentTargets.push({ adminUserId, offerId })

@@ -24,7 +24,8 @@ const LIST = '/v1/admin/exchanges'
 const STATISTICS = `${LIST}/statistics`
 const MARKETPLACE = '/v1/admin/exchanges/marketplace'
 
-const decisionPath = (action: 'accept' | 'reject' | 'awaiting-information', id: string) => `${LIST}/${id}/${action}`
+const decisionPath = (action: 'accept' | 'reject' | 'awaiting-information', id: string) =>
+  `${LIST}/${id}/${action}?cycleId=cycle-reviewed`
 const assignPath = (id: string) => `${LIST}/${id}/assign`
 
 const errorCode = (body: unknown) => (body as { code: string }).code
@@ -172,7 +173,9 @@ describe('admin exchanges routes', () => {
 
         expect(status).toBe(200)
         expect(body).toMatchObject({ id: cycle.id, adminState: 'UNTREATED', origin: 'MARKETPLACE' })
-        expect(app.calls.decisions).toEqual([{ action, adminUserId: ADMIN.id, offerId: 'offer-decide' }])
+        expect(app.calls.decisions).toEqual([
+          { action, adminUserId: ADMIN.id, offerId: 'offer-decide', expectedCycleId: 'cycle-reviewed' },
+        ])
       })
     }
 
@@ -210,6 +213,16 @@ describe('admin exchanges routes', () => {
 
       expect(status).toBe(403)
       expect(body).toEqual(FORBIDDEN_BODY)
+      expect(app.calls.decisions).toEqual([])
+    })
+
+    it('rejects a decision without the reviewed cycle id', async () => {
+      const app = createAdminExchangesApp({ decisions: { 'offer-decide': { kind: 'ok', cycle } } })
+
+      const { status, body } = await app.post(`${LIST}/offer-decide/accept`)
+
+      expect(status).toBe(422)
+      expect(body).toEqual(VALIDATION_ERROR_BODY)
       expect(app.calls.decisions).toEqual([])
     })
   })

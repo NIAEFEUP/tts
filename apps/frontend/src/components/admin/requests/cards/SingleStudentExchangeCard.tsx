@@ -118,6 +118,7 @@ export const SingleStudentExchangeCard = ({ exchange }: Props) => {
             )}
             requestType={AdminRequestType.URGENT_EXCHANGE}
             requestId={exchangeState.id}
+            cycleId={exchangeState.cycleId}
             canDecide={canDecide}
             onStateChange={(update) =>
               setExchangeState((prev) => ({

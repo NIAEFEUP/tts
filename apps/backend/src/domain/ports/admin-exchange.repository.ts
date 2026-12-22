@@ -136,8 +136,12 @@ export type AdminExchangeRepository = {
   findForAdmin(adminUserId: string, filters: AdminExchangeFilters): Promise<AdminExchangePage>
   getStatisticsForAdmin(adminUserId: string): Promise<AdminExchangeStatistics>
   findMarketplaceForAdmin(adminUserId: string, filters: AdminMarketplaceFilters): Promise<AdminMarketplacePage>
-  acceptForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision>
-  rejectForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision>
-  markAwaitingInformationForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision>
+  acceptForAdmin(adminUserId: string, offerId: string, expectedCycleId?: string): Promise<AdminExchangeDecision>
+  rejectForAdmin(adminUserId: string, offerId: string, expectedCycleId?: string): Promise<AdminExchangeDecision>
+  markAwaitingInformationForAdmin(
+    adminUserId: string,
+    offerId: string,
+    expectedCycleId?: string,
+  ): Promise<AdminExchangeDecision>
   resolveUrgentAssignmentTarget(adminUserId: string, offerId: string): Promise<AdminUrgentAssignmentTarget>
 }

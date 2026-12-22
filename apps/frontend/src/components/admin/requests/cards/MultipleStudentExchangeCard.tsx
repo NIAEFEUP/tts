@@ -54,8 +54,10 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
   const uniqueCourses = new Map(
     exchangeState.moves.flatMap((move) => (move.course ? [[move.course.course, move.course] as const] : [])),
   )
-  const canDecide = hasDecidableAdminCycle(exchangeState)
-  const canValidate = canValidateAdminCycle(exchangeState)
+  // Without the full cycle detail we cannot know every recipient or move, so
+  // keep the fallback card read-only.
+  const canDecide = hasDecidableAdminCycle(exchangeState) && !exchangeState.detailUnavailable
+  const canValidate = canValidateAdminCycle(exchangeState) && !exchangeState.detailUnavailable
 
   const handleValidation = (result: DirectExchangeValidationResult) => {
     setExchangeState((prev) => ({
@@ -154,6 +156,7 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
           )}
           requestType={AdminRequestType.DIRECT_EXCHANGE}
           requestId={exchangeState.id}
+          cycleId={exchangeState.cycleId}
           showTreatButton={false}
           canDecide={canDecide}
           onStateChange={(update) =>

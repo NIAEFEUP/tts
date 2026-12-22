@@ -149,15 +149,15 @@ const getExchangeOffer = async (id: string) => {
   return data
 }
 
-/** Records an admin decision on the offer's live cycle — `POST /v1/admin/exchanges/:id/:action`. */
-const decideExchange = async (id: string, action: AdminExchangeAction) => {
+/** Records an admin decision on the reviewed cycle — `POST /v1/admin/exchanges/:id/:action?cycleId=`. */
+const decideExchange = async (id: string, action: AdminExchangeAction, cycleId: string) => {
   const route = client.v1.admin.exchanges({ id })
   const { data, error } =
     action === 'accept'
-      ? await route.accept.post()
+      ? await route.accept.post(undefined, { query: { cycleId } })
       : action === 'reject'
-        ? await route.reject.post()
-        : await route['awaiting-information'].post()
+        ? await route.reject.post(undefined, { query: { cycleId } })
+        : await route['awaiting-information'].post(undefined, { query: { cycleId } })
 
   if (error)
     throw new Error(edenErrorMessage(error, 'Erro ao atualizar o pedido de troca.', ADMIN_EXCHANGE_ERROR_MESSAGES))
@@ -169,19 +169,6 @@ const assignUrgentExchange = async (id: string, studentId: string) => {
   const { data, error } = await client.v1.admin.exchanges({ id }).assign.post({ studentId })
   if (error)
     throw new Error(edenErrorMessage(error, 'Erro ao atribuir o pedido urgente.', ADMIN_EXCHANGE_ERROR_MESSAGES))
-  return data
-}
-
-/**
- * Admin enrollment-request decision branch shared with the requests footer.
- * Enrollment has no awaiting-information decision route; exchange decisions
- * live in `decideExchange`.
- */
-const decideEnrollmentRequest = async (id: string, action: 'accept' | 'reject') => {
-  const route = client.v1.admin['enrollment-requests']({ id })
-  const { data, error } = action === 'accept' ? await route.accept.post() : await route.reject.post()
-  if (error)
-    throw new Error(edenErrorMessage(error, 'Erro ao atualizar o pedido de inscrição.', ADMIN_EXCHANGE_ERROR_MESSAGES))
   return data
 }
 
@@ -371,7 +358,6 @@ const adminService = {
   getExchangeOffer,
   decideExchange,
   assignUrgentExchange,
-  decideEnrollmentRequest,
   listUsers,
   changeUserRole,
   getUserScopes,
