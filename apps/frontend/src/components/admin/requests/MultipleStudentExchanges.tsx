@@ -1,5 +1,5 @@
 import { BarLoader } from 'react-spinners'
-import useMultipleStudentExchanges from '../../../hooks/admin/useMultipleStudentExchanges'
+import useAdminExchanges from '../../../hooks/admin/useAdminExchanges'
 import { MultipleStudentExchangeCard } from './cards/MultipleStudentExchangeCard'
 import RequestFiltersContext from '../../../contexts/admin/RequestFiltersContext'
 import { useContext, useEffect } from 'react'
@@ -9,19 +9,33 @@ export const MultipleStudentExchanges = () => {
   const filterContext = useContext(RequestFiltersContext)
 
   const { currPage, setTotalPages, itemsPerPage } = useContext(AdminPaginationContext)
-  const { exchanges, totalPages, loading } = useMultipleStudentExchanges(filterContext, currPage, itemsPerPage)
+  const { exchanges, totalPages, loading, error, hasData, mutate } = useAdminExchanges({
+    type: 'DIRECT',
+    filters: filterContext,
+    page: currPage,
+    pageSize: itemsPerPage,
+  })
 
   useEffect(() => {
-    setTotalPages(totalPages)
-  }, [exchanges])
+    if (totalPages !== null) setTotalPages(totalPages)
+  }, [totalPages, setTotalPages])
 
   return (
     <>
       <div className="flex flex-col gap-y-2">
         {loading && <BarLoader className="w-full" />}
 
-        {!loading && (!exchanges || exchanges.length === 0) && <h2>Nenhum pedido encontrado de momento</h2>}
-        {exchanges?.map((exchange) => (
+        {error && (!hasData || exchanges.length === 0) && (
+          <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <span>{error.message || 'Erro ao carregar os pedidos.'}</span>
+            <button className="underline" onClick={() => void mutate()}>
+              Tentar novamente
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && exchanges.length === 0 && <h2>Nenhum pedido encontrado de momento</h2>}
+        {exchanges.map((exchange) => (
           <MultipleStudentExchangeCard exchange={exchange} key={`multiple-student-${exchange.id}`} />
         ))}
       </div>

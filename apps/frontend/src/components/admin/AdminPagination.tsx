@@ -1,9 +1,15 @@
-import { useContext } from 'react'
+import { useContext, useEffect } from 'react'
 import { Pagination, usePagination } from '../../components/ui/new/pagination'
 import AdminPaginationContext from '../../contexts/admin/AdminPaginationContext'
 
 export const AdminPagination = () => {
   const { currPage, setCurrPage, totalPages } = useContext(AdminPaginationContext)
+
+  // A decision can shrink the filtered list below the current page (e.g. the
+  // last TREATED row on page 2 moves out of the filter).
+  useEffect(() => {
+    if (totalPages > 0 && currPage > totalPages) setCurrPage(totalPages)
+  }, [currPage, setCurrPage, totalPages])
 
   const items = usePagination({
     page: currPage,
@@ -22,7 +28,7 @@ export const AdminPagination = () => {
     <Pagination>
       <Pagination.List>
         <Pagination.Item>
-          <Pagination.Previous onClick={() => goToPage(currPage - 1)} disabled={currPage === 1} />
+          <Pagination.Previous onClick={() => goToPage(currPage - 1)} disabled={currPage <= 1 || totalPages === 0} />
         </Pagination.Item>
 
         {items.map((item) =>
@@ -40,7 +46,10 @@ export const AdminPagination = () => {
         )}
 
         <Pagination.Item>
-          <Pagination.Next onClick={() => goToPage(currPage + 1)} disabled={currPage === totalPages} />
+          <Pagination.Next
+            onClick={() => goToPage(currPage + 1)}
+            disabled={currPage >= totalPages || totalPages === 0}
+          />
         </Pagination.Item>
       </Pagination.List>
     </Pagination>

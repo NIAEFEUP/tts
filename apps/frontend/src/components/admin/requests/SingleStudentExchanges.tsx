@@ -1,5 +1,5 @@
 import { BarLoader } from 'react-spinners'
-import useSingleStudentExchanges from '../../../hooks/admin/useSingleStudentExchanges'
+import useAdminExchanges from '../../../hooks/admin/useAdminExchanges'
 import { SingleStudentExchangeCard } from './cards/SingleStudentExchangeCard'
 import RequestFiltersContext from '../../../contexts/admin/RequestFiltersContext'
 import { useContext, useEffect } from 'react'
@@ -8,22 +8,35 @@ import AdminPaginationContext from '../../../contexts/admin/AdminPaginationConte
 export const SingleStudentExchanges = () => {
   const filterContext = useContext(RequestFiltersContext)
   const { currPage, setTotalPages, itemsPerPage } = useContext(AdminPaginationContext)
-  const { exchanges, loading, totalPages } = useSingleStudentExchanges(filterContext, currPage, itemsPerPage)
+  const { exchanges, loading, error, totalPages, hasData, mutate } = useAdminExchanges({
+    type: 'URGENT',
+    filters: filterContext,
+    page: currPage,
+    pageSize: itemsPerPage,
+  })
 
   useEffect(() => {
-    setTotalPages(totalPages)
-  }, [exchanges])
+    if (totalPages !== null) setTotalPages(totalPages)
+  }, [totalPages, setTotalPages])
 
   return (
     <>
       {loading && <BarLoader className="w-full" />}
 
-      {!loading && (!exchanges || exchanges.length === 0) && <h2>Nenhum pedido encontrado de momento</h2>}
+      {error && (!hasData || exchanges.length === 0) && (
+        <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error.message || 'Erro ao carregar os pedidos.'}</span>
+          <button className="underline" onClick={() => void mutate()}>
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
-      {!loading &&
-        exchanges?.map((exchange) => (
-          <SingleStudentExchangeCard key={`single-student-${exchange.id}`} exchange={exchange} />
-        ))}
+      {!loading && !error && exchanges.length === 0 && <h2>Nenhum pedido encontrado de momento</h2>}
+
+      {exchanges.map((exchange) => (
+        <SingleStudentExchangeCard key={`single-student-${exchange.id}`} exchange={exchange} />
+      ))}
     </>
   )
 }
