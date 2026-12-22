@@ -796,7 +796,7 @@ model PlannerState {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   year          Int // e.g. 2025 = academic year 2025/26
 
-  state         String // hash of the planner state, owned by the FE
+  state         String // planner state (titles and options), owned by the FE
   updatedAt     temporal.updatedAt()
 
   @@id([userId, year])

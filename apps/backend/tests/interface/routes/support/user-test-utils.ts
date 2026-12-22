@@ -6,6 +6,7 @@ import type {
   ReplaceEnrollmentsResult,
   StudentEnrollment,
 } from '@/domain/ports/enrollment.repository'
+import type { PlannerState, PlannerStateRepository } from '@/domain/ports/planner-state.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
 import { createApp } from '@/main'
 import type { App } from '@/main'
@@ -13,7 +14,7 @@ import type { App } from '@/main'
 import type { AuthUser } from '@/core/auth/user'
 
 import { TEST_USER, createFakeSessions } from './auth-test-utils'
-import { request } from './http-test-utils'
+import { createRequester, request } from './http-test-utils'
 import type { ApiResponse, RequestOptions } from './http-test-utils'
 
 // Shared harness for the `/v1/users/me/*` route tests. Like `catalog-test-utils`,
@@ -159,6 +160,48 @@ export function createFakeEnrollmentSync({
   }
 
   return { repository, fills }
+}
+
+/**
+ * An in-memory `PlannerStateRepository` keyed like the table, by (user, year).
+ * Each `save` stamps the next tick of a fake clock, so tests can see
+ * `updatedAt` move forward. `rows` exposes the store for assertions.
+ */
+export function createFakePlannerStates(seed: Array<PlannerState & { userId: string }> = []) {
+  const rows = new Map<string, PlannerState & { userId: string }>()
+  const key = (userId: string, year: number) => `${userId}:${year}`
+  for (const row of seed) rows.set(key(row.userId, row.year), row)
+  let clock = Date.parse('2026-12-01T10:00:00.000Z')
+
+  const repository: PlannerStateRepository = {
+    find: async (userId, year) => {
+      const row = rows.get(key(userId, year))
+      return row ? { year: row.year, state: row.state, updatedAt: row.updatedAt } : null
+    },
+    save: async (userId, year, state) => {
+      clock += 1000
+      const row = { userId, year, state, updatedAt: new Date(clock) }
+      rows.set(key(userId, year), row)
+      return { year, state, updatedAt: row.updatedAt }
+    },
+    delete: async (userId, year) => {
+      rows.delete(key(userId, year))
+    },
+  }
+
+  return { repository, rows, key }
+}
+
+/** The real app with a planner-state repository; `get`/`put`/`del` are signed in by default. */
+export function createPlannerStateApp(plannerStates: PlannerStateRepository = createFakePlannerStates().repository) {
+  const app = createApp({
+    repositories: {
+      sessionRepository: createFakeSessions(),
+      plannerStateRepository: plannerStates,
+    },
+  })
+
+  return { app, ...createRequester(app) }
 }
 
 /** The real app with a fake schedule source and a recording enrollment repository. */

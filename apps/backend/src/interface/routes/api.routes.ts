@@ -3,6 +3,7 @@ import { Elysia } from 'elysia'
 import { healthRoutes } from './health.routes'
 import { scheduleRoutes } from './users/schedule.routes'
 import { scheduleRefreshRoutes } from './users/schedule-refresh.routes'
+import { plannerStateRoutes } from './users/planner-state.routes'
 import { facultyRoutes } from './faculties.routes'
 import { courseRoutes } from './courses.routes'
 import { courseUnitRoutes } from './course-units.routes'
@@ -59,6 +60,7 @@ export const createApiRoutes = (
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
     .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
     .use(scheduleRefreshRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
+    .use(plannerStateRoutes({ sessions: deps.sessions }))
     .use(studentRoutes({ sessions: deps.sessions, photos: deps.studentPhotos }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))
