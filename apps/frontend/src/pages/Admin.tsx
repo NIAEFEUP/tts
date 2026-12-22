@@ -5,7 +5,6 @@ import { AdminStatisticsView } from '../components/admin/AdminStatisticsView'
 import { AdminSidebar } from '../components/admin/AdminSidebar'
 import { AdminExchangeSettings } from '../components/admin/AdminExchangeSettings'
 import { AdminUsersView } from '../components/admin/users/AdminUsersView'
-import { AdminActivityView } from '../components/admin/activity/AdminActivityView'
 import { SidebarProvider } from '../components/ui/sidebar'
 import SessionContext from '../contexts/SessionContext'
 import api from '../api/backend'
@@ -19,7 +18,7 @@ const AdminPage = ({ page }: Props) => {
   const { signedIn, user, isSessionLoading } = useContext(SessionContext)
 
   const isAuthorized = signedIn && user?.is_admin
-  const requiresSuperuser = page === 'users' || page === 'activity'
+  const requiresSuperuser = page === 'users'
   const isAllowed = isAuthorized && (!requiresSuperuser || user?.role === 'SUPERUSER')
 
   useEffect(() => {
@@ -56,7 +55,6 @@ const AdminPage = ({ page }: Props) => {
         {page === 'settings' && <AdminExchangeSettings />}
         {page === 'statistics' && <AdminStatisticsView />}
         {page === 'users' && <AdminUsersView />}
-        {page === 'activity' && <AdminActivityView />}
       </main>
     </SidebarProvider>
   )

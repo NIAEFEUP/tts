@@ -10,7 +10,9 @@ import { Input } from '../../ui/new/input'
 import { Menu } from '../../ui/new/menu'
 import { Badge } from '../../ui/new/badge'
 import { Spinner } from '../../ui/new/spinner'
+import { Tabs } from '../../ui/new/tabs'
 import { AdminPagination } from '../AdminPagination'
+import { AdminActivityView } from '../activity/AdminActivityView'
 import { ADMIN_ROLES, ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
 import { ChangeRoleDialog } from './ChangeRoleDialog'
 import { AdminUserScopesDialog } from './AdminUserScopesDialog'
@@ -21,7 +23,7 @@ const SEARCH_DEBOUNCE_MS = 300
 const SHORT_SEARCH_DELAY_MS = 1500
 const DEFAULT_ROLES: AdminRole[] = ['ADMIN', 'SUPERUSER']
 
-export const AdminUsersView = () => {
+const AdminUsersPanel = () => {
   const { user: currentUser } = useContext(SessionContext)
   const currentUserId = currentUser?.username
 
@@ -71,12 +73,7 @@ export const AdminUsersView = () => {
   const pendingSearch = trimmedInput !== debouncedTerm
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Utilizadores</h1>
-        <p className="text-sm text-muted-foreground">Gerir as funções e escopos dos utilizadores.</p>
-      </div>
-
+    <>
       <div className="relative">
         <Input.Group size="md">
           <Input.Addon>
@@ -273,6 +270,30 @@ export const AdminUsersView = () => {
         onClose={() => setScopesUser(null)}
         onChanged={() => mutate()}
       />
-    </div>
+    </>
   )
 }
+
+export const AdminUsersView = () => (
+  <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="flex flex-col gap-1">
+      <h1 className="text-2xl font-semibold tracking-tight">Utilizadores</h1>
+      <p className="text-sm text-muted-foreground">Gerir funções, escopos e atividade.</p>
+    </div>
+
+    <Tabs variant="underline">
+      <Tabs.Items className="w-full">
+        <Tabs.Item className="flex-1">Lista</Tabs.Item>
+        <Tabs.Item className="flex-1">Atividade</Tabs.Item>
+      </Tabs.Items>
+      <Tabs.Panels>
+        <Tabs.Panel className="flex flex-col gap-4">
+          <AdminUsersPanel />
+        </Tabs.Panel>
+        <Tabs.Panel className="flex flex-col gap-4">
+          <AdminActivityView />
+        </Tabs.Panel>
+      </Tabs.Panels>
+    </Tabs>
+  </div>
+)

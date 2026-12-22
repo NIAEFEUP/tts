@@ -109,12 +109,7 @@ export const AdminActivityView = () => {
   }, [loading, isValidating, error, hasData, page, totalPages])
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Atividade</h1>
-        <p className="text-sm text-muted-foreground">Histórico de alterações de funções e escopos.</p>
-      </div>
-
+    <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <SegmentedFilter label="Tipo" value={kind} options={KIND_OPTIONS} onChange={handleKindChange} />
         {kind === 'scopes' && (
@@ -222,6 +217,6 @@ export const AdminActivityView = () => {
           )}
         </>
       )}
-    </div>
+    </>
   )
 }
