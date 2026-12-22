@@ -5,7 +5,13 @@ import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
 
 import { ADMIN, TEST_USER } from '../support/auth-test-utils'
 import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
-import { FROM_CLASS_ID, TO_CLASS_ID, createExchangesApp } from '../support/exchange-test-utils'
+import {
+  CLAIMER,
+  FROM_CLASS_ID,
+  TO_CLASS_ID,
+  buildClaimedOffer,
+  createExchangesApp,
+} from '../support/exchange-test-utils'
 import { FORBIDDEN_BODY } from '../support/http-test-utils'
 
 const OTHER_USER: AuthUser = {
@@ -55,6 +61,33 @@ describe('exchange detail routes', () => {
       fromClassId: FROM_CLASS_ID,
       toClassId: TO_CLASS_ID,
       createdAt: '2026-11-29T10:00:00.000Z',
+    })
+  })
+
+  it('returns the direct exchange shape with its target and cycle', async () => {
+    const offer = buildClaimedOffer()
+    if (!offer.cycle) throw new Error('a claimed offer has a cycle')
+    offer.type = 'DIRECT'
+    offer.cycle.origin = 'DIRECT'
+    const { get } = createExchangesApp({ offers: [offer] })
+
+    const { status, body } = await get('/v1/exchanges/offer-1')
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      id: 'offer-1',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      targetUserId: CLAIMER.id,
+      cycle: {
+        id: offer.cycle.id,
+        status: 'PENDING',
+        origin: 'DIRECT',
+        items: [
+          { userId: TEST_USER.id, fromClassId: FROM_CLASS_ID, toClassId: TO_CLASS_ID },
+          { userId: CLAIMER.id, fromClassId: TO_CLASS_ID, toClassId: FROM_CLASS_ID },
+        ],
+      },
     })
   })
 

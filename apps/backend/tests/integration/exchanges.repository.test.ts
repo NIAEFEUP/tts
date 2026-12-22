@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it, spyOn } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
 import { createExchangeVerificationToken, createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
@@ -466,6 +466,31 @@ describeDb('exchange repository against the database', () => {
       status: 'MATCHED',
       targetUserId: SECOND_USER_ID,
       cycle: { id: first.cycle.id },
+    })
+  })
+
+  describe('regression #1006', () => {
+    it('refuses to materialise a cycle for an already matched offer without a cycle', async () => {
+      // A matched offer with no cycle or source link must still be refused by
+      // the status check alone; otherwise a loose materialisation could mint a
+      // second active cycle for it.
+      const offer = await createTestOffer('MARKETPLACE')
+      await db.orm.public.ExchangeRequest.where({ id: offer.id }).update({ status: 'MATCHED' })
+      const before = await exchangeTableCounts()
+
+      const outcome = await exchanges.materialiseCycle({
+        offerId: offer.id,
+        secondParticipantId: SECOND_USER_ID,
+        origin: 'MARKETPLACE',
+      })
+
+      expect(outcome).toEqual({ kind: 'offer-not-open', status: 'MATCHED' })
+      expect(await exchangeTableCounts()).toEqual(before)
+      expect(await exchanges.findById(offer.id)).toMatchObject({
+        status: 'MATCHED',
+        targetUserId: null,
+        cycle: null,
+      })
     })
   })
 

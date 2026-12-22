@@ -2,6 +2,8 @@ import { Elysia, status, t } from 'elysia'
 
 import { createCreateExchange } from '@/application/use-cases/exchange/create-exchange'
 import type { CreateExchangeFailure } from '@/application/use-cases/exchange/create-exchange'
+import { createCreateDirectExchange } from '@/application/use-cases/exchange/create-direct-exchange'
+import type { CreateDirectExchangeFailure } from '@/application/use-cases/exchange/create-direct-exchange'
 import { createGetRelatedExchanges } from '@/application/use-cases/exchange/get-related-exchanges'
 import { createGetExchange } from '@/application/use-cases/exchange/get-exchange'
 import { createClaimOffer } from '@/application/use-cases/exchange/claim-offer'
@@ -30,6 +32,7 @@ import { apiError } from '@/interface/middleware/error-handler'
 import { MAX_INT4, MIN_INT4, occurrenceIdsSchema } from '@/interface/validators/occurrence-ids.validator'
 import {
   createExchangeBodySchema,
+  directExchangeSchema,
   exchangeCycleSchema,
   exchangeOfferSchema,
   exchangeTypeSchema,
@@ -158,10 +161,68 @@ function toCreateHttpError(failure: CreateExchangeFailure): HttpError {
   }
 }
 
+/** A direct exchange: the flat offer plus the cycle holding every move. */
+function serializeDirectExchange(offer: ExchangeRequest) {
+  if (offer.targetUserId === null || offer.cycle === null) {
+    throw new Error(`Direct exchange ${offer.id} has no target user or cycle`)
+  }
+  return { ...serializeOffer(offer), targetUserId: offer.targetUserId, cycle: serializeCycle(offer.cycle) }
+}
+
+/** Turns a direct exchange creation failure into the matching HTTP error. */
+function toCreateDirectHttpError(failure: CreateDirectExchangeFailure): HttpError {
+  switch (failure.kind) {
+    case 'invalid-participants':
+      return new HttpError(
+        'invalid-participants',
+        'A direct exchange must be between you and exactly one other student',
+        400,
+      )
+    case 'participant-not-found':
+      return httpError.notFound(`Student ${failure.userId} was not found`)
+    case 'invalid-class':
+      return new HttpError(
+        'invalid-class',
+        'Every move must leave one class and join another of the same occurrence',
+        400,
+      )
+    case 'occurrence-not-found':
+      return httpError.notFound(`Occurrence ${failure.occurrenceId}/${failure.occurrenceYear} was not found`)
+    case 'invalid-permutation':
+      return new HttpError(
+        'invalid-permutation',
+        'The moves are not a valid swap: every class given up must be taken by the other student',
+        400,
+      )
+    case 'exchange-period-closed':
+      return new HttpError(
+        'exchange-period-closed',
+        `The exchange period is closed for occurrence ${failure.occurrenceId}/${failure.occurrenceYear}`,
+        400,
+      )
+    case 'not-enrolled':
+      return new HttpError(
+        'not-enrolled',
+        `Student ${failure.userId} is not enrolled in class ${failure.classId}, which they would give up`,
+        400,
+      )
+    case 'classes-overlap':
+      return new HttpError(
+        'classes-overlap',
+        `The exchange would give student ${failure.userId} overlapping classes`,
+        400,
+      )
+    case 'duplicate':
+      return new HttpError('duplicate-request', 'An identical direct exchange is already pending', 409)
+  }
+}
+
 /** Turns a claim (cycle materialisation) failure into the matching HTTP error. */
 function toClaimHttpError(failure: ClaimOfferFailure): HttpError {
   switch (failure.kind) {
     // A non-marketplace id answers like an unknown one.
+    case 'forbidden':
+      return httpError.forbidden()
     case 'offer-not-found':
     case 'origin-mismatch':
       return httpError.notFound('The exchange offer was not found')
@@ -194,7 +255,7 @@ function toCancelHttpError(failure: CancelExchangeFailure, id: string): HttpErro
     case 'offer-closed':
       return new HttpError('offer-closed', `The offer is ${failure.status} and can no longer be cancelled`, 409)
     case 'cycle-accepted':
-      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+      return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
   }
 }
 
@@ -215,8 +276,10 @@ function toWithdrawClaimHttpError(failure: WithdrawClaimFailure, id: string): Ht
       return claimChanged()
     case 'no-pending-cycle':
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to withdraw', 409)
+    case 'direct-exchange':
+      return new HttpError('direct-exchange', 'A direct exchange has no claim to withdraw; cancel it instead', 409)
     case 'cycle-accepted':
-      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+      return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
   }
 }
 
@@ -264,7 +327,7 @@ function toRevalidateHttpError(failure: RevalidateExchangeFailure, id: string): 
     case 'claim-changed':
       return claimChanged()
     case 'cycle-accepted':
-      return new HttpError('cycle-accepted', 'Every participant already accepted this exchange', 409)
+      return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
   }
 }
 
@@ -309,9 +372,24 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
       async ({ user, body, query, repositories }) => {
         if (!user) throw httpError.unauthorized()
 
-        // Direct exchanges are a separate flow (#867); accept them in the
-        // schema so this answers 400 rather than a schema-shaped 422.
-        if (body.type === 'DIRECT') throw toCreateHttpError({ kind: 'type-not-supported' })
+        const replace = query.replace === 'true'
+
+        // A direct exchange is the one flow whose cycle exists from the start.
+        if (body.type === 'DIRECT') {
+          const createDirectExchange = createCreateDirectExchange({
+            exchanges: repositories.exchangeRepository,
+            enrollments: repositories.enrollmentRepository,
+            occurrences: repositories.occurrenceRepository,
+            periods: repositories.exchangePeriodsRepository,
+            classes: repositories.classRepository,
+            users: repositories.userRepository,
+          })
+
+          const result = await createDirectExchange({ creatorId: user.id, items: body.items, replace })
+          if (result.kind !== 'ok') throw toCreateDirectHttpError(result)
+
+          return status(201, serializeDirectExchange(result.offer))
+        }
 
         const createExchange = createCreateExchange({
           exchanges: repositories.exchangeRepository,
@@ -325,7 +403,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           type: body.type,
           message: body.message ?? null,
           move: body.items[0],
-          replace: query.replace === 'true',
+          replace,
         })
         if (result.kind !== 'ok') throw toCreateHttpError(result)
 
@@ -335,7 +413,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         body: createExchangeBodySchema,
         query: t.Object({ replace: t.Optional(t.Union([t.Literal('true'), t.Literal('false')])) }),
         response: {
-          201: exchangeOfferSchema,
+          201: t.Union([directExchangeSchema, exchangeOfferSchema]),
           400: 'ApiError',
           401: 'ApiError',
           403: 'ApiError',
@@ -343,7 +421,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Create a marketplace or urgent offer' },
+        detail: { tags: ['exchanges'], summary: 'Create a direct exchange, or a marketplace or urgent offer' },
       },
     )
     .get(
@@ -356,7 +434,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
 
         switch (result.kind) {
           case 'ok':
-            return serializeOffer(result.offer)
+            return result.offer.type === 'DIRECT' ? serializeDirectExchange(result.offer) : serializeOffer(result.offer)
           case 'not-found':
             throw httpError.notFound(`Exchange offer ${params.id} not found`)
           case 'forbidden':
@@ -365,7 +443,12 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
       },
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
-        response: { 200: exchangeOfferSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
+        response: {
+          200: t.Union([directExchangeSchema, exchangeOfferSchema]),
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+        },
         detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
       },
     )
@@ -470,12 +553,12 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
         const result = await cancelExchange(params.id, { id: user.id, isAdmin: isAdmin(user) })
         if (result.kind !== 'ok') throw toCancelHttpError(result, params.id)
 
-        return serializeOffer(result.offer)
+        return result.offer.type === 'DIRECT' ? serializeDirectExchange(result.offer) : serializeOffer(result.offer)
       },
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
         response: {
-          200: exchangeOfferSchema,
+          200: t.Union([directExchangeSchema, exchangeOfferSchema]),
           401: 'ApiError',
           403: 'ApiError',
           404: 'ApiError',

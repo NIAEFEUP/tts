@@ -84,7 +84,6 @@ COPY apps/frontend/bunfig.toml apps/frontend/tsconfig*.json apps/frontend/.env.s
 COPY apps/frontend/*.config.js apps/frontend/*.config.ts ./
 COPY apps/frontend/public/ public/
 COPY apps/frontend/src/ src/
-COPY apps/frontend/tests/ tests/
 COPY apps/frontend/index.html ./
 
 # frontend-dev

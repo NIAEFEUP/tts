@@ -1,4 +1,4 @@
-import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData, MarketplaceRequest } from '../../@types'
+import { ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
@@ -144,46 +144,21 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
-const retrieveMarketplaceRequest = async (url: string): Promise<MarketplaceRequest[]> => {
-  return fetch(url, { credentials: 'include' })
-    .then(async (res) => {
-      const json = await res.json()
-      return json
-    })
-    .catch((e) => {
-      console.error(e)
-      return []
-    })
-}
+export type LegacyAdminEnrollmentAction = 'accept' | 'reject' | 'awaiting-information'
 
-const adminRejectExchangeRequest = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/reject/`, {
+/**
+ * Legacy enrollment decisions stay with the legacy list owner until #956
+ * migrates those cards to v1 UUIDs and switches the shared footer branch.
+ */
+const adminUpdateEnrollmentRequest = async (id: string, action: LegacyAdminEnrollmentAction) => {
+  const res = await fetch(`${api.BACKEND_URL}/exchange/admin/request/enrollment/${id}/${action}/`, {
     method: 'PUT',
     credentials: 'include',
     headers: {
       'X-CSRFToken': api.getCSRFToken(),
     },
   })
-}
-
-const adminAcceptExchangeRequest = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/accept/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
-const adminMarkRequestAsAwaitingInformation = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/awaiting-information/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
+  if (!res.ok) throw new Error('Erro ao atualizar o pedido de inscrição.')
 }
 
 const throwExchangeError = (error: unknown): never => {
@@ -222,7 +197,7 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
   }
 }
 
-/** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
+/** Cancels the whole offer (creator, admin, or the direct exchange recipient declining). Not for backing out of a claim: see `withdrawClaim`. */
 const cancelOffer = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).delete()
   if (error) throwExchangeError(error)
@@ -239,6 +214,12 @@ const withdrawClaim = async (id: string) => {
 /** Accepts the session user's side of the swap the offer produced, or only of `cycleId` when given. */
 const acceptExchange = async (id: string, cycleId?: string) => {
   const { data, error } = await client.v1.exchanges({ id }).accept.post(undefined, { query: { cycleId } })
+  if (error) throwExchangeError(error)
+  return data
+}
+
+const updateExchangeMessage = async (id: string, message: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).message.put({ message })
   if (error) throwExchangeError(error)
   return data
 }
@@ -262,14 +243,12 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
-  retrieveMarketplaceRequest,
-  adminRejectExchangeRequest,
-  adminAcceptExchangeRequest,
-  adminMarkRequestAsAwaitingInformation,
+  adminUpdateEnrollmentRequest,
   verifyToken,
   cancelOffer,
   withdrawClaim,
   acceptExchange,
+  updateExchangeMessage,
   claimOffer,
   revalidate,
   isDirectExchange,

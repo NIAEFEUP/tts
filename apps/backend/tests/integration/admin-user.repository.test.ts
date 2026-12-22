@@ -49,7 +49,9 @@ describeDb('admin user repository against the database', () => {
     admins: createAdminRepository({ db }),
   })
   let seedCourseId = 0
+  let seedCourse = { id: 0, acronym: '', name: '' }
   let seedOccurrence = { id: 0, year: 0 }
+  let seedOccurrenceLabel = { id: 0, year: 0, acronym: '', name: '' }
 
   async function removeTestRoleChanges() {
     await db.orm.public.UserAdminChange.where((change) => change.userId.in(TEST_IDS)).deleteAll()
@@ -72,6 +74,18 @@ describeDb('admin user repository against the database', () => {
     if (!occurrence) throw new Error('Run `bun run db:seed:demo` before the database tests')
     seedCourseId = occurrence.courseId
     seedOccurrence = { id: occurrence.id, year: occurrence.year }
+    const course = await db.orm.public.Course.where({ id: seedCourseId }).select('id', 'acronym', 'name').first()
+    if (!course) throw new Error(`Seeded course ${seedCourseId} not found`)
+    seedCourse = course
+
+    const unit = await db.orm.public.CourseUnit.where({ id: occurrence.courseUnitId }).select('acronym', 'name').first()
+    if (!unit) throw new Error(`Seeded course unit ${occurrence.courseUnitId} not found`)
+    seedOccurrenceLabel = {
+      id: seedOccurrence.id,
+      year: seedOccurrence.year,
+      acronym: unit.acronym,
+      name: unit.name,
+    }
 
     await removeTestData()
     await db.orm.public.User.createAll([
@@ -493,5 +507,383 @@ describeDb('admin user repository against the database', () => {
     expect(results).toEqual([{ kind: 'ok' }, { kind: 'ok' }])
     expect(await db.orm.public.AdminCourse.where({ userId: TARGET_ID }).all()).toHaveLength(1)
     expect(await db.orm.public.UserAdminChange.where({ userId: TARGET_ID }).all()).toHaveLength(1)
+  })
+
+  it('lists global changes newest first with target user, actor names and id tie-breaker', async () => {
+    // Far-future timestamps keep these rows at the top of the shared table even
+    // when other integration suites leave audit rows behind.
+    await db.orm.public.UserAdminChange.createAll([
+      {
+        id: 'global-old-role',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'ROLE',
+        fromRole: 'USER',
+        toRole: 'ADMIN',
+        createdAt: Temporal.Instant.from('2099-01-01T00:00:00Z'),
+      },
+      {
+        id: 'global-tie-a',
+        userId: OTHER_TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        createdAt: Temporal.Instant.from('2099-01-02T00:00:00Z'),
+      },
+      {
+        id: 'global-tie-b',
+        userId: TARGET_ID,
+        changedById: OTHER_TARGET_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        createdAt: Temporal.Instant.from('2099-01-02T00:00:00Z'),
+      },
+      {
+        id: 'global-new-role',
+        userId: OTHER_TARGET_ID,
+        changedById: OTHER_TARGET_ID,
+        kind: 'ROLE',
+        fromRole: 'ADMIN',
+        toRole: 'USER',
+        createdAt: Temporal.Instant.from('2099-01-03T00:00:00Z'),
+      },
+    ])
+
+    const page = await adminUsers.listAllChanges({ page: 1, pageSize: 20 })
+
+    expect(page.changes.slice(0, 4)).toEqual([
+      {
+        id: 'global-new-role',
+        user: { id: OTHER_TARGET_ID, name: 'DB Role Other' },
+        changedBy: { id: OTHER_TARGET_ID, name: 'DB Role Other' },
+        kind: 'ROLE',
+        fromRole: 'ADMIN',
+        toRole: 'USER',
+        createdAt: new Date('2099-01-03T00:00:00Z'),
+      },
+      {
+        id: 'global-tie-b',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: OTHER_TARGET_ID, name: 'DB Role Other' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        occurrence: seedOccurrenceLabel,
+        createdAt: new Date('2099-01-02T00:00:00Z'),
+      },
+      {
+        id: 'global-tie-a',
+        user: { id: OTHER_TARGET_ID, name: 'DB Role Other' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        course: { id: seedCourse.id, acronym: seedCourse.acronym, name: seedCourse.name },
+        createdAt: new Date('2099-01-02T00:00:00Z'),
+      },
+      {
+        id: 'global-old-role',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'ROLE',
+        fromRole: 'USER',
+        toRole: 'ADMIN',
+        createdAt: new Date('2099-01-01T00:00:00Z'),
+      },
+    ])
+    expect(page.page).toBe(1)
+    expect(page.pageSize).toBe(20)
+    expect(page.total).toBeGreaterThanOrEqual(4)
+    expect(page.totalPages).toBe(Math.ceil(page.total / 20))
+
+    const firstPage = await adminUsers.listAllChanges({ page: 1, pageSize: 1, userId: TARGET_ID })
+    expect(firstPage.changes.map((change) => change.id)).toEqual(['global-tie-b'])
+    expect(firstPage).toMatchObject({ page: 1, pageSize: 1, total: 2, totalPages: 2 })
+
+    const secondPage = await adminUsers.listAllChanges({ page: 2, pageSize: 1, userId: TARGET_ID })
+    expect(secondPage.changes.map((change) => change.id)).toEqual(['global-old-role'])
+    expect(secondPage).toMatchObject({ page: 2, pageSize: 1, total: 2, totalPages: 2 })
+  })
+
+  it('resolves course labels for global course changes and null for missing courses', async () => {
+    await db.orm.public.UserAdminChange.createAll([
+      {
+        id: 'global-course-known',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        createdAt: Temporal.Instant.from('2099-03-01T00:00:00Z'),
+      },
+      {
+        id: 'global-course-missing',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: 999999999,
+        createdAt: Temporal.Instant.from('2099-03-02T00:00:00Z'),
+      },
+    ])
+
+    const page = await adminUsers.listAllChanges({
+      page: 1,
+      pageSize: 20,
+      userId: TARGET_ID,
+      kind: ['COURSE_SCOPE'],
+    })
+
+    expect(page.changes).toEqual([
+      {
+        id: 'global-course-missing',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: 999999999,
+        course: null,
+        createdAt: new Date('2099-03-02T00:00:00Z'),
+      },
+      {
+        id: 'global-course-known',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        course: { id: seedCourse.id, acronym: seedCourse.acronym, name: seedCourse.name },
+        createdAt: new Date('2099-03-01T00:00:00Z'),
+      },
+    ])
+  })
+
+  it('resolves occurrence labels by composite key and null for missing pairs', async () => {
+    const wrongYear = seedOccurrence.year + 50
+    await db.orm.public.UserAdminChange.createAll([
+      {
+        id: 'global-occurrence-known',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        createdAt: Temporal.Instant.from('2099-04-01T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-wrong-year',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: wrongYear,
+        createdAt: Temporal.Instant.from('2099-04-02T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-missing',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 999999999,
+        occurrenceYear: seedOccurrence.year,
+        createdAt: Temporal.Instant.from('2099-04-03T00:00:00Z'),
+      },
+    ])
+
+    const page = await adminUsers.listAllChanges({
+      page: 1,
+      pageSize: 20,
+      userId: TARGET_ID,
+      kind: ['OCCURRENCE_SCOPE'],
+    })
+
+    expect(page.changes).toEqual([
+      {
+        id: 'global-occurrence-missing',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 999999999,
+        occurrenceYear: seedOccurrence.year,
+        occurrence: null,
+        createdAt: new Date('2099-04-03T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-wrong-year',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: wrongYear,
+        occurrence: null,
+        createdAt: new Date('2099-04-02T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-known',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        occurrence: seedOccurrenceLabel,
+        createdAt: new Date('2099-04-01T00:00:00Z'),
+      },
+    ])
+  })
+
+  it('filters global changes by user, actor, kind and action individually and combined', async () => {
+    await db.orm.public.UserAdminChange.createAll([
+      {
+        id: 'filter-role-old',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'ROLE',
+        fromRole: 'USER',
+        toRole: 'ADMIN',
+        createdAt: Temporal.Instant.from('2099-02-01T00:00:00Z'),
+      },
+      {
+        id: 'filter-course-grant',
+        userId: TARGET_ID,
+        changedById: OTHER_TARGET_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        createdAt: Temporal.Instant.from('2099-02-02T00:00:00Z'),
+      },
+      {
+        id: 'filter-course-revoke',
+        userId: OTHER_TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: seedCourseId,
+        createdAt: Temporal.Instant.from('2099-02-03T00:00:00Z'),
+      },
+      {
+        id: 'filter-occurrence-grant',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        createdAt: Temporal.Instant.from('2099-02-04T00:00:00Z'),
+      },
+      {
+        id: 'filter-role-new',
+        userId: OTHER_TARGET_ID,
+        changedById: OTHER_TARGET_ID,
+        kind: 'ROLE',
+        fromRole: 'ADMIN',
+        toRole: 'USER',
+        createdAt: Temporal.Instant.from('2099-02-05T00:00:00Z'),
+      },
+    ])
+
+    const ourIds = async (filters: Parameters<typeof adminUsers.listAllChanges>[0]) =>
+      (await adminUsers.listAllChanges(filters)).changes
+        .filter((change) => change.id.startsWith('filter-'))
+        .map((change) => change.id)
+
+    const byUser = await adminUsers.listAllChanges({ page: 1, pageSize: 20, userId: TARGET_ID })
+    expect(byUser.changes.map((change) => change.id)).toEqual([
+      'filter-occurrence-grant',
+      'filter-course-grant',
+      'filter-role-old',
+    ])
+    expect(byUser).toMatchObject({ total: 3, totalPages: 1 })
+
+    const byActor = await adminUsers.listAllChanges({ page: 1, pageSize: 20, changedById: ACTOR_ID })
+    expect(byActor.changes.map((change) => change.id)).toEqual([
+      'filter-occurrence-grant',
+      'filter-course-revoke',
+      'filter-role-old',
+    ])
+    expect(byActor).toMatchObject({ total: 3, totalPages: 1 })
+
+    expect(await ourIds({ page: 1, pageSize: 20, kind: ['ROLE'] })).toEqual(['filter-role-new', 'filter-role-old'])
+    expect(await ourIds({ page: 1, pageSize: 20, kind: ['COURSE_SCOPE', 'OCCURRENCE_SCOPE'] })).toEqual([
+      'filter-occurrence-grant',
+      'filter-course-revoke',
+      'filter-course-grant',
+    ])
+
+    expect(await ourIds({ page: 1, pageSize: 20, action: 'GRANT' })).toEqual([
+      'filter-occurrence-grant',
+      'filter-course-grant',
+    ])
+    expect(await ourIds({ page: 1, pageSize: 20, action: 'REVOKE' })).toEqual(['filter-course-revoke'])
+    expect(await adminUsers.listAllChanges({ page: 1, pageSize: 20, kind: ['ROLE'], action: 'GRANT' })).toEqual({
+      changes: [],
+      page: 1,
+      pageSize: 20,
+      total: 0,
+      totalPages: 0,
+    })
+
+    const combined = await adminUsers.listAllChanges({
+      page: 1,
+      pageSize: 20,
+      userId: TARGET_ID,
+      changedById: ACTOR_ID,
+      kind: ['COURSE_SCOPE', 'OCCURRENCE_SCOPE'],
+      action: 'GRANT',
+    })
+    expect(combined.changes.map((change) => change.id)).toEqual(['filter-occurrence-grant'])
+    expect(combined).toMatchObject({ total: 1, totalPages: 1 })
+
+    const firstPage = await adminUsers.listAllChanges({ page: 1, pageSize: 2, userId: TARGET_ID })
+    expect(firstPage.changes.map((change) => change.id)).toEqual(['filter-occurrence-grant', 'filter-course-grant'])
+    expect(firstPage).toMatchObject({ page: 1, pageSize: 2, total: 3, totalPages: 2 })
+
+    const secondPage = await adminUsers.listAllChanges({ page: 2, pageSize: 2, userId: TARGET_ID })
+    expect(secondPage.changes.map((change) => change.id)).toEqual(['filter-role-old'])
+    expect(secondPage).toMatchObject({ page: 2, pageSize: 2, total: 3, totalPages: 2 })
+
+    const missing = await adminUsers.listAllChanges({ page: 1, pageSize: 20, userId: '900300098' })
+    expect(missing).toEqual({ changes: [], page: 1, pageSize: 20, total: 0, totalPages: 0 })
+    const missingActor = await adminUsers.listAllChanges({ page: 1, pageSize: 20, changedById: '900300098' })
+    expect(missingActor).toEqual({ changes: [], page: 1, pageSize: 20, total: 0, totalPages: 0 })
+  })
+
+  it('reads rows written by role and scope mutations through the global query', async () => {
+    expect(await adminUsers.changeRole({ actorId: ACTOR_ID, targetUserId: TARGET_ID, role: 'ADMIN' })).toMatchObject({
+      kind: 'ok',
+    })
+    expect(
+      await adminUsers.grantCourseScope({ actorId: ACTOR_ID, targetUserId: TARGET_ID, courseId: seedCourseId }),
+    ).toEqual({ kind: 'ok' })
+    expect(
+      await adminUsers.grantOccurrenceScope({
+        actorId: ACTOR_ID,
+        targetUserId: TARGET_ID,
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+      }),
+    ).toEqual({ kind: 'ok' })
+
+    const page = await adminUsers.listAllChanges({ page: 1, pageSize: 20, userId: TARGET_ID })
+
+    expect(page.total).toBe(3)
+    expect(page.totalPages).toBe(1)
+    expect(page.changes.map((change) => change.kind)).toEqual(['OCCURRENCE_SCOPE', 'COURSE_SCOPE', 'ROLE'])
+    for (const change of page.changes) {
+      expect(change.user).toEqual({ id: TARGET_ID, name: 'DB Role Target' })
+      expect(change.changedBy).toEqual({ id: ACTOR_ID, name: 'DB Role Actor' })
+    }
+
+    const grants = await adminUsers.listAllChanges({ page: 1, pageSize: 20, userId: TARGET_ID, action: 'GRANT' })
+    expect(grants.changes.map((change) => change.kind)).toEqual(['OCCURRENCE_SCOPE', 'COURSE_SCOPE'])
   })
 })
