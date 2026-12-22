@@ -143,6 +143,7 @@ describe('admin changes routes', () => {
             action: 'REVOKE',
             occurrenceId: 587177,
             occurrenceYear: 2025,
+            occurrence: { id: 587177, year: 2025, acronym: 'BD', name: 'Bases de Dados' },
             createdAt: createdAt(4).toISOString(),
           },
           {
@@ -208,6 +209,64 @@ describe('admin changes routes', () => {
         createdAt: createdAt(6).toISOString(),
       })
       expect(changes.find((change) => change.id === 'change-role-old')).not.toHaveProperty('course')
+    })
+
+    it('returns a null occurrence label for missing or wrong-year pairs without adding it to other kinds', async () => {
+      const { get } = createAdminUsersApp({
+        users: fixtureUsers(),
+        changes: [
+          ...fixtureChanges(),
+          {
+            id: 'change-missing-occurrence',
+            userId: BOB_ID,
+            changedById: ACTOR_ID,
+            kind: 'OCCURRENCE_SCOPE',
+            action: 'GRANT',
+            occurrenceId: 999999999,
+            occurrenceYear: 2025,
+            createdAt: createdAt(7),
+          },
+          {
+            id: 'change-wrong-year-occurrence',
+            userId: BOB_ID,
+            changedById: ACTOR_ID,
+            kind: 'OCCURRENCE_SCOPE',
+            action: 'GRANT',
+            occurrenceId: 587177,
+            occurrenceYear: 2024,
+            createdAt: createdAt(8),
+          },
+        ],
+      })
+
+      const result = await get(PATH)
+
+      expect(result.status).toBe(200)
+      const changes = (result.body as { changes: Array<Record<string, unknown>> }).changes
+      expect(changes.find((change) => change.id === 'change-missing-occurrence')).toEqual({
+        id: 'change-missing-occurrence',
+        user: BOB,
+        changedBy: ACTOR,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 999999999,
+        occurrenceYear: 2025,
+        occurrence: null,
+        createdAt: createdAt(7).toISOString(),
+      })
+      expect(changes.find((change) => change.id === 'change-wrong-year-occurrence')).toEqual({
+        id: 'change-wrong-year-occurrence',
+        user: BOB,
+        changedBy: ACTOR,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 587177,
+        occurrenceYear: 2024,
+        occurrence: null,
+        createdAt: createdAt(8).toISOString(),
+      })
+      expect(changes.find((change) => change.id === 'change-course')).not.toHaveProperty('occurrence')
+      expect(changes.find((change) => change.id === 'change-role-old')).not.toHaveProperty('occurrence')
     })
 
     it('forwards userId, changedById, kind and action filters', async () => {

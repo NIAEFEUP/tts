@@ -16,7 +16,9 @@ export type GlobalUserAdminChangeResponse =
   | (WithTargetUser<CourseScopeAdminChangeResponse> & {
       course: { id: number; acronym: string; name: string } | null
     })
-  | WithTargetUser<OccurrenceScopeAdminChangeResponse>
+  | (WithTargetUser<OccurrenceScopeAdminChangeResponse> & {
+      occurrence: { id: number; year: number; acronym: string; name: string } | null
+    })
 
 export function toGlobalUserAdminChangeResponse(change: GlobalUserAdminChange): GlobalUserAdminChangeResponse {
   const response = toUserAdminChangeResponse(change)
@@ -30,6 +32,10 @@ export function toGlobalUserAdminChangeResponse(change: GlobalUserAdminChange): 
         course: change.kind === 'COURSE_SCOPE' ? change.course : null,
       }
     case 'OCCURRENCE_SCOPE':
-      return { ...response, user: change.user }
+      return {
+        ...response,
+        user: change.user,
+        occurrence: change.kind === 'OCCURRENCE_SCOPE' ? change.occurrence : null,
+      }
   }
 }

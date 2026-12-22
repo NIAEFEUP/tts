@@ -33,6 +33,13 @@ const courseLabelSchema = t.Object({
   name: t.String(),
 })
 
+const occurrenceLabelSchema = t.Object({
+  id: t.Integer(),
+  year: t.Integer(),
+  acronym: t.String(),
+  name: t.String(),
+})
+
 const globalUserAdminChangeSchema = t.Union([
   t.Object({
     id: t.String(),
@@ -62,6 +69,7 @@ const globalUserAdminChangeSchema = t.Union([
     action: scopeActionSchema,
     occurrenceId: t.Integer(),
     occurrenceYear: t.Integer(),
+    occurrence: t.Union([occurrenceLabelSchema, t.Null()]),
   }),
 ])
 
