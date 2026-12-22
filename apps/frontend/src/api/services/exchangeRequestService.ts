@@ -161,6 +161,7 @@ const adminUpdateEnrollmentRequest = async (id: string, action: LegacyAdminEnrol
   if (!res.ok) throw new Error('Erro ao atualizar o pedido de inscrição.')
 }
 
+/** Also given to `.catch`, because Eden rejects instead of returning `error` when a response body is malformed. */
 const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
   throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
@@ -199,41 +200,47 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
 
 /** Cancels the whole offer (creator, admin, or the direct exchange recipient declining). Not for backing out of a claim: see `withdrawClaim`. */
 const cancelOffer = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).delete()
+  const { data, error } = await client.v1.exchanges({ id }).delete().catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Withdraws the claim on an offer, which reopens it. The claimer backs out, or the creator rejects the claim. */
 const withdrawClaim = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).claim.delete()
+  const { data, error } = await client.v1.exchanges({ id }).claim.delete().catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Accepts the session user's side of the swap the offer produced, or only of `cycleId` when given. */
 const acceptExchange = async (id: string, cycleId?: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).accept.post(undefined, { query: { cycleId } })
+  const { data, error } = await client.v1
+    .exchanges({ id })
+    .accept.post(undefined, { query: { cycleId } })
+    .catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 const updateExchangeMessage = async (id: string, message: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).message.put({ message })
+  const { data, error } = await client.v1.exchanges({ id }).message.put({ message }).catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Claims a marketplace offer for the session user. */
 const claimOffer = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).claim.post()
+  const { data, error } = await client.v1.exchanges({ id }).claim.post().catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Checks the swap against current enrollments. When `valid` is false, the backend has cancelled it. */
 const revalidate = async (id: string, cycleId?: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).revalidate.post(undefined, { query: { cycleId } })
+  const { data, error } = await client.v1
+    .exchanges({ id })
+    .revalidate.post(undefined, { query: { cycleId } })
+    .catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
