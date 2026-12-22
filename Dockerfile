@@ -60,6 +60,9 @@ COPY --from=backend-build /usr/src/tts/tsconfig.base.json /usr/src/tts/
 COPY --from=backend-build /usr/src/tts/apps/backend/package.json /usr/src/tts/apps/backend/bunfig.toml /usr/src/tts/apps/backend/tsconfig*.json /usr/src/tts/apps/backend/.env.schema ./
 # Includes the generated Prisma contract
 COPY --from=backend-build /usr/src/tts/apps/backend/src/ src/
+# Applied by the deploy's init container: `bun run db:deploy`
+COPY --from=backend-build /usr/src/tts/apps/backend/migrations/ migrations/
+COPY apps/backend/scripts/migrate.ts scripts/
 
 USER bun
 
