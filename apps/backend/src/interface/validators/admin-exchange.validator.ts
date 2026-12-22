@@ -131,6 +131,11 @@ export const adminExchangeParamsSchema = t.Object({
   id: t.String({ minLength: 1 }),
 })
 
+/** The cycle the admin reviewed; a replacement cycle answers `claim-changed`. */
+export const adminExchangeDecisionQuerySchema = t.Object({
+  cycleId: t.String({ minLength: 1 }),
+})
+
 /** The student an urgent offer is assigned to. */
 export const assignUrgentExchangeBodySchema = t.Object({
   studentId: t.String({ minLength: 1 }),

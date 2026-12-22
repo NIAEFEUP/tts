@@ -51,6 +51,7 @@ export const adminExchangePageSchema = t.Object({
 
 export const adminExchangeStatisticsSchema = t.Object({
   total: t.Integer(),
+  pending: t.Integer(),
   byType: t.Object({
     DIRECT: t.Integer(),
     MARKETPLACE: t.Integer(),

@@ -41,10 +41,6 @@
     "@radix-ui/react-tooltip": "^1.5.0",
     "@sentry/react": "^8.33.1",
     "@sentry/vite-plugin": "^11.28.0",
-    "@testing-library/jest-dom": "^6.10.0",
-    "@testing-library/react": "^16.3.2",
-    "@testing-library/user-event": "^13.5.0",
-    "@types/jest": "^27.5.1",
     "@types/node": "^22.1.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
@@ -82,7 +78,6 @@
     "unique-names-generator": "^4.7.1",
     "vite": "^5.4.21",
     "vite-tsconfig-paths": "^4.3.2",
-    "web-vitals": "^2.1.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

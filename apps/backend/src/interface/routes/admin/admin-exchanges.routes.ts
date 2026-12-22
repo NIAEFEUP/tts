@@ -14,6 +14,7 @@ import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middle
 import { apiError } from '@/interface/middleware/error-handler'
 import { exchangeCycleSchema, serializeCycle } from '@/interface/routes/exchange.schemas'
 import {
+  adminExchangeDecisionQuerySchema,
   adminExchangeListQuerySchema,
   adminExchangeParamsSchema,
   adminMarketplaceQuerySchema,
@@ -188,14 +189,15 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
     )
     .post(
       '/exchanges/:id/accept',
-      async ({ repositories, user, params }) => {
+      async ({ repositories, user, params, query }) => {
         requireAdmin(user)
 
-        const result = await repositories.adminExchangeRepository.acceptForAdmin(user.id, params.id)
+        const result = await repositories.adminExchangeRepository.acceptForAdmin(user.id, params.id, query.cycleId)
         return toDecisionResponse(result, params.id)
       },
       {
         params: adminExchangeParamsSchema,
+        query: adminExchangeDecisionQuerySchema,
         response: {
           200: exchangeCycleSchema,
           401: 'ApiError',
@@ -208,14 +210,15 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
     )
     .post(
       '/exchanges/:id/reject',
-      async ({ repositories, user, params }) => {
+      async ({ repositories, user, params, query }) => {
         requireAdmin(user)
 
-        const result = await repositories.adminExchangeRepository.rejectForAdmin(user.id, params.id)
+        const result = await repositories.adminExchangeRepository.rejectForAdmin(user.id, params.id, query.cycleId)
         return toDecisionResponse(result, params.id)
       },
       {
         params: adminExchangeParamsSchema,
+        query: adminExchangeDecisionQuerySchema,
         response: {
           200: exchangeCycleSchema,
           401: 'ApiError',
@@ -228,14 +231,19 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
     )
     .post(
       '/exchanges/:id/awaiting-information',
-      async ({ repositories, user, params }) => {
+      async ({ repositories, user, params, query }) => {
         requireAdmin(user)
 
-        const result = await repositories.adminExchangeRepository.markAwaitingInformationForAdmin(user.id, params.id)
+        const result = await repositories.adminExchangeRepository.markAwaitingInformationForAdmin(
+          user.id,
+          params.id,
+          query.cycleId,
+        )
         return toDecisionResponse(result, params.id)
       },
       {
         params: adminExchangeParamsSchema,
+        query: adminExchangeDecisionQuerySchema,
         response: {
           200: exchangeCycleSchema,
           401: 'ApiError',
