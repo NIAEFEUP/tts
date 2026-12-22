@@ -1,9 +1,23 @@
-import type { AuthUser } from '@/core/auth/user'
+import type { AuthUser, UserRole } from '@/core/auth/user'
+import type {
+  AdminExchangeCycleSummary,
+  AdminExchangeDecision,
+  AdminExchangeFilters,
+  AdminExchangeListItem,
+  AdminExchangePage,
+  AdminExchangeRepository,
+  AdminExchangeStatistics,
+  AdminMarketplaceFilters,
+  AdminMarketplaceItem,
+  AdminMarketplacePage,
+  AdminUrgentAssignmentTarget,
+} from '@/domain/ports/admin-exchange.repository'
 import type { ClassRepository, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository, StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type {
   ExchangeCycle,
+  ExchangeItem,
   ExchangeRepository,
   ExchangeRequest,
   RelatedOfferFilters,
@@ -11,7 +25,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import { createApp } from '@/main'
 
-import { TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
+import { ADMIN, TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
 import { OCCURRENCES, createFakeExchangePeriodsRepository, createFakeOccurrenceRepository } from './catalog-test-utils'
 import { createRequester } from './http-test-utils'
 
@@ -45,6 +59,15 @@ export const CLOSED_PERIODS: ExchangePeriod[] = OCCURRENCES.map((occurrence) => 
   startsAt: new Date('1990-01-01T00:00:00.000Z'),
   endsAt: new Date('1991-01-01T00:00:00.000Z'),
 }))
+
+type DirectMove = Pick<ExchangeItem, 'userId' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'>
+
+/** Order-independent identity of a set of direct exchange moves. */
+const directKey = (moves: readonly DirectMove[]) =>
+  moves
+    .map((move) => `${move.userId}|${move.occurrenceId}|${move.occurrenceYear}|${move.fromClassId}|${move.toClassId}`)
+    .sort()
+    .join(';')
 
 function makeOffer(input: NewExchangeOffer, id: string): ExchangeRequest {
   const now = new Date('2026-11-29T10:00:00.000Z')
@@ -164,8 +187,12 @@ export type ExchangesAppOptions = {
   enrolledClassIds?: Record<string, number[]>
   /** Full enrollments per user, with slots, for the revalidation timetable check. */
   enrollments?: Record<string, StudentEnrollment[]>
-  /** Classes the revalidation joins, with their slots. */
+  /** Classes the revalidation and direct creation read, with their slots. */
   classes?: ClassWithSlots[]
+  /** Users the fake user repository knows besides the session user. */
+  knownUsers?: AuthUser[]
+  /** Injected by `createAdminExchangesApp`; the exchange routes do not need it. */
+  adminExchangeRepository?: AdminExchangeRepository
 }
 
 export function createExchangesApp({
@@ -176,6 +203,8 @@ export function createExchangesApp({
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
+  knownUsers = [],
+  adminExchangeRepository,
 }: ExchangesAppOptions = {}) {
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   const relatedCalls: RelatedOfferFilters[] = []
@@ -242,6 +271,56 @@ export function createExchangesApp({
       const offer = makeOffer(input, `offer-${nextId++}`)
       store.set(offer.id, offer)
       return { kind: 'created', offer }
+    },
+    // Writes the offer and its cycle in one step. The duplicate rule is owned
+    // by the Prisma repository and covered in tests/integration; this fake only
+    // answers `duplicate` for an exact repeat by the same creator, so the
+    // route's 409 mapping can be asserted.
+    async createDirectExchange(input) {
+      const key = directKey(input.items)
+      const repeat = [...store.values()].find(
+        (offer) =>
+          offer.type === 'DIRECT' &&
+          offer.creatorId === input.creatorId &&
+          offer.cycle?.status === 'PENDING' &&
+          directKey(offer.cycle.items) === key,
+      )
+      if (repeat && !input.replace) return { kind: 'duplicate' }
+      if (repeat?.cycle) {
+        repeat.status = 'CANCELLED'
+        repeat.cycle.status = 'CANCELLED'
+        for (const item of repeat.cycle.items) item.status = 'CANCELLED'
+      }
+
+      const [first] = input.items
+      const id = `offer-${nextId++}`
+      const now = new Date('2026-12-13T10:00:00.000Z')
+      const offer: ExchangeRequest = {
+        id,
+        creatorId: input.creatorId,
+        targetUserId: input.targetUserId,
+        type: 'DIRECT',
+        status: 'MATCHED',
+        message: null,
+        occurrenceId: first.occurrenceId,
+        occurrenceYear: first.occurrenceYear,
+        fromClassId: first.fromClassId,
+        toClassId: first.toClassId,
+        createdAt: now,
+        updatedAt: now,
+        cycle: {
+          id: `cycle-${id}`,
+          status: 'PENDING',
+          adminState: 'UNTREATED',
+          origin: 'DIRECT',
+          lastValidatedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          items: input.items.map((item) => ({ ...item, status: 'PENDING', acceptedAt: null, statusReason: null })),
+        },
+      }
+      store.set(id, offer)
+      return { kind: 'created', offer: structuredClone(offer) }
     },
     // Mirrors the repository's type and status checks, which the message route
     // relies on.
@@ -384,10 +463,154 @@ export function createExchangesApp({
       occurrenceRepository: createFakeOccurrenceRepository(),
       exchangePeriodsRepository: createFakeExchangePeriodsRepository({ exchangePeriods }),
       sessionRepository: createFakeSessions(sessionUser),
-      userRepository: createFakeUsers(sessionUser),
+      userRepository: {
+        ...createFakeUsers(sessionUser),
+        findById: async (id) => [sessionUser, ...knownUsers].find((user) => user.id === id) ?? null,
+      },
       classRepository,
+      ...(adminExchangeRepository ? { adminExchangeRepository } : {}),
     },
   })
 
   return { app, store, cancelReasons, relatedCalls, ...createRequester(app) }
+}
+
+// Admin exchange route fixtures and fake. The fake only records what the
+// router forwarded and returns configured outcomes: scope, revalidation and
+// cycle writes are owned by the real repository and covered by DB tests.
+
+const ADMIN_FIXTURE_DATE = new Date('2026-12-20T10:00:00.000Z')
+const ADMIN_CYCLE_SUMMARY: AdminExchangeCycleSummary = {
+  id: 'cycle-list',
+  status: 'PENDING',
+  adminState: 'AWAITING_INFORMATION',
+  origin: 'URGENT',
+  itemCount: 2,
+  acceptedItemCount: 1,
+  invalidItemCount: 0,
+  lastValidatedAt: ADMIN_FIXTURE_DATE,
+  createdAt: ADMIN_FIXTURE_DATE,
+  updatedAt: ADMIN_FIXTURE_DATE,
+}
+
+export const ADMIN_EXCHANGE_LIST_ITEM: AdminExchangeListItem = {
+  id: 'offer-list',
+  creatorId: TEST_USER.id,
+  creatorName: TEST_USER.name,
+  targetUserId: CLAIMER.id,
+  type: 'URGENT',
+  status: 'MATCHED',
+  message: 'Overlapping lab',
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  fromClassId: FROM_CLASS_ID,
+  toClassId: TO_CLASS_ID,
+  createdAt: ADMIN_FIXTURE_DATE,
+  updatedAt: ADMIN_FIXTURE_DATE,
+  cycle: ADMIN_CYCLE_SUMMARY,
+}
+
+export const ADMIN_EXCHANGE_PAGE: AdminExchangePage = {
+  requests: [ADMIN_EXCHANGE_LIST_ITEM],
+  page: 2,
+  pageSize: 5,
+  total: 7,
+  totalPages: 2,
+}
+
+export const ADMIN_EXCHANGE_STATISTICS: AdminExchangeStatistics = {
+  total: 7,
+  byType: { DIRECT: 1, MARKETPLACE: 4, URGENT: 2 },
+  byAdminState: { UNTREATED: 2, TREATED: 3, REJECTED: 1, AWAITING_INFORMATION: 1 },
+}
+
+export const ADMIN_MARKETPLACE_ITEM: AdminMarketplaceItem = {
+  id: 'offer-market',
+  creatorId: TEST_USER.id,
+  creatorName: TEST_USER.name,
+  targetUserId: null,
+  status: 'OPEN',
+  adminState: null,
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  fromClassId: FROM_CLASS_ID,
+  toClassId: TO_CLASS_ID,
+  createdAt: ADMIN_FIXTURE_DATE,
+}
+
+export const ADMIN_MARKETPLACE_PAGE: AdminMarketplacePage = {
+  offers: [ADMIN_MARKETPLACE_ITEM],
+  page: 1,
+  pageSize: 20,
+  total: 1,
+  totalPages: 1,
+}
+
+export type AdminDecisionAction = 'accept' | 'reject' | 'awaiting-information'
+
+export type AdminExchangeAppOptions = ExchangesAppOptions & {
+  role?: UserRole
+  adminPage?: AdminExchangePage
+  adminStatistics?: AdminExchangeStatistics
+  marketplacePage?: AdminMarketplacePage
+  /** Fallback decision for any offer id not named in `decisions`. */
+  decision?: AdminExchangeDecision
+  decisions?: Record<string, AdminExchangeDecision>
+  assignmentTarget?: AdminUrgentAssignmentTarget
+}
+
+export function createAdminExchangesApp({
+  role = 'ADMIN',
+  adminPage = ADMIN_EXCHANGE_PAGE,
+  adminStatistics = ADMIN_EXCHANGE_STATISTICS,
+  marketplacePage = ADMIN_MARKETPLACE_PAGE,
+  decision = { kind: 'not-found' },
+  decisions = {},
+  assignmentTarget = { kind: 'ok' },
+  sessionUser = { ...ADMIN, role },
+  ...options
+}: AdminExchangeAppOptions = {}) {
+  const calls: {
+    list: Array<{ adminUserId: string; filters: AdminExchangeFilters }>
+    statistics: string[]
+    marketplace: Array<{ adminUserId: string; filters: AdminMarketplaceFilters }>
+    decisions: Array<{ action: AdminDecisionAction; adminUserId: string; offerId: string }>
+    assignmentTargets: Array<{ adminUserId: string; offerId: string }>
+  } = { list: [], statistics: [], marketplace: [], decisions: [], assignmentTargets: [] }
+
+  const decide = (action: AdminDecisionAction, adminUserId: string, offerId: string) => {
+    calls.decisions.push({ action, adminUserId, offerId })
+    return structuredClone(decisions[offerId] ?? decision)
+  }
+
+  const adminExchangeRepository: AdminExchangeRepository = {
+    async findForAdmin(adminUserId, filters) {
+      calls.list.push({ adminUserId, filters })
+      return structuredClone(adminPage)
+    },
+    async getStatisticsForAdmin(adminUserId) {
+      calls.statistics.push(adminUserId)
+      return structuredClone(adminStatistics)
+    },
+    async findMarketplaceForAdmin(adminUserId, filters) {
+      calls.marketplace.push({ adminUserId, filters })
+      return structuredClone(marketplacePage)
+    },
+    async acceptForAdmin(adminUserId, offerId) {
+      return decide('accept', adminUserId, offerId)
+    },
+    async rejectForAdmin(adminUserId, offerId) {
+      return decide('reject', adminUserId, offerId)
+    },
+    async markAwaitingInformationForAdmin(adminUserId, offerId) {
+      return decide('awaiting-information', adminUserId, offerId)
+    },
+    async resolveUrgentAssignmentTarget(adminUserId, offerId) {
+      calls.assignmentTargets.push({ adminUserId, offerId })
+      return structuredClone(assignmentTarget)
+    },
+  }
+
+  const app = createExchangesApp({ ...options, sessionUser, adminExchangeRepository })
+  return { ...app, calls }
 }

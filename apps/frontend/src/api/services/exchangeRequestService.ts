@@ -1,4 +1,4 @@
-import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData, MarketplaceRequest } from '../../@types'
+import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
@@ -144,18 +144,6 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
-const retrieveMarketplaceRequest = async (url: string): Promise<MarketplaceRequest[]> => {
-  return fetch(url, { credentials: 'include' })
-    .then(async (res) => {
-      const json = await res.json()
-      return json
-    })
-    .catch((e) => {
-      console.error(e)
-      return []
-    })
-}
-
 const adminRejectExchangeRequest = async (requestType: AdminRequestType, id: number) => {
   return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/reject/`, {
     method: 'PUT',
@@ -222,7 +210,7 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
   }
 }
 
-/** Cancels the whole offer (creator or admin). Not for backing out of a claim: see `withdrawClaim`. */
+/** Cancels the whole offer (creator, admin, or the direct exchange recipient declining). Not for backing out of a claim: see `withdrawClaim`. */
 const cancelOffer = async (id: string) => {
   const { data, error } = await client.v1.exchanges({ id }).delete()
   if (error) throwExchangeError(error)
@@ -239,6 +227,12 @@ const withdrawClaim = async (id: string) => {
 /** Accepts the session user's side of the swap the offer produced, or only of `cycleId` when given. */
 const acceptExchange = async (id: string, cycleId?: string) => {
   const { data, error } = await client.v1.exchanges({ id }).accept.post(undefined, { query: { cycleId } })
+  if (error) throwExchangeError(error)
+  return data
+}
+
+const updateExchangeMessage = async (id: string, message: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).message.put({ message })
   if (error) throwExchangeError(error)
   return data
 }
@@ -262,7 +256,6 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
-  retrieveMarketplaceRequest,
   adminRejectExchangeRequest,
   adminAcceptExchangeRequest,
   adminMarkRequestAsAwaitingInformation,
@@ -270,6 +263,7 @@ const exchangeRequestService = {
   cancelOffer,
   withdrawClaim,
   acceptExchange,
+  updateExchangeMessage,
   claimOffer,
   revalidate,
   isDirectExchange,
