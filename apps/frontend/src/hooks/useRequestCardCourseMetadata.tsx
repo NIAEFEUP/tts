@@ -37,6 +37,7 @@ export default (occurrenceId?: number, year?: number, options?: Options) => {
     if (!rawStudents) return undefined
     const classesById = new Map((metadata?.classes ?? []).map((classInfo) => [classInfo.id, classInfo]))
     return rawStudents.map((student) => ({
+      userId: student.id,
       name: student.name,
       mecNumber: Number(student.id),
       classInfo: classesById.get(student.classId),
