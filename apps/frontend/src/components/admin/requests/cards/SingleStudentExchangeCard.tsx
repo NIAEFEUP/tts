@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { ClassDescriptor, UrgentRequest } from '../../../../@types'
+import { useEffect, useState } from 'react'
+import type { ClassDescriptor } from '../../../../@types'
+import type { AdminExchangeView } from '../../../../api/services/adminExchangeView'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card'
 import { Button } from '../../../ui/new/button'
 import { ArrowRightIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
@@ -13,14 +14,28 @@ import { listEmailExchanges } from '../../../../utils/mail'
 import { AdminRequestType } from '../../../../utils/exchange'
 
 type Props = {
-  exchange: UrgentRequest
+  exchange: AdminExchangeView
 }
 
 export const SingleStudentExchangeCard = ({ exchange }: Props) => {
   const [open, setOpen] = useState<boolean>(false)
   const [exchangeState, setExchangeState] = useState(exchange)
 
-  const { schedule } = useStudentsSchedule(exchange.issuer_nmec)
+  useEffect(() => {
+    setExchangeState(exchange)
+  }, [exchange])
+
+  const { schedule } = useStudentsSchedule(exchangeState.creatorId)
+  const courseIds = exchangeState.moves.flatMap((move) => (move.course ? [move.course.course] : []))
+  const courseInfo = exchangeState.moves.flatMap((move) =>
+    move.course ? [{ id: move.course.course, acronym: move.course.acronym }] : [],
+  )
+  const classesToAdd = exchangeState.moves.flatMap((move): Array<ClassDescriptor> =>
+    move.course && move.toClass ? [{ classInfo: move.toClass, courseInfo: move.course, slotInfo: undefined }] : [],
+  )
+  const canDecide =
+    exchangeState.cycleStatus === 'PENDING' &&
+    (exchangeState.adminState === 'UNTREATED' || exchangeState.adminState === 'AWAITING_INFORMATION')
 
   return (
     <>
@@ -30,15 +45,15 @@ export const SingleStudentExchangeCard = ({ exchange }: Props) => {
             <div className="flex flex-col gap-1 ">
               <div className="flex gap-2 items-center text-left">
                 <CardTitle>
-                  <span className="font-bold">{`#${exchange.id}`}</span>
+                  <span className="font-bold">{`#${exchangeState.id}`}</span>
                 </CardTitle>
                 <ExchangeStatus exchange={exchangeState} />
               </div>
-              {!open && <RequestDate date={exchange.date} />}
+              {!open && <RequestDate date={exchangeState.createdAt} />}
             </div>
             {!open && (
               <>
-                <Person name={exchange.issuer_name} nmec={exchange.issuer_nmec} />
+                <Person name={exchangeState.creatorName} nmec={exchangeState.creatorId} />
               </>
             )}
           </div>
@@ -53,49 +68,38 @@ export const SingleStudentExchangeCard = ({ exchange }: Props) => {
           {open && (
             <div className="flex flex-col gap-y-6">
               <div className="flex justify-between items-center gap-6 py-2">
-                <Person name={exchange.issuer_name} nmec={exchange.issuer_nmec} />
+                <Person name={exchangeState.creatorName} nmec={exchangeState.creatorId} />
                 <div className="flex-1 max-w-md">
                   <div className="flex flex-col gap-y-2 border-gray-200 border-2 rounded-md p-2 px-4">
-                    {[...exchange.options]
-                      .sort((a, b) => a.course_info.acronym.localeCompare(b.course_info.acronym))
-                      .map((option) => (
+                    {[...exchangeState.moves]
+                      .sort((a, b) => (a.course?.acronym ?? '').localeCompare(b.course?.acronym ?? ''))
+                      .map((move, index) => (
                         <div
-                          key={option.course_info.course}
+                          key={`${move.occurrenceId}-${move.fromClass?.id ?? 'from'}-${move.toClass?.id ?? 'to'}-${index}`}
                           className="flex justify-between items-center gap-3 text-left"
                         >
-                          <span className="font-bold">{option.course_info?.acronym || 'N/A'}</span>
+                          <span className="font-bold">{move.course?.acronym || 'N/A'}</span>
                           <div className="flex gap-2 items-center text-muted-foreground">
-                            <span>{option.class_issuer_goes_from?.name || 'N/A'}</span>
+                            <span>{move.fromClass?.name || 'N/A'}</span>
                             <ArrowRightIcon size={14} />
-                            <span className="text-foreground font-medium">
-                              {option.class_issuer_goes_to?.name || 'N/A'}
-                            </span>
+                            <span className="text-foreground font-medium">{move.toClass?.name || 'N/A'}</span>
                           </div>
                           <span className="text-xs italic">
-                            ({option.class_issuer_goes_from?.vacancies ?? 'N/A'}
+                            ({move.fromClass?.vacancies ?? 'N/A'}
                             <ArrowRightIcon className="inline mx-0.5" size={10} />
-                            {option.class_issuer_goes_to?.vacancies ?? 'N/A'} {'vagas'})
+                            {move.toClass?.vacancies ?? 'N/A'} {'vagas'})
                           </span>
                         </div>
                       ))}
                   </div>
                 </div>
                 <div>
-                  <AdminPreviewSchedule
-                    originalSchedule={schedule}
-                    classesToAdd={exchange.options.map((option): ClassDescriptor => {
-                      return {
-                        classInfo: option.class_issuer_goes_to,
-                        courseInfo: option.course_info,
-                        slotInfo: null,
-                      }
-                    })}
-                  />
+                  <AdminPreviewSchedule originalSchedule={schedule} classesToAdd={classesToAdd} />
                 </div>
               </div>
               <div className="bg-slate-50 dark:bg-slate-900 p-3 rounded-md text-left">
                 <h2 className="font-bold text-base  ">Motivo</h2>
-                <p className="text-sm leading-relaxed">{exchange.message}</p>
+                <p className="text-sm leading-relaxed">{exchangeState.message}</p>
               </div>
             </div>
           )}
@@ -103,24 +107,29 @@ export const SingleStudentExchangeCard = ({ exchange }: Props) => {
 
         {open && (
           <AdminRequestCardFooter
-            nmecs={[exchange.issuer_nmec]}
+            nmecs={[exchangeState.creatorId]}
             exchangeMessage={listEmailExchanges(
-              exchange.options.map((option) => ({
-                participant_name: exchange.issuer_name,
-                participant_nmec: exchange.issuer_nmec,
-                goes_from: option.class_issuer_goes_from?.name ?? 'N/A',
-                goes_to: option.class_issuer_goes_to?.name ?? 'N/A',
-                course_acronym: option.course_info.acronym,
+              exchangeState.moves.map((move) => ({
+                participant_name: move.userName,
+                participant_nmec: move.userId,
+                goes_from: move.fromClass?.name ?? 'N/A',
+                goes_to: move.toClass?.name ?? 'N/A',
+                course_acronym: move.course?.acronym ?? `#${move.occurrenceId}`,
               })),
             )}
             requestType={AdminRequestType.URGENT_EXCHANGE}
-            requestId={exchange.id}
-            setExchange={setExchangeState}
-            courseId={exchange.options.map((option) => option.course_info.course)}
-            courseInfo={exchange.options.map((option) => ({
-              id: option.course_info.course,
-              acronym: option.course_info.acronym,
-            }))}
+            requestId={exchangeState.id}
+            canDecide={canDecide}
+            onStateChange={(update) =>
+              setExchangeState((prev) => ({
+                ...prev,
+                adminState: update.adminState,
+                cycleStatus: update.cycleStatus ?? prev.cycleStatus,
+                lastValidatedAt: update.lastValidatedAt ?? prev.lastValidatedAt,
+              }))
+            }
+            courseId={courseIds}
+            courseInfo={courseInfo}
           />
         )}
       </Card>

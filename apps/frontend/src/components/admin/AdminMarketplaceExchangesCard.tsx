@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { ClassDescriptor } from '../../@types'
+import type { AdminExchangeView } from '../../api/services/adminExchangeView'
 import { Button } from '../ui/new/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { ExchangeStatus } from './requests/cards/ExchangeStatus'
@@ -7,13 +9,12 @@ import { RequestDate } from './requests/cards/RequestDate'
 import { ArrowRightIcon, ChevronDownIcon, ChevronUpIcon, BadgeCheck, BadgeX, BadgeInfo } from 'lucide-react'
 import { AdminPreviewSchedule } from './requests/AdminPreviewSchedule'
 import useStudentsSchedule from '../../hooks/admin/useStudentsSchedule'
-import { ClassDescriptor, MarketplaceRequest } from '../../@types'
 import { AdminRequestCardFooter } from './requests/cards/AdminRequestCardFooter'
 import { listEmailExchanges } from '../../utils/mail'
 import { AdminRequestType } from '../../utils/exchange'
 
 type Props = {
-  exchange: MarketplaceRequest
+  exchange: AdminExchangeView
 }
 
 export const AdminMarketplaceExchangesCard = ({ exchange }: Props) => {
@@ -32,7 +33,21 @@ export const AdminMarketplaceExchangesCard = ({ exchange }: Props) => {
   const [open, setOpen] = useState<boolean>(false)
   const [exchangeState, setExchangeState] = useState(exchange)
 
-  const { schedule } = useStudentsSchedule(exchange.issuer_nmec)
+  useEffect(() => {
+    setExchangeState(exchange)
+  }, [exchange])
+
+  const { schedule } = useStudentsSchedule(exchangeState.creatorId)
+  const courseIds = exchangeState.moves.flatMap((move) => (move.course ? [move.course.course] : []))
+  const courseInfo = exchangeState.moves.flatMap((move) =>
+    move.course ? [{ id: move.course.course, acronym: move.course.acronym }] : [],
+  )
+  const classesToAdd = exchangeState.moves.flatMap((move): Array<ClassDescriptor> =>
+    move.course && move.toClass ? [{ classInfo: move.toClass, courseInfo: move.course, slotInfo: undefined }] : [],
+  )
+  const canDecide =
+    exchangeState.cycleStatus === 'PENDING' &&
+    (exchangeState.adminState === 'UNTREATED' || exchangeState.adminState === 'AWAITING_INFORMATION')
 
   return (
     <Card>
@@ -41,15 +56,15 @@ export const AdminMarketplaceExchangesCard = ({ exchange }: Props) => {
           <div className="flex flex-col gap-1 ">
             <div className="flex gap-2 items-center text-left">
               <CardTitle>
-                <span className="font-bold">{`#${exchange.id}`}</span>
+                <span className="font-bold">{`#${exchangeState.id}`}</span>
               </CardTitle>
               <ExchangeStatus exchange={exchangeState} />
             </div>
-            {!open && <RequestDate date={exchange.date} />}
+            {!open && <RequestDate date={exchangeState.createdAt} />}
           </div>
           {!open && (
             <>
-              <Person name={exchange.issuer_name} nmec={exchange.issuer_nmec} />
+              <Person name={exchangeState.creatorName} nmec={exchangeState.creatorId} />
             </>
           )}
         </div>
@@ -64,40 +79,32 @@ export const AdminMarketplaceExchangesCard = ({ exchange }: Props) => {
         {open && (
           <div className="flex flex-col gap-y-6">
             <div className="flex justify-between items-center gap-6 py-2">
-              <Person name={exchange.issuer_name} nmec={exchange.issuer_nmec} />
+              <Person name={exchangeState.creatorName} nmec={exchangeState.creatorId} />
               <div className="flex-1 max-w-md">
                 <div className="flex flex-col gap-y-2 border-gray-200 border-2 rounded-md p-2 px-4">
-                  {exchange.options.map((option) => (
-                    <div key={crypto.randomUUID()} className="flex justify-between items-center gap-3 text-left">
-                      <span className="font-bold">{option.course_info.acronym}</span>
+                  {exchangeState.moves.map((move, index) => (
+                    <div
+                      key={`${move.occurrenceId}-${move.fromClass?.id ?? 'from'}-${move.toClass?.id ?? 'to'}-${index}`}
+                      className="flex justify-between items-center gap-3 text-left"
+                    >
+                      <span className="font-bold">{move.course?.acronym ?? `#${move.occurrenceId}`}</span>
                       <div className="flex gap-2 items-center text-muted-foreground">
-                        <span>{option.class_issuer_goes_from?.name || 'N/A'}</span>
+                        <span>{move.fromClass?.name || 'N/A'}</span>
                         <ArrowRightIcon size={14} />
-                        <span className="text-foreground font-medium">
-                          {option.class_issuer_goes_to?.name || 'N/A'}
-                        </span>
+                        <span className="text-foreground font-medium">{move.toClass?.name || 'N/A'}</span>
                       </div>
                       <span className="text-xs italic">
-                        ({option.class_issuer_goes_from?.vacancies ?? 'N/A'}
+                        ({move.fromClass?.vacancies ?? 'N/A'}
                         <ArrowRightIcon className="inline mx-0.5" size={10} />
-                        {option.class_issuer_goes_to?.vacancies ?? 'N/A'} {'vagas'})
+                        {move.toClass?.vacancies ?? 'N/A'} {'vagas'})
                       </span>
-                      {diffvacancies(option.class_issuer_goes_from?.vacancies, option.class_issuer_goes_to?.vacancies)}
+                      {diffvacancies(move.fromClass?.vacancies, move.toClass?.vacancies)}
                     </div>
                   ))}
                 </div>
               </div>
               <div>
-                <AdminPreviewSchedule
-                  originalSchedule={schedule}
-                  classesToAdd={exchange.options.map((option): ClassDescriptor => {
-                    return {
-                      classInfo: option.class_issuer_goes_to,
-                      courseInfo: option.course_info,
-                      slotInfo: null,
-                    }
-                  })}
-                />
+                <AdminPreviewSchedule originalSchedule={schedule} classesToAdd={classesToAdd} />
               </div>
             </div>
           </div>
@@ -106,24 +113,29 @@ export const AdminMarketplaceExchangesCard = ({ exchange }: Props) => {
 
       {open && (
         <AdminRequestCardFooter
-          nmecs={[exchange.issuer_nmec]}
+          nmecs={[exchangeState.creatorId]}
           exchangeMessage={listEmailExchanges(
-            exchange.options.map((option) => ({
-              participant_name: exchange.issuer_name,
-              participant_nmec: exchange.issuer_nmec,
-              goes_from: option.class_issuer_goes_from?.name,
-              goes_to: option.class_issuer_goes_to?.name,
-              course_acronym: option.course_info.acronym,
+            exchangeState.moves.map((move) => ({
+              participant_name: move.userName,
+              participant_nmec: move.userId,
+              goes_from: move.fromClass?.name,
+              goes_to: move.toClass?.name,
+              course_acronym: move.course?.acronym ?? `#${move.occurrenceId}`,
             })),
           )}
           requestType={AdminRequestType.URGENT_EXCHANGE}
-          requestId={exchange.id}
-          setExchange={setExchangeState}
-          courseId={exchange.options.map((option) => option.course_info.course)}
-          courseInfo={exchange.options.map((option) => ({
-            id: option.course_info.course,
-            acronym: option.course_info.acronym,
-          }))}
+          requestId={exchangeState.id}
+          canDecide={canDecide}
+          onStateChange={(update) =>
+            setExchangeState((prev) => ({
+              ...prev,
+              adminState: update.adminState,
+              cycleStatus: update.cycleStatus ?? prev.cycleStatus,
+              lastValidatedAt: update.lastValidatedAt ?? prev.lastValidatedAt,
+            }))
+          }
+          courseId={courseIds}
+          courseInfo={courseInfo}
         />
       )}
     </Card>

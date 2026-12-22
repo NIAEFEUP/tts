@@ -1,103 +1,80 @@
-import { Dispatch, SetStateAction, useContext } from 'react'
-import { CourseUnitEnrollment, DirectExchangeRequest, MarketplaceRequest, UrgentRequest } from '../../../../@types'
+import { useContext, useState } from 'react'
+import { useSWRConfig } from 'swr'
+import type { AdminExchangeAction, AdminExchangeState } from '../../../../api/services/adminService'
+import adminService from '../../../../api/services/adminService'
 import { AdminRequestType } from '../../../../utils/exchange'
-import exchangeRequestService from '../../../../api/services/exchangeRequestService'
+import { isAdminExchangeKey } from '../../../../utils/admin/exchanges'
 import { mailtoStringBuilder } from '../../../../utils/mail'
 import { Button } from '../../../ui/new/button'
 import { CardFooter } from '../../../ui/card'
 import { Separator } from '../../../ui/separator'
+import { toast } from '../../../ui/new/toaster'
 import { AdminSendEmail } from '../AdminSendEmail'
 import { TreatExchangeButton } from './TreatExchangeButton'
 import SessionContext from '../../../../contexts/SessionContext'
+import type { AdminExchangeCycleStatus } from '../../../../api/services/adminExchangeView'
 
 type CourseInfo = {
   id: number
   acronym: string
 }
 
+export type AdminStateUpdate = {
+  adminState: AdminExchangeState
+  cycleStatus?: AdminExchangeCycleStatus
+  lastValidatedAt?: string | null
+}
+
 type Props = {
   nmecs: Array<string>
   exchangeMessage: string
   requestType: AdminRequestType
-  requestId: number
+  requestId: string | number
   showTreatButton?: boolean
-  setExchange?: Dispatch<
-    SetStateAction<DirectExchangeRequest | UrgentRequest | CourseUnitEnrollment | MarketplaceRequest>
-  >
+  canDecide?: boolean
+  onStateChange?: (update: AdminStateUpdate) => void
   courseId: Array<number>
   courseInfo?: Array<CourseInfo>
 }
 
-const rejectRequest = async (
-  nmecs: Array<string>,
-  exchangeMessage: string,
-  requestType: AdminRequestType,
-  id: number,
-  senderName: string,
-) => {
-  try {
-    await exchangeRequestService.adminRejectExchangeRequest(requestType, id)
+/**
+ * Routes the footer's decision action to the exchange or enrollment admin
+ * endpoint. Enrollment has no awaiting-information decision in the new API.
+ */
+const decideRequest = async (requestType: AdminRequestType, action: AdminExchangeAction, id: string) => {
+  if (requestType === AdminRequestType.ENROLLMENT) {
+    if (action === 'awaiting-information') return null
+    const request = await adminService.decideEnrollmentRequest(id, action)
+    return { adminState: request.adminState }
+  }
 
-    const a = document.createElement('a')
-    a.target = '_blank'
-    a.rel = 'noopener noreferrer'
-
-    // Using the main branch's new string splitting logic
-    const [greeting, ...rest] = exchangeMessage.split('%0D%0A%0D%0A')
-    const bodyRest = rest.join('%0D%0A%0D%0A')
-
-    if (requestType === AdminRequestType.DIRECT_EXCHANGE) {
-      a.href = `${mailtoStringBuilder(nmecs)}?subject=Pedido de Troca de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de troca de turmas não pode ser efetuado por .%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
-    } else if (requestType === AdminRequestType.ENROLLMENT) {
-      a.href = `${mailtoStringBuilder(nmecs)}?subject=Pedido de Alocação de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de alocação de turmas não pode ser efetuado por .%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
-    } else {
-      a.href = `${mailtoStringBuilder(nmecs)}?subject=Pedido de Alteração de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de alteração de turmas não pode ser efetuado por .%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
-    }
-
-    a.click()
-  } catch (e) {
-    console.error(e)
+  const cycle = await adminService.decideExchange(id, action)
+  return {
+    adminState: cycle.adminState,
+    cycleStatus: cycle.status,
+    lastValidatedAt: cycle.lastValidatedAt,
   }
 }
 
-const acceptRequest = async (
+const buildDecisionEmail = (
+  accepted: boolean,
   nmecs: Array<string>,
   exchangeMessage: string,
   requestType: AdminRequestType,
-  id: number,
   senderName: string,
 ) => {
-  try {
-    await exchangeRequestService.adminAcceptExchangeRequest(requestType, id)
+  const [greeting, ...rest] = exchangeMessage.split('%0D%0A%0D%0A')
+  const bodyRest = rest.join('%0D%0A%0D%0A')
+  const sentence = accepted ? 'foi efetuado.' : 'não pode ser efetuado por .'
+  const footer = `%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
 
-    // Using the main branch's new string splitting logic
-    const [greeting, ...rest] = exchangeMessage.split('%0D%0A%0D%0A')
-    const bodyRest = rest.join('%0D%0A%0D%0A')
-
-    const a = document.createElement('a')
-    a.target = '_blank'
-    a.rel = 'noopener noreferrer'
-
-    if (requestType === AdminRequestType.DIRECT_EXCHANGE) {
-      a.href = `${mailtoStringBuilder(nmecs)}?subject=Pedido de Troca de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de troca de turmas foi efetuado.%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
-    } else if (requestType === AdminRequestType.ENROLLMENT) {
-      a.href = `${mailtoStringBuilder(nmecs)}?subject=Pedido de Alocação de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de alocação de turmas foi efetuado.%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
-    } else {
-      a.href = `${mailtoStringBuilder(nmecs)}?subject=Pedido de Alteração de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de alteração de turmas foi efetuado.%0D%0A%0D%0A%3E ${bodyRest}%0D%0A%0D%0ACmpts,%0D%0A${senderName}%0D%0A(pela comissão de inscrição em turmas)`
-    }
-
-    a.click()
-  } catch (e) {
-    console.error(e)
+  if (requestType === AdminRequestType.DIRECT_EXCHANGE) {
+    return `${mailtoStringBuilder(nmecs)}?subject=Pedido de Troca de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de troca de turmas ${sentence}${footer}`
   }
-}
-
-const markRequestAsAwaitingInformation = async (requestType: AdminRequestType, id: number) => {
-  try {
-    await exchangeRequestService.adminMarkRequestAsAwaitingInformation(requestType, id)
-  } catch (e) {
-    console.error(e)
+  if (requestType === AdminRequestType.ENROLLMENT) {
+    return `${mailtoStringBuilder(nmecs)}?subject=Pedido de Alocação de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de alocação de turmas ${sentence}${footer}`
   }
+  return `${mailtoStringBuilder(nmecs)}?subject=Pedido de Alteração de Turmas&cc=inscricoes.turmas.leic@fe.up.pt&body=${greeting}%0D%0A%0D%0AO pedido de alteração de turmas ${sentence}${footer}`
 }
 
 export const AdminRequestCardFooter = ({
@@ -106,50 +83,59 @@ export const AdminRequestCardFooter = ({
   requestType,
   requestId,
   showTreatButton = true,
-  setExchange,
+  canDecide = true,
+  onStateChange,
   courseId,
   courseInfo,
 }: Props) => {
-  const awaitInfo = async () => {
-    await markRequestAsAwaitingInformation(requestType, requestId)
-    setExchange?.((prev) => {
-      const newPrev = { ...prev }
-      newPrev.admin_state = 'awaiting-information'
-      return newPrev as any
-    })
-  }
-
   const { user } = useContext(SessionContext)
+  const { mutate } = useSWRConfig()
+  const [busy, setBusy] = useState<AdminExchangeAction | null>(null)
+
+  const revalidateAdminCaches = () => mutate(isAdminExchangeKey, undefined, { revalidate: true })
+
+  const runDecision = async (action: AdminExchangeAction) => {
+    if (!canDecide || busy !== null) return
+    setBusy(action)
+    try {
+      const update = await decideRequest(requestType, action, String(requestId))
+      if (update) onStateChange?.(update)
+
+      if (action === 'accept' || action === 'reject') {
+        const link = document.createElement('a')
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.href = buildDecisionEmail(action === 'accept', nmecs, exchangeMessage, requestType, user.name)
+        link.click()
+      }
+    } catch (error) {
+      console.error(error)
+      toast({
+        title:
+          action === 'accept'
+            ? 'Erro ao aceitar o pedido.'
+            : action === 'reject'
+              ? 'Erro ao rejeitar o pedido.'
+              : 'Erro ao marcar como aguardar informação.',
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'negative',
+      })
+    } finally {
+      setBusy(null)
+      // On failure the card may be stale (e.g. claim-changed, admin-state-final).
+      void revalidateAdminCaches().catch((error) => console.error(error))
+    }
+  }
 
   return (
     <>
       <Separator className="my-4" />
       <CardFooter className="justify-end gap-4">
-        <Button
-          variant="destructive"
-          onClick={async () => {
-            await rejectRequest(nmecs, exchangeMessage, requestType, requestId, user.name)
-            setExchange?.((prev) => {
-              const newPrev = { ...prev }
-              newPrev.admin_state = 'rejected'
-              return newPrev as any
-            })
-          }}
-        >
+        <Button variant="destructive" disabled={!canDecide || busy !== null} onClick={() => runDecision('reject')}>
           Rejeitar
         </Button>
 
-        <Button
-          variant="primary"
-          onClick={async () => {
-            await acceptRequest(nmecs, exchangeMessage, requestType, requestId, user.name)
-            setExchange?.((prev) => {
-              const newPrev = { ...prev }
-              newPrev.admin_state = 'accepted'
-              return newPrev as any
-            })
-          }}
-        >
+        <Button variant="primary" disabled={!canDecide || busy !== null} onClick={() => runDecision('accept')}>
           Marcar como aceite
         </Button>
 
@@ -172,7 +158,7 @@ export const AdminRequestCardFooter = ({
               : 'Pedido de Inscrição em Unidades Curriculares'
           }
           message={exchangeMessage}
-          onClick={awaitInfo}
+          onClick={() => runDecision('awaiting-information')}
         />
       </CardFooter>
     </>

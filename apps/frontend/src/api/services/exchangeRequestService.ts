@@ -1,4 +1,4 @@
-import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
+import { ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
@@ -144,36 +144,6 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
-const adminRejectExchangeRequest = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/reject/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
-const adminAcceptExchangeRequest = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/accept/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
-const adminMarkRequestAsAwaitingInformation = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/awaiting-information/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
 const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
   throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
@@ -256,9 +226,6 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
-  adminRejectExchangeRequest,
-  adminAcceptExchangeRequest,
-  adminMarkRequestAsAwaitingInformation,
   verifyToken,
   cancelOffer,
   withdrawClaim,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Dispatch, SetStateAction, useState } from 'react'
 import { Tabs } from '../ui/new/tabs'
 import { MultipleStudentExchanges } from './requests/MultipleStudentExchanges'
 import { RequestFilters } from './requests/RequestFilters'
@@ -23,6 +23,19 @@ export const AdminMainContent = () => {
   // Brought in from the main branch
   const [itemsPerPage, setItemsPerPage] = useState<number>(10)
 
+  const handleSetActiveCourse: Dispatch<SetStateAction<number | undefined>> = (value) => {
+    setActiveCourse(value)
+    setCurrPage(1)
+  }
+  const handleSetActiveCurricularYear: Dispatch<SetStateAction<number | undefined>> = (value) => {
+    setActiveCurricularYear(value)
+    setCurrPage(1)
+  }
+  const handleSetActiveStates: Dispatch<SetStateAction<Array<AdminRequestState>>> = (value) => {
+    setActiveStates(value)
+    setCurrPage(1)
+  }
+
   return (
     <AdminPaginationContext.Provider
       value={{
@@ -37,11 +50,11 @@ export const AdminMainContent = () => {
       <RequestFiltersContext.Provider
         value={{
           activeCourse: activeCourse,
-          setActiveCourse: setActiveCourse,
+          setActiveCourse: handleSetActiveCourse,
           activeCurricularYear: activeCurricularYear,
-          setActiveCurricularYear: setActiveCurricularYear,
+          setActiveCurricularYear: handleSetActiveCurricularYear,
           activeStates: activeStates,
-          setActiveStates: setActiveStates,
+          setActiveStates: handleSetActiveStates,
         }}
       >
         <div className="flex flex-col gap-y-4 p-4">

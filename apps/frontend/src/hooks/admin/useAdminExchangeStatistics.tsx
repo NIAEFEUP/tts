@@ -1,30 +1,17 @@
-import { useMemo } from 'react'
 import useSWR from 'swr'
-import api from '../../api/backend'
+import adminService, { type AdminExchangeStatistics } from '../../api/services/adminService'
+import { ADMIN_EXCHANGES_SWR_KEY } from '../../utils/admin/exchanges'
 
 export default () => {
-  const fetchStatistics = async () => {
-    try {
-      const url = `${api.BACKEND_URL}/exchange/admin/statistics/`
-
-      const res = await fetch(url, {
-        credentials: 'include',
-      })
-
-      if (res.ok) {
-        return await res.json()
-      }
-    } catch (error) {
-      console.error(error)
-    }
-  }
-
-  const { data, error, mutate } = useSWR('admin-exchange-statistics', fetchStatistics)
-  const adminStatistics = useMemo(() => data || null, [data])
+  const { data, error, mutate } = useSWR<AdminExchangeStatistics, Error>(
+    [ADMIN_EXCHANGES_SWR_KEY, 'statistics'],
+    adminService.getExchangeStatistics,
+    { shouldRetryOnError: false },
+  )
 
   return {
-    adminStatistics,
-    error,
+    adminStatistics: data ?? null,
+    error: error ?? null,
     loading: !data && !error,
     mutate,
   }
