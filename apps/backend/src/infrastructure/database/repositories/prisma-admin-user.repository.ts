@@ -50,6 +50,8 @@ type GlobalChangeRow = ChangeRow & { user: { id: string; name: string } | null }
 
 type CourseLabelRow = { id: number; acronym: string; name: string }
 
+type OccurrenceLabelRow = { id: number; year: number; acronym: string; name: string }
+
 const USER_COLUMNS = ['id', 'name', 'email', 'role', 'createdAt'] as const
 
 const toDate = (instant: InstantLike) => new Date(instant.epochMilliseconds)
@@ -97,13 +99,28 @@ function mapChange(row: ChangeRow): UserAdminChange {
   }
 }
 
-function mapGlobalChange(row: GlobalChangeRow, courseLabel: CourseLabelRow | null): GlobalUserAdminChange {
+function mapGlobalChange(
+  row: GlobalChangeRow,
+  courseLabel: CourseLabelRow | null,
+  occurrenceLabel: OccurrenceLabelRow | null,
+): GlobalUserAdminChange {
   if (!row.user) throw new Error(`UserAdminChange ${row.id} has no target user row`)
   const change = mapChange(row)
   const user = { id: row.user.id, name: row.user.name }
   if (change.kind === 'COURSE_SCOPE') {
     const course = courseLabel ? { id: courseLabel.id, acronym: courseLabel.acronym, name: courseLabel.name } : null
     return { ...change, user, course }
+  }
+  if (change.kind === 'OCCURRENCE_SCOPE') {
+    const occurrence = occurrenceLabel
+      ? {
+          id: occurrenceLabel.id,
+          year: occurrenceLabel.year,
+          acronym: occurrenceLabel.acronym,
+          name: occurrenceLabel.name,
+        }
+      : null
+    return { ...change, user, occurrence }
   }
   return { ...change, user }
 }
@@ -435,6 +452,40 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
           : []
       const coursesById = new Map(courses.map((course) => [course.id, course] as const))
 
+      const occurrencePairs = new Map<string, { id: number; year: number }>()
+      for (const row of rows) {
+        if (row.kind === 'OCCURRENCE_SCOPE' && row.occurrenceId !== null && row.occurrenceYear !== null) {
+          occurrencePairs.set(`${row.occurrenceId}:${row.occurrenceYear}`, {
+            id: row.occurrenceId,
+            year: row.occurrenceYear,
+          })
+        }
+      }
+      const occurrences =
+        occurrencePairs.size > 0
+          ? await db.orm.public.Occurrence.where((occurrence) =>
+              or(
+                ...[...occurrencePairs.values()].map((pair) =>
+                  and(occurrence.id.eq(pair.id), occurrence.year.eq(pair.year)),
+                ),
+              ),
+            )
+              .include('courseUnit', (unit) => unit.select('acronym', 'name'))
+              .all()
+          : []
+      const occurrencesByKey = new Map<string, OccurrenceLabelRow>()
+      for (const occurrence of occurrences) {
+        if (!occurrence.courseUnit) {
+          throw new Error(`Occurrence (${occurrence.id}, ${occurrence.year}) has no course unit`)
+        }
+        occurrencesByKey.set(`${occurrence.id}:${occurrence.year}`, {
+          id: occurrence.id,
+          year: occurrence.year,
+          acronym: occurrence.courseUnit.acronym,
+          name: occurrence.courseUnit.name,
+        })
+      }
+
       return {
         changes: rows.map((row) =>
           mapGlobalChange(
@@ -452,6 +503,9 @@ export function createPrismaAdminUserRepository({ db }: { db: Db }): AdminUserRe
               changedBy: row.changedBy,
             },
             row.kind === 'COURSE_SCOPE' && row.courseId !== null ? (coursesById.get(row.courseId) ?? null) : null,
+            row.kind === 'OCCURRENCE_SCOPE' && row.occurrenceId !== null && row.occurrenceYear !== null
+              ? (occurrencesByKey.get(`${row.occurrenceId}:${row.occurrenceYear}`) ?? null)
+              : null,
           ),
         ),
         page: filters.page,

@@ -78,7 +78,10 @@ export type GlobalUserAdminChange =
       /** Current catalog course for `courseId`, or null when it no longer exists. */
       course: { id: number; acronym: string; name: string } | null
     })
-  | WithTargetUser<OccurrenceScopeAdminChange>
+  | (WithTargetUser<OccurrenceScopeAdminChange> & {
+      /** Current catalog course unit for `(occurrenceId, occurrenceYear)`, or null when it no longer exists. */
+      occurrence: { id: number; year: number; acronym: string; name: string } | null
+    })
 
 export type UserAdminChangeFilters = {
   page: number

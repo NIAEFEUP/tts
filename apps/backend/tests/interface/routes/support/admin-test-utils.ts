@@ -354,6 +354,18 @@ export function createFakeAdminUserRepository(store: FakeAdminUserStore): AdminU
         course: course ? { id: course.id, acronym: course.acronym, name: course.name } : null,
       }
     }
+    if (base.kind === 'OCCURRENCE_SCOPE') {
+      const occurrence = OCCURRENCES.find((item) => item.id === base.occurrenceId && item.year === base.occurrenceYear)
+      const unit = occurrence ? COURSE_UNITS.find((item) => item.id === occurrence.courseUnitId) : undefined
+      return {
+        ...base,
+        user,
+        occurrence:
+          occurrence && unit
+            ? { id: occurrence.id, year: occurrence.year, acronym: unit.acronym, name: unit.name }
+            : null,
+      }
+    }
     return { ...base, user }
   }
 
