@@ -6,6 +6,7 @@ import {
 } from '@/application/use-cases/exchange/revalidate-cycle'
 import type { ClassSlot, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { StudentEnrollment } from '@/domain/ports/enrollment.repository'
+import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
 import { TEST_USER } from '../support/auth-test-utils'
 import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
 import {
@@ -94,6 +95,124 @@ const HEAVY_WEEK = enrollment(
   { occurrenceId: OTHER_OCCURRENCE_ID, occurrenceYear: OTHER_OCCURRENCE_YEAR },
   [slot({ id: 902, startMinute: 630, durationMin: 120 })],
 )
+
+const DIRECT_Y_FROM = 701
+const DIRECT_Y_TO = 702
+
+const daySlot = (id: number, dayOfWeek: number): ClassSlot =>
+  slot({ id, dayOfWeek, startMinute: 600, durationMin: 120 })
+
+/** A two-course-unit DIRECT swap where each outgoing class clashes with the other destination. */
+function directSwapOffer(): ExchangeRequest {
+  const createdAt = new Date('2026-11-30T10:00:00.000Z')
+  const move = (
+    userId: string,
+    occurrence: { occurrenceId: number; occurrenceYear: number },
+    fromClassId: number,
+    toClassId: number,
+  ) => ({
+    userId,
+    ...occurrence,
+    fromClassId,
+    toClassId,
+    status: 'PENDING' as const,
+    acceptedAt: null,
+    statusReason: null,
+  })
+  return {
+    id: 'offer-1',
+    creatorId: TEST_USER.id,
+    targetUserId: CLAIMER.id,
+    type: 'DIRECT',
+    status: 'MATCHED',
+    message: null,
+    occurrenceId: 587177,
+    occurrenceYear: 2025,
+    fromClassId: FROM_CLASS_ID,
+    toClassId: TO_CLASS_ID,
+    createdAt,
+    updatedAt: createdAt,
+    cycle: {
+      id: 'cycle-offer-1',
+      status: 'PENDING',
+      adminState: 'UNTREATED',
+      origin: 'DIRECT',
+      lastValidatedAt: null,
+      createdAt,
+      updatedAt: createdAt,
+      items: [
+        move(TEST_USER.id, { occurrenceId: 587177, occurrenceYear: 2025 }, FROM_CLASS_ID, TO_CLASS_ID),
+        move(
+          TEST_USER.id,
+          { occurrenceId: OTHER_OCCURRENCE_ID, occurrenceYear: OTHER_OCCURRENCE_YEAR },
+          DIRECT_Y_FROM,
+          DIRECT_Y_TO,
+        ),
+        move(CLAIMER.id, { occurrenceId: 587177, occurrenceYear: 2025 }, TO_CLASS_ID, FROM_CLASS_ID),
+        move(
+          CLAIMER.id,
+          { occurrenceId: OTHER_OCCURRENCE_ID, occurrenceYear: OTHER_OCCURRENCE_YEAR },
+          DIRECT_Y_TO,
+          DIRECT_Y_FROM,
+        ),
+      ],
+    },
+  }
+}
+
+const DIRECT_ENROLLMENTS: Record<string, StudentEnrollment[]> = {
+  [TEST_USER.id]: [
+    enrollment(FROM_CLASS_ID, 'X1', { occurrenceId: 587177, occurrenceYear: 2025 }, [daySlot(201, 1)]),
+    enrollment(DIRECT_Y_FROM, 'Y1', { occurrenceId: OTHER_OCCURRENCE_ID, occurrenceYear: OTHER_OCCURRENCE_YEAR }, [
+      daySlot(202, 2),
+    ]),
+  ],
+  [CLAIMER.id]: [
+    enrollment(TO_CLASS_ID, 'X2', { occurrenceId: 587177, occurrenceYear: 2025 }, [daySlot(203, 2)]),
+    enrollment(DIRECT_Y_TO, 'Y2', { occurrenceId: OTHER_OCCURRENCE_ID, occurrenceYear: OTHER_OCCURRENCE_YEAR }, [
+      daySlot(204, 1),
+    ]),
+  ],
+}
+
+const DIRECT_CLASSES: ClassWithSlots[] = [
+  {
+    id: FROM_CLASS_ID,
+    occurrenceId: 587177,
+    occurrenceYear: 2025,
+    name: 'X1',
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [daySlot(201, 1)],
+  },
+  {
+    id: TO_CLASS_ID,
+    occurrenceId: 587177,
+    occurrenceYear: 2025,
+    name: 'X2',
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [daySlot(203, 2)],
+  },
+  {
+    id: DIRECT_Y_FROM,
+    occurrenceId: OTHER_OCCURRENCE_ID,
+    occurrenceYear: OTHER_OCCURRENCE_YEAR,
+    name: 'Y1',
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [daySlot(202, 2)],
+  },
+  {
+    id: DIRECT_Y_TO,
+    occurrenceId: OTHER_OCCURRENCE_ID,
+    occurrenceYear: OTHER_OCCURRENCE_YEAR,
+    name: 'Y2',
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [daySlot(204, 1)],
+  },
+]
 
 function revalidateApp(options: ExchangesAppOptions = {}) {
   return createExchangesApp({
@@ -189,6 +308,24 @@ describe('exchange revalidate routes', () => {
     expect(store.get('offer-1')?.cycle?.items.every((item) => item.status === 'PENDING')).toBe(true)
   })
 
+  it('ignores outgoing classes from other moves in a multi-course-unit direct swap', async () => {
+    const { post, store } = revalidateApp({
+      offers: [directSwapOffer()],
+      enrollments: DIRECT_ENROLLMENTS,
+      classes: DIRECT_CLASSES,
+    })
+
+    const { status, body } = await post(REVALIDATE_PATH)
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      valid: true,
+      conflicts: [],
+      cycle: { status: 'PENDING' },
+    })
+    expect(store.get('offer-1')).toMatchObject({ status: 'MATCHED' })
+  })
+
   it('lets the claimer revalidate, since they are a participant', async () => {
     const { post } = revalidateApp({ sessionUser: CLAIMER })
 
@@ -245,5 +382,35 @@ describe('exchange revalidate routes', () => {
 
     expect(status).toBe(404)
     expect(body).toMatchObject({ code: 'not-found' })
+  })
+
+  it('revalidates only the swap the caller names', async () => {
+    const { post, store } = revalidateApp()
+
+    expect(await post(`${REVALIDATE_PATH}?cycleId=replaced-cycle`)).toMatchObject({
+      status: 409,
+      body: { code: 'claim-changed' },
+    })
+    expect(store.get('offer-1')?.cycle).toMatchObject({ status: 'PENDING', lastValidatedAt: null })
+    expect((await post(`${REVALIDATE_PATH}?cycleId=cycle-offer-1`)).status).toBe(200)
+  })
+
+  it.each([
+    ['?cycleId=cycle-offer-1', 'claim-changed'],
+    ['', 'no-pending-cycle'],
+  ])('answers a swap replaced during the timetable reads with query "%s" as %s', async (query, code) => {
+    const { post, store } = revalidateApp({
+      enrollments: {
+        ...BASE_ENROLLMENTS,
+        get [TEST_USER.id]() {
+          const offer = store.get('offer-1')
+          if (offer?.cycle) store.set(offer.id, { ...offer, cycle: { ...offer.cycle, id: 'replacement' } })
+          return BASE_ENROLLMENTS[TEST_USER.id]
+        },
+      },
+    })
+
+    expect(await post(`${REVALIDATE_PATH}${query}`)).toMatchObject({ status: 409, body: { code } })
+    expect(store.get('offer-1')?.cycle).toMatchObject({ id: 'replacement', status: 'PENDING', lastValidatedAt: null })
   })
 })

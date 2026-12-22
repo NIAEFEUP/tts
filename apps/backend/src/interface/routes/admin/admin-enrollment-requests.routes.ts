@@ -1,5 +1,7 @@
 import { Elysia, t } from 'elysia'
 
+import { createAcceptAdminEnrollmentRequest } from '@/application/use-cases/enrollment-requests/accept-admin-enrollment-request'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import type {
   AdminEnrollmentRequestDecision,
@@ -30,6 +32,7 @@ type AdminDependencies = {
 
 export type AdminRoutesDeps = {
   sessions: SessionRepository
+  ensureEnrollments: EnsureEnrollments
 }
 
 /** Turns a decision outcome into the response body, or the matching HTTP error. */
@@ -53,10 +56,24 @@ function toDecisionResponse(result: AdminEnrollmentRequestDecision, id: string) 
         `Enrollment request ${id} cannot be accepted: an occurrence to enroll in has no classes`,
         409,
       )
+    case 'schedule-classes-not-found': {
+      const classes = result.missing.map(({ className, occurrenceId }) => `${className} (${occurrenceId})`).join(', ')
+      throw new HttpError(
+        'schedule-classes-not-found',
+        `Sigarra returned classes that are not in the local catalog: ${classes}. Sync the catalog and retry.`,
+        409,
+      )
+    }
+    case 'schedule-sync-failed':
+      throw new HttpError(
+        'schedule-sync-failed',
+        `Enrollment request ${id} cannot be accepted: the student's schedule could not be initialized from Sigarra (${result.message})`,
+        502,
+      )
   }
 }
 
-export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
+export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: AdminRoutesDeps) =>
   new Elysia<'/v1/admin/enrollment-requests', AdminDependencies>({
     prefix: '/v1/admin/enrollment-requests',
   })
@@ -102,7 +119,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const result = await repositories.adminEnrollmentRequestRepository.acceptForAdmin(user.id, params.id)
+        const accept = createAcceptAdminEnrollmentRequest({
+          adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+          ensureEnrollments,
+        })
+        const result = await accept(user.id, params.id)
         return toDecisionResponse(result, params.id)
       },
       {
@@ -113,6 +134,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
           403: 'ApiError',
           404: 'ApiError',
           409: 'ApiError',
+          502: 'ApiError',
         },
         detail: { tags: ['admin'], summary: 'Accept an enrollment request' },
       },

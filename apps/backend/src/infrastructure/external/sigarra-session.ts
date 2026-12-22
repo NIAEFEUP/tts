@@ -4,9 +4,14 @@ export const SIGARRA_REQUEST_TIMEOUT_MS = 10_000
 
 type Fetch = typeof fetch
 
+export type SigarraSessionGetOptions = {
+  /** Request `Accept` header; defaults to `application/json`. */
+  accept?: string
+}
+
 export type SigarraSession = {
   /** GET as the service account, signing in on first use and once more on 403. */
-  get(url: URL): Promise<Response>
+  get(url: URL, options?: SigarraSessionGetOptions): Promise<Response>
 }
 
 /**
@@ -58,25 +63,26 @@ export function createSigarraSession({
     return signInPromise
   }
 
-  function request(url: URL, cookie: string): Promise<Response> {
+  function request(url: URL, cookie: string, accept: string): Promise<Response> {
     return fetchImpl(url, {
-      headers: { 'User-Agent': SIGARRA_USER_AGENT, Accept: 'application/json', Cookie: cookie },
+      headers: { 'User-Agent': SIGARRA_USER_AGENT, Accept: accept, Cookie: cookie },
       signal: AbortSignal.timeout(timeoutMs),
     })
   }
 
   return {
-    async get(url) {
+    async get(url, options) {
+      const accept = options?.accept ?? 'application/json'
       const cookie = await ensureCookies()
       const generation = cookieGeneration
-      const response = await request(url, cookie)
+      const response = await request(url, cookie, accept)
       if (response.status !== 403) return response
 
       // The service-account session expired: sign in again and retry once.
       // Only clear the cache if no concurrent request has refreshed it since
       // this one was sent, so a late 403 cannot throw away a fresh cookie.
       if (cookieGeneration === generation) cookies = null
-      return request(url, await ensureCookies())
+      return request(url, await ensureCookies(), accept)
     },
   }
 }

@@ -4,6 +4,7 @@ import type {
   StudentCourseMetadata,
   StudentCourseMetadataRepository,
 } from '@/domain/ports/student-course-metadata.repository'
+import type { StudentPhoto, StudentPhotoResult, StudentPhotoSource } from '@/domain/ports/student-photo.source'
 import { createApp } from '@/main'
 
 import { createFakeSessions, createFakeUserDirectory } from './auth-test-utils'
@@ -61,6 +62,8 @@ export function createFakeEnrollments(byUser: Record<string, StudentEnrollment[]
     isEnrolledInClass: async (userId, classId) =>
       (byUser[userId] ?? []).some((enrollment) => enrollment.class.id === classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 
   return { repository, sharesOccurrenceCalls }
@@ -77,6 +80,30 @@ export function createFakeStudentCourseMetadata(
   }
 }
 
+export const STUDENT_PHOTO: StudentPhoto = {
+  bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+  contentType: 'image/jpeg',
+}
+
+type FakeStudentPhotoOptions = {
+  result?: StudentPhotoResult | ((nmec: string) => StudentPhotoResult)
+}
+
+/** Fake photo source that records every requested NMEC. */
+export function createFakeStudentPhotoSource({
+  result = { kind: 'ok', photo: STUDENT_PHOTO },
+}: FakeStudentPhotoOptions = {}) {
+  const requests: string[] = []
+  const source: StudentPhotoSource = {
+    fetchPhoto: async (nmec) => {
+      requests.push(nmec)
+      return typeof result === 'function' ? result(nmec) : result
+    },
+  }
+
+  return { source, requests }
+}
+
 type StudentsAppOptions = {
   /** The signed-in caller. */
   viewer?: AuthUser
@@ -84,6 +111,7 @@ type StudentsAppOptions = {
   users?: AuthUser[]
   enrollments?: EnrollmentRepository
   metadata?: StudentCourseMetadataRepository
+  photos?: StudentPhotoSource
 }
 
 export function createStudentsApp({
@@ -91,8 +119,10 @@ export function createStudentsApp({
   users = [VIEWER, CLASSMATE, STRANGER, STUDENT_ADMIN],
   enrollments = createFakeEnrollments({}).repository,
   metadata = createFakeStudentCourseMetadata([]),
+  photos = createFakeStudentPhotoSource().source,
 }: StudentsAppOptions = {}) {
   const app = createApp({
+    studentPhotos: photos,
     repositories: {
       userRepository: createFakeUserDirectory(users),
       enrollmentRepository: enrollments,

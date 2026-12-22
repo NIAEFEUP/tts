@@ -1,0 +1,65 @@
+[
+  {
+    "id": "column.public.User.enrollmentsSyncedAt",
+    "label": "Add column \"enrollmentsSyncedAt\" to \"User\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "enrollmentsSyncedAt",
+        "table": "User"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"enrollmentsSyncedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "User", "enrollmentsSyncedAt"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"enrollmentsSyncedAt\"",
+        "sql": "ALTER TABLE \"public\".\"User\" ADD COLUMN \"enrollmentsSyncedAt\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"enrollmentsSyncedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "User", "enrollmentsSyncedAt"]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-User-enrollmentsSyncedAt",
+    "label": "Data transform: backfill-User-enrollmentsSyncedAt",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-User-enrollmentsSyncedAt has work to do",
+        "sql": "SELECT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"User\" WHERE \"enrollmentsSyncedAt\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-User-enrollmentsSyncedAt",
+        "sql": "\n            UPDATE \"public\".\"User\"\n               SET \"enrollmentsSyncedAt\" = now()\n             WHERE \"enrollmentsSyncedAt\" IS NULL\n          ",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-User-enrollmentsSyncedAt resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"User\" WHERE \"enrollmentsSyncedAt\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ]
+  }
+]

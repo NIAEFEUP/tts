@@ -78,8 +78,11 @@ function createDeps({
   const exchanges: ExchangeRepository = {
     findForUser: fail,
     findMarketplace: fail,
+    findRelated: fail,
+    verifyCycleParticipant: fail,
     findById: async () => offer,
     createOffer: fail,
+    createDirectExchange: fail,
     materialiseCycle: async (input) => {
       calls.push(input)
       return materialise ? materialise(input) : { kind: 'created', cycle: makeCycle() }
@@ -97,6 +100,8 @@ function createDeps({
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async (userId) => enrolledUserIds.includes(userId),
     replaceForUser: fail,
+    hasSyncedEnrollments: fail,
+    fillForUserIfEmpty: fail,
   }
 
   const users: UserRepository = {

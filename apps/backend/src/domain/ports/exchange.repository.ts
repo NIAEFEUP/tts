@@ -116,6 +116,18 @@ export type MarketplaceOffer = {
   createdAt: Date
 }
 
+export type RelatedOffer = MarketplaceOffer & {
+  type: ExchangeType
+}
+
+export type RelatedOfferFilters = {
+  viewerId: string
+  isAdmin: boolean
+  offer: Pick<ExchangeRequest, 'id' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'>
+  page: number
+  limit: number
+}
+
 /** A marketplace or urgent offer to create: one move, stored flat on the offer. */
 export type NewExchangeOffer = {
   creatorId: string
@@ -133,6 +145,35 @@ export type CreateExchangeOfferOutcome =
   | { kind: 'created'; offer: ExchangeRequest }
   | { kind: 'duplicate' }
   | { kind: 'invalid-class' }
+
+/** One participant's move in a direct exchange, as the repository writes it. */
+export type NewDirectExchangeItem = {
+  userId: string
+  occurrenceId: number
+  occurrenceYear: number
+  fromClassId: number
+  toClassId: number
+}
+
+/**
+ * A direct exchange to create: the two students and every move of the bundle,
+ * one per participant per course unit. The caller has already validated the
+ * classes, the periods, the enrollments and the permutation.
+ */
+export type NewDirectExchange = {
+  creatorId: string
+  /** The other student of the swap; becomes the offer's `targetUserId`. */
+  targetUserId: string
+  /** Every move, the creator's first. The first one is flattened onto the offer. */
+  items: NewDirectExchangeItem[]
+  /** Cancel an identical pending direct exchange the creator made instead of answering `duplicate`. */
+  replace: boolean
+}
+
+export type CreateDirectExchangeOutcome =
+  | { kind: 'created'; offer: ExchangeRequest }
+  /** A pending direct exchange with exactly the same moves already involves the creator. */
+  | { kind: 'duplicate' }
 
 /** A creator editing the justification of their `URGENT` offer. */
 export type UpdateOfferMessageRequest = {
@@ -165,11 +206,14 @@ export type MaterialiseCycleRequest = {
   offerId: string
   secondParticipantId: string
   origin: MaterialiseCycleOrigin
+  /** Admin assignment: scope and role are re-checked under the write lock. */
+  adminUserId?: string
 }
 
 /** What the write transaction produced, or why it left every row untouched. */
 export type MaterialiseCycleOutcome =
   | { kind: 'created'; cycle: ExchangeCycle }
+  | { kind: 'forbidden' }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
   /**
@@ -195,7 +239,7 @@ export type CancelOfferOutcome =
   | { kind: 'cancelled'; offer: ExchangeRequest }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-closed'; status: Extract<ExchangeOfferStatus, 'CANCELLED' | 'EXPIRED'> }
-  /** Every participant already accepted, so the swap can no longer be cancelled. */
+  /** Every participant already accepted or an admin approved it, so the swap can no longer be cancelled. */
   | { kind: 'cycle-accepted' }
 
 /** Cancels the offer's live cycle only; `reason` lands on every cancelled item's `statusReason`. */
@@ -218,13 +262,15 @@ export type WithdrawClaimOutcome =
   /** The claim was withdrawn or replaced since the caller read the offer. */
   | { kind: 'claim-changed' }
   | { kind: 'no-live-cycle' }
-  /** Every participant already accepted, so the swap can no longer be withdrawn. */
+  /** Every participant already accepted or an admin approved it, so the swap can no longer be withdrawn. */
   | { kind: 'cycle-accepted' }
 
 /** A participant accepting their side of the offer's live cycle. */
 export type AcceptCycleRequest = {
   offerId: string
   userId: string
+  /** When set, only this cycle is accepted, even if another claim has replaced it. */
+  cycleId?: string
 }
 
 export type AcceptCycleOutcome =
@@ -232,8 +278,23 @@ export type AcceptCycleOutcome =
   | { kind: 'accepted'; cycle: ExchangeCycle }
   | { kind: 'offer-not-found' }
   | { kind: 'no-live-cycle' }
+  /** The live cycle is not the requested `cycleId`, so nothing was written. */
+  | { kind: 'claim-changed' }
   | { kind: 'not-participant' }
 
+export type ExchangeVerificationCredential = {
+  hash: string
+  userId: string
+  expiresAt: number
+}
+
+export type VerifyExchangeOutcome =
+  | { kind: 'verified' }
+  | { kind: 'token-not-found' }
+  /** Names the offer and the cycle behind the link, so the recipient can revalidate that exact swap. */
+  | { kind: 'token-expired'; exchangeId: string; cycleId: string }
+  | { kind: 'token-used' }
+  | { kind: 'cycle-unavailable' }
 /**
  * One move a revalidation found unexecutable, with the sentence to store. The
  * composite key is the item's primary key: the same student can move twice in a
@@ -266,13 +327,14 @@ export type RevalidateCycleOutcome =
   | { kind: 'no-live-cycle' }
   /** The live cycle is no longer the one the caller read, so nothing was written. */
   | { kind: 'cycle-changed' }
-  /** Every participant already accepted, so the swap can no longer be invalidated. */
+  /** Every participant already accepted or an admin approved it, so the swap can no longer be invalidated. */
   | { kind: 'cycle-accepted' }
 
 export type ExchangeRepository = {
   findForUser(userId: string, filters: ExchangeRequestFilters): Promise<ExchangeRequestPage>
   /** Marketplace offers matching `filters`, newest first. */
   findMarketplace(filters: MarketplaceFilters): Promise<Page<MarketplaceOffer>>
+  findRelated(filters: RelatedOfferFilters): Promise<Page<RelatedOffer>>
   /** One offer by id, with its cycle when it has been claimed or assigned. */
   findById(id: string): Promise<ExchangeRequest | null>
   /**
@@ -282,6 +344,20 @@ export type ExchangeRepository = {
    * no cycle.
    */
   createOffer(input: NewExchangeOffer): Promise<CreateExchangeOfferOutcome>
+  /**
+   * Creates a direct exchange in one transaction: the `DIRECT` offer
+   * (`MATCHED`, `targetUserId` set, the creator's first move flat on it), its
+   * `PENDING`/`UNTREATED` cycle with origin `DIRECT`, one participant row per
+   * student, every item as `PENDING`, and the source link. Either every row is
+   * written or none is.
+   *
+   * Both students are locked first, so two identical submissions (including
+   * the mirror one by the other student) are serialized. A pending direct
+   * cycle involving the creator with exactly the same moves answers
+   * `duplicate`, unless `replace` is set and the creator made it, in which
+   * case it is cancelled first.
+   */
+  createDirectExchange(input: NewDirectExchange): Promise<CreateDirectExchangeOutcome>
   /**
    * In one transaction, under the same offer lock as the other writes: sets
    * `message` on an `URGENT` offer that is still `OPEN`. The caller has
@@ -325,6 +401,8 @@ export type ExchangeRepository = {
    * is. A repeat accept writes nothing.
    */
   acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
+  /** Confirms the credential's participant under the cycle lock. */
+  verifyCycleParticipant(credential: ExchangeVerificationCredential): Promise<VerifyExchangeOutcome>
   /**
    * In one transaction, under the offer lock: applies a revalidation verdict to
    * the offer's live cycle. With no `invalidItems` it only bumps

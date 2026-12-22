@@ -115,11 +115,13 @@ export const DEFAULT_OCCURRENCE_SCOPES: Record<string, OccurrenceKey[]> = {
 export function createSharedEnrollmentRequestRepositories({
   requests = DEFAULT_REQUESTS,
   occurrenceScopes = DEFAULT_OCCURRENCE_SCOPES,
+  roles = { [TEST_USER.id]: TEST_USER.role },
   occurrencesWithoutClasses = [],
   adminEnrollments = [],
 }: {
   requests?: EnrollmentRequest[]
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  roles?: Record<string, UserRole>
   occurrencesWithoutClasses?: OccurrenceKey[]
   adminEnrollments?: FakeEnrollment[]
 } = {}) {
@@ -184,6 +186,7 @@ export function createSharedEnrollmentRequestRepositories({
   // Same store as the student repository, so a withdrawal is visible to the admin.
   const adminEnrollmentRequestRepository = createFakeAdminEnrollmentRequestRepository(store, {
     occurrenceScopes,
+    roles,
     occurrencesWithoutClasses,
     enrollments: adminEnrollments,
   })
@@ -204,6 +207,8 @@ export function createFakeEnrollmentRepository(
     // This harness tracks occurrences, not classes; no exchange test uses it.
     isEnrolledInClass: async () => false,
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 }
 
@@ -241,6 +246,7 @@ export function createEnrollmentRequestsApp({
   const { enrollmentRequestRepository, adminEnrollmentRequestRepository } = createSharedEnrollmentRequestRepositories({
     requests,
     occurrenceScopes,
+    roles: { [TEST_USER.id]: role ?? TEST_USER.role },
     occurrencesWithoutClasses,
     adminEnrollments,
   })

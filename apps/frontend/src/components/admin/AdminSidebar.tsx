@@ -4,7 +4,7 @@ import { useContext, useState } from 'react'
 import SessionContext from '../../contexts/SessionContext'
 import ScheduleContext from '../../contexts/ScheduleContext'
 import authService from '../../api/services/authService'
-import { CornerDownLeftIcon, LogOut, PieChartIcon, Group, SendHorizontal, SlidersHorizontal } from 'lucide-react'
+import { CornerDownLeftIcon, LogOut, PieChartIcon, Group, SendHorizontal, SlidersHorizontal, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui/new/button'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu } from '../ui/sidebar'
@@ -31,6 +31,7 @@ export const AdminSidebar = () => {
     { to: '/admin', label: 'Pedidos', icon: SendHorizontal },
     { to: '/admin/settings', label: 'Definições', icon: SlidersHorizontal },
     { to: '/admin/statistics', label: 'Estatísticas', icon: PieChartIcon },
+    ...(user?.role === 'SUPERUSER' ? [{ to: '/admin/users', label: 'Utilizadores', icon: Users }] : []),
   ]
 
   const isActive = (path: string) => location.pathname === path
@@ -77,7 +78,7 @@ export const AdminSidebar = () => {
         </Button>
       </SidebarFooter>
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <Dialog.Content className="w-full max-w-88 p-5">
+        <Dialog.Content>
           <Dialog.Title>Sair</Dialog.Title>
           <Dialog.Description>Tem a certeza que deseja sair?</Dialog.Description>
           <Dialog.Actions className="mt-2 flex justify-center gap-4">

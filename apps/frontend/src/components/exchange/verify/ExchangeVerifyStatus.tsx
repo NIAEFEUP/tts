@@ -1,14 +1,16 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Ban, Check, RefreshCw } from 'lucide-react'
 import { Button } from '../../ui/new/button'
 import { useNavigate } from 'react-router-dom'
 import exchangeRequestService from '../../../api/services/exchangeRequestService'
+import SessionContext from '../../../contexts/SessionContext'
 import { toast } from '../../ui/new/toaster'
 
 type Props = {
   verified: boolean
   expired: boolean
-  exchange_id?: number | string
+  exchange_id?: string
+  cycle_id?: string
 }
 
 /**
@@ -18,8 +20,9 @@ type Props = {
  * An expired token stays expired, so revalidating moves the page on by itself: a swap that still
  * holds can be confirmed here through the session, and one that does not is already cancelled.
  */
-export const ExchangeVerifyStatus = ({ verified, expired, exchange_id }: Props) => {
+export const ExchangeVerifyStatus = ({ verified, expired, exchange_id, cycle_id }: Props) => {
   const navigate = useNavigate()
+  const { signedIn } = useContext(SessionContext)
   const [outcome, setOutcome] = useState<'valid' | 'cancelled' | 'confirmed' | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -36,13 +39,13 @@ export const ExchangeVerifyStatus = ({ verified, expired, exchange_id }: Props) 
 
   const handleRevalidate = () =>
     submit(async () => {
-      const { valid } = await exchangeRequestService.revalidate(String(exchange_id))
+      const { valid } = await exchangeRequestService.revalidate(exchange_id, cycle_id)
       return valid ? 'valid' : 'cancelled'
     }, 'Erro ao revalidar a troca.')
 
   const handleConfirm = () =>
     submit(async () => {
-      await exchangeRequestService.acceptExchange(String(exchange_id))
+      await exchangeRequestService.acceptExchange(exchange_id, cycle_id)
       return 'confirmed'
     }, 'Erro ao confirmar a troca.')
 
@@ -85,13 +88,15 @@ export const ExchangeVerifyStatus = ({ verified, expired, exchange_id }: Props) 
           <Ban size={100} className="text-red-500" />
           <div className="flex flex-col items-center gap-y-2">
             <p className="w-1/2 text-center">
-              {expired
-                ? 'O token desta troca expirou, revalida a tua troca.'
-                : 'O token pode estar incorreto ou as trocas associadas a este pedido\
+              {!expired
+                ? 'O token pode estar incorreto ou as trocas associadas a este pedido\
                             foram invalidadas entretanto por outros pedidos feitos por ti ou pelas\
-                            outras pessoas envolvidas no pedido!'}
+                            outras pessoas envolvidas no pedido!'
+                : signedIn
+                  ? 'O token desta troca expirou, revalida a tua troca.'
+                  : 'O token desta troca expirou. Inicia sessão e volta a abrir a ligação do email para revalidares a troca.'}
             </p>
-            {expired && exchange_id && (
+            {expired && exchange_id && signedIn && (
               <Button
                 size="md"
                 variant="primary"
