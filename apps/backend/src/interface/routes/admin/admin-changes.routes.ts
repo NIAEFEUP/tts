@@ -27,6 +27,19 @@ export type AdminChangesRoutesDeps = {
 
 const scopeActionSchema = t.Union([t.Literal('GRANT'), t.Literal('REVOKE')])
 
+const courseLabelSchema = t.Object({
+  id: t.Integer(),
+  acronym: t.String(),
+  name: t.String(),
+})
+
+const occurrenceLabelSchema = t.Object({
+  id: t.Integer(),
+  year: t.Integer(),
+  acronym: t.String(),
+  name: t.String(),
+})
+
 const globalUserAdminChangeSchema = t.Union([
   t.Object({
     id: t.String(),
@@ -45,6 +58,7 @@ const globalUserAdminChangeSchema = t.Union([
     kind: t.Literal('COURSE_SCOPE'),
     action: scopeActionSchema,
     courseId: t.Integer(),
+    course: t.Union([courseLabelSchema, t.Null()]),
   }),
   t.Object({
     id: t.String(),
@@ -55,6 +69,7 @@ const globalUserAdminChangeSchema = t.Union([
     action: scopeActionSchema,
     occurrenceId: t.Integer(),
     occurrenceYear: t.Integer(),
+    occurrence: t.Union([occurrenceLabelSchema, t.Null()]),
   }),
 ])
 

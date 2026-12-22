@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Dispatch, SetStateAction, useState } from 'react'
 import { Tabs } from '../ui/new/tabs'
 import { MultipleStudentExchanges } from './requests/MultipleStudentExchanges'
 import { RequestFilters } from './requests/RequestFilters'
@@ -13,15 +13,27 @@ import { AdminMarketplaceExchanges } from './requests/AdminMarketplaceExchanges'
 export const AdminMainContent = () => {
   const [activeCourse, setActiveCourse] = useState<number | undefined>(undefined)
   const [activeCurricularYear, setActiveCurricularYear] = useState<number | undefined>(undefined)
-  const [activeStates, setActiveStates] = useState<Array<AdminRequestState>>([
-    AdminRequestState.AWAITING,
-    AdminRequestState.UNTREATED,
-  ])
+  // Start with no state filter: unclaimed OPEN offers have no admin state yet
+  // and would otherwise be hidden from the default view.
+  const [activeStates, setActiveStates] = useState<Array<AdminRequestState>>([])
 
   const [currPage, setCurrPage] = useState<number>(1)
   const [totalPages, setTotalPages] = useState<number>(1)
   // Brought in from the main branch
   const [itemsPerPage, setItemsPerPage] = useState<number>(10)
+
+  const handleSetActiveCourse: Dispatch<SetStateAction<number | undefined>> = (value) => {
+    setActiveCourse(value)
+    setCurrPage(1)
+  }
+  const handleSetActiveCurricularYear: Dispatch<SetStateAction<number | undefined>> = (value) => {
+    setActiveCurricularYear(value)
+    setCurrPage(1)
+  }
+  const handleSetActiveStates: Dispatch<SetStateAction<Array<AdminRequestState>>> = (value) => {
+    setActiveStates(value)
+    setCurrPage(1)
+  }
 
   return (
     <AdminPaginationContext.Provider
@@ -37,11 +49,11 @@ export const AdminMainContent = () => {
       <RequestFiltersContext.Provider
         value={{
           activeCourse: activeCourse,
-          setActiveCourse: setActiveCourse,
+          setActiveCourse: handleSetActiveCourse,
           activeCurricularYear: activeCurricularYear,
-          setActiveCurricularYear: setActiveCurricularYear,
+          setActiveCurricularYear: handleSetActiveCurricularYear,
           activeStates: activeStates,
-          setActiveStates: setActiveStates,
+          setActiveStates: handleSetActiveStates,
         }}
       >
         <div className="flex flex-col gap-y-4 p-4">
