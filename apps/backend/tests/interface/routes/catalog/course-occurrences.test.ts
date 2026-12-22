@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { ClassWithSlots } from '@/domain/ports/class.repository'
+import { TEST_SESSION_TOKEN } from '../support/auth-test-utils'
 import {
   CLASSES,
   COURSE_UNITS,
@@ -542,5 +543,46 @@ describe('occurrence routes', () => {
 
     expect(status).toBe(422)
     expect(body).toEqual(VALIDATION_ERROR_BODY)
+  })
+
+  // Regression #1135: Elysia 1.4.32 applies schema defaults to Bun's
+  // non-configurable request.params when served through Bun.serve, throwing
+  // 500 on every route with a numeric path param. `app.handle()` bypasses that
+  // adapter path, so this case must start a real listener and use fetch.
+  // https://github.com/NIAEFEUP/tts/issues/1135
+  describe('regression #1135', () => {
+    const { app: servedApp } = createCatalogApp()
+    let baseUrl = ''
+
+    beforeAll(() => {
+      servedApp.listen(0)
+      baseUrl = `http://localhost:${servedApp.server!.port}`
+    })
+
+    afterAll(() => {
+      servedApp.stop()
+    })
+
+    it('regression #1135: serves a numeric path param through Bun.serve', async () => {
+      const response = await fetch(`${baseUrl}/v1/courses/22841/occurrences?year=2025`, {
+        headers: { cookie: `session=${TEST_SESSION_TOKEN}` },
+      })
+
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as Array<{ id: number; acronym: string }>
+      expect(body.map(({ id, acronym }) => ({ id, acronym }))).toEqual([
+        { id: 587177, acronym: 'BD' },
+        { id: 587179, acronym: 'COMP' },
+      ])
+    })
+
+    it('regression #1135: rejects a non-numeric path param with 422', async () => {
+      const response = await fetch(`${baseUrl}/v1/courses/not-a-number/occurrences?year=2025`, {
+        headers: { cookie: `session=${TEST_SESSION_TOKEN}` },
+      })
+
+      expect(response.status).toBe(422)
+      expect(await response.json()).toEqual(VALIDATION_ERROR_BODY)
+    })
   })
 })

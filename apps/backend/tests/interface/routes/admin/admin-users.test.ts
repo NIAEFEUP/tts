@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 
 import type { AdminUser, AdminUserRepository } from '@/domain/ports/admin-user.repository'
 import { FORBIDDEN_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY } from '../support/http-test-utils'
+import { TEST_SESSION_TOKEN } from '../support/auth-test-utils'
 import {
   createAdminUsersApp,
   createFakeAdminRepository,
@@ -572,6 +573,64 @@ describe('admin user routes', () => {
         code: 'occurrence-not-found',
       })
       expect(store.changes).toHaveLength(0)
+    })
+  })
+
+  // Regression #1135: Elysia 1.4.32 applies schema defaults to Bun's
+  // non-configurable request.params when served through Bun.serve, throwing
+  // 500 on every route with a numeric path param. `app.handle()` bypasses that
+  // adapter path, so these cases must start a real listener and use fetch.
+  // https://github.com/NIAEFEUP/tts/issues/1135
+  describe('regression #1135', () => {
+    let servedApp: ReturnType<typeof createAdminUsersApp>['app']
+    let baseUrl = ''
+    let store: ReturnType<typeof createAdminUsersApp>['store']
+
+    beforeAll(() => {
+      const created = createAdminUsersApp({ users: fixtureUsersWithAdminTarget() })
+      servedApp = created.app
+      store = created.store
+      servedApp.listen(0)
+      baseUrl = `http://localhost:${servedApp.server!.port}`
+    })
+
+    afterAll(() => {
+      servedApp.stop()
+    })
+
+    it('regression #1135: grants and revokes course and occurrence scopes through Bun.serve', async () => {
+      const headers = { cookie: `session=${TEST_SESSION_TOKEN}` }
+      const paths = [
+        courseScopePath('202300001', 22841),
+        courseScopePath('202300001', 22841),
+        occurrenceScopePath('202300001', 587177, 2025),
+        occurrenceScopePath('202300001', 587177, 2025),
+      ]
+      const methods = ['PUT', 'DELETE', 'PUT', 'DELETE'] as const
+
+      for (const [index, path] of paths.entries()) {
+        const response = await fetch(`${baseUrl}${path}`, { method: methods[index], headers })
+        expect(response.status).toBe(204)
+      }
+
+      expect(store.courseScopes).toEqual({})
+      expect(store.occurrenceScopes).toEqual({})
+      expect(store.changes.map((change) => change.kind)).toEqual([
+        'COURSE_SCOPE',
+        'COURSE_SCOPE',
+        'OCCURRENCE_SCOPE',
+        'OCCURRENCE_SCOPE',
+      ])
+    })
+
+    it('regression #1135: rejects a non-numeric path param with 422', async () => {
+      const response = await fetch(`${baseUrl}${courseScopePath('202300001', 22841).replace('22841', 'abc')}`, {
+        method: 'PUT',
+        headers: { cookie: `session=${TEST_SESSION_TOKEN}` },
+      })
+
+      expect(response.status).toBe(422)
+      expect(await response.json()).toEqual(VALIDATION_ERROR_BODY)
     })
   })
 })
