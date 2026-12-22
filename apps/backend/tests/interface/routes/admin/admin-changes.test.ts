@@ -152,6 +152,11 @@ describe('admin changes routes', () => {
             kind: 'COURSE_SCOPE',
             action: 'GRANT',
             courseId: 22841,
+            course: {
+              id: 22841,
+              acronym: 'L.EIC',
+              name: 'Licenciatura em Engenharia Informática e Computação',
+            },
             createdAt: createdAt(3).toISOString(),
           },
           {
@@ -169,6 +174,40 @@ describe('admin changes routes', () => {
         total: 5,
         totalPages: 1,
       })
+    })
+
+    it('returns a null course label for missing catalog courses without adding course fields to roles', async () => {
+      const { get } = createAdminUsersApp({
+        users: fixtureUsers(),
+        changes: [
+          ...fixtureChanges(),
+          {
+            id: 'change-missing-course',
+            userId: BOB_ID,
+            changedById: ACTOR_ID,
+            kind: 'COURSE_SCOPE',
+            action: 'REVOKE',
+            courseId: 999999999,
+            createdAt: createdAt(6),
+          },
+        ],
+      })
+
+      const result = await get(PATH)
+
+      expect(result.status).toBe(200)
+      const changes = (result.body as { changes: Array<Record<string, unknown>> }).changes
+      expect(changes.find((change) => change.id === 'change-missing-course')).toEqual({
+        id: 'change-missing-course',
+        user: BOB,
+        changedBy: ACTOR,
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: 999999999,
+        course: null,
+        createdAt: createdAt(6).toISOString(),
+      })
+      expect(changes.find((change) => change.id === 'change-role-old')).not.toHaveProperty('course')
     })
 
     it('forwards userId, changedById, kind and action filters', async () => {
