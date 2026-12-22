@@ -25,19 +25,29 @@ type UserAdminChangeResponseBase = {
   createdAt: string
 }
 
+export type RoleAdminChangeResponse = UserAdminChangeResponseBase & {
+  kind: 'ROLE'
+  fromRole: UserRole
+  toRole: UserRole
+}
+
+export type CourseScopeAdminChangeResponse = UserAdminChangeResponseBase & {
+  kind: 'COURSE_SCOPE'
+  action: UserAdminChangeAction
+  courseId: number
+}
+
+export type OccurrenceScopeAdminChangeResponse = UserAdminChangeResponseBase & {
+  kind: 'OCCURRENCE_SCOPE'
+  action: UserAdminChangeAction
+  occurrenceId: number
+  occurrenceYear: number
+}
+
 export type UserAdminChangeResponse =
-  | (UserAdminChangeResponseBase & { kind: 'ROLE'; fromRole: UserRole; toRole: UserRole })
-  | (UserAdminChangeResponseBase & {
-      kind: 'COURSE_SCOPE'
-      action: UserAdminChangeAction
-      courseId: number
-    })
-  | (UserAdminChangeResponseBase & {
-      kind: 'OCCURRENCE_SCOPE'
-      action: UserAdminChangeAction
-      occurrenceId: number
-      occurrenceYear: number
-    })
+  | RoleAdminChangeResponse
+  | CourseScopeAdminChangeResponse
+  | OccurrenceScopeAdminChangeResponse
 
 export function toAdminUserResponse(user: AdminUser): AdminUserResponse {
   return {

@@ -2447,7 +2447,23 @@ Optional filters:
       "kind": "COURSE_SCOPE",
       "action": "GRANT",
       "courseId": 22841,
+      "course": {
+        "id": 22841,
+        "acronym": "L.EIC",
+        "name": "Licenciatura em Engenharia Informática e Computação"
+      },
       "createdAt": "2026-12-20T17:10:00.000Z"
+    },
+    {
+      "id": "2b8a7c88-9c47-4f7f-af62-6b7b8c5a3d4e",
+      "user": { "id": "202300999", "name": "Alice Ferreira" },
+      "changedBy": { "id": "202600000", "name": "Francisca Vilares Portugal" },
+      "kind": "OCCURRENCE_SCOPE",
+      "action": "REVOKE",
+      "occurrenceId": 587177,
+      "occurrenceYear": 2025,
+      "occurrence": { "id": 587177, "year": 2025, "acronym": "BD", "name": "Bases de Dados" },
+      "createdAt": "2026-12-20T17:09:00.000Z"
     }
   ],
   "page": 1,
@@ -2457,9 +2473,17 @@ Optional filters:
 }
 ```
 
-`ROLE` entries have `fromRole`/`toRole`; `COURSE_SCOPE` entries have `action`
-and `courseId`; `OCCURRENCE_SCOPE` entries have `action`, `occurrenceId` and
-`occurrenceYear`.
+`ROLE` entries have `fromRole`/`toRole`; `COURSE_SCOPE` entries have `action`,
+`courseId` and a nullable `course`; `OCCURRENCE_SCOPE` entries have `action`,
+`occurrenceId`, `occurrenceYear` and a nullable `occurrence`.
+
+The existing numeric IDs are always present. `course` and `occurrence` are
+resolved from the current catalog at read time (not snapshotted on the audit
+row): `course` comes from `Course.id` and `occurrence` from the composite
+`(occurrenceId, occurrenceYear)` pair joined with its `CourseUnit` acronym/name.
+If the referenced catalog row no longer exists, the relevant nested field is
+`null` while the audit entry is still returned with `200`. `ROLE` entries have
+neither field.
 
 | Status | Code               | When                                                  |
 | ------ | ------------------ | ----------------------------------------------------- |

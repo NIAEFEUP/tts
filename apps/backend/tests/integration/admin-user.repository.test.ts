@@ -49,7 +49,9 @@ describeDb('admin user repository against the database', () => {
     admins: createAdminRepository({ db }),
   })
   let seedCourseId = 0
+  let seedCourse = { id: 0, acronym: '', name: '' }
   let seedOccurrence = { id: 0, year: 0 }
+  let seedOccurrenceLabel = { id: 0, year: 0, acronym: '', name: '' }
 
   async function removeTestRoleChanges() {
     await db.orm.public.UserAdminChange.where((change) => change.userId.in(TEST_IDS)).deleteAll()
@@ -72,6 +74,18 @@ describeDb('admin user repository against the database', () => {
     if (!occurrence) throw new Error('Run `bun run db:seed:demo` before the database tests')
     seedCourseId = occurrence.courseId
     seedOccurrence = { id: occurrence.id, year: occurrence.year }
+    const course = await db.orm.public.Course.where({ id: seedCourseId }).select('id', 'acronym', 'name').first()
+    if (!course) throw new Error(`Seeded course ${seedCourseId} not found`)
+    seedCourse = course
+
+    const unit = await db.orm.public.CourseUnit.where({ id: occurrence.courseUnitId }).select('acronym', 'name').first()
+    if (!unit) throw new Error(`Seeded course unit ${occurrence.courseUnitId} not found`)
+    seedOccurrenceLabel = {
+      id: seedOccurrence.id,
+      year: seedOccurrence.year,
+      acronym: unit.acronym,
+      name: unit.name,
+    }
 
     await removeTestData()
     await db.orm.public.User.createAll([
@@ -558,6 +572,7 @@ describeDb('admin user repository against the database', () => {
         action: 'REVOKE',
         occurrenceId: seedOccurrence.id,
         occurrenceYear: seedOccurrence.year,
+        occurrence: seedOccurrenceLabel,
         createdAt: new Date('2099-01-02T00:00:00Z'),
       },
       {
@@ -567,6 +582,7 @@ describeDb('admin user repository against the database', () => {
         kind: 'COURSE_SCOPE',
         action: 'GRANT',
         courseId: seedCourseId,
+        course: { id: seedCourse.id, acronym: seedCourse.acronym, name: seedCourse.name },
         createdAt: new Date('2099-01-02T00:00:00Z'),
       },
       {
@@ -591,6 +607,138 @@ describeDb('admin user repository against the database', () => {
     const secondPage = await adminUsers.listAllChanges({ page: 2, pageSize: 1, userId: TARGET_ID })
     expect(secondPage.changes.map((change) => change.id)).toEqual(['global-old-role'])
     expect(secondPage).toMatchObject({ page: 2, pageSize: 1, total: 2, totalPages: 2 })
+  })
+
+  it('resolves course labels for global course changes and null for missing courses', async () => {
+    await db.orm.public.UserAdminChange.createAll([
+      {
+        id: 'global-course-known',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        createdAt: Temporal.Instant.from('2099-03-01T00:00:00Z'),
+      },
+      {
+        id: 'global-course-missing',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: 999999999,
+        createdAt: Temporal.Instant.from('2099-03-02T00:00:00Z'),
+      },
+    ])
+
+    const page = await adminUsers.listAllChanges({
+      page: 1,
+      pageSize: 20,
+      userId: TARGET_ID,
+      kind: ['COURSE_SCOPE'],
+    })
+
+    expect(page.changes).toEqual([
+      {
+        id: 'global-course-missing',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'COURSE_SCOPE',
+        action: 'REVOKE',
+        courseId: 999999999,
+        course: null,
+        createdAt: new Date('2099-03-02T00:00:00Z'),
+      },
+      {
+        id: 'global-course-known',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'COURSE_SCOPE',
+        action: 'GRANT',
+        courseId: seedCourseId,
+        course: { id: seedCourse.id, acronym: seedCourse.acronym, name: seedCourse.name },
+        createdAt: new Date('2099-03-01T00:00:00Z'),
+      },
+    ])
+  })
+
+  it('resolves occurrence labels by composite key and null for missing pairs', async () => {
+    const wrongYear = seedOccurrence.year + 50
+    await db.orm.public.UserAdminChange.createAll([
+      {
+        id: 'global-occurrence-known',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        createdAt: Temporal.Instant.from('2099-04-01T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-wrong-year',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: wrongYear,
+        createdAt: Temporal.Instant.from('2099-04-02T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-missing',
+        userId: TARGET_ID,
+        changedById: ACTOR_ID,
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 999999999,
+        occurrenceYear: seedOccurrence.year,
+        createdAt: Temporal.Instant.from('2099-04-03T00:00:00Z'),
+      },
+    ])
+
+    const page = await adminUsers.listAllChanges({
+      page: 1,
+      pageSize: 20,
+      userId: TARGET_ID,
+      kind: ['OCCURRENCE_SCOPE'],
+    })
+
+    expect(page.changes).toEqual([
+      {
+        id: 'global-occurrence-missing',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: 999999999,
+        occurrenceYear: seedOccurrence.year,
+        occurrence: null,
+        createdAt: new Date('2099-04-03T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-wrong-year',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'REVOKE',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: wrongYear,
+        occurrence: null,
+        createdAt: new Date('2099-04-02T00:00:00Z'),
+      },
+      {
+        id: 'global-occurrence-known',
+        user: { id: TARGET_ID, name: 'DB Role Target' },
+        changedBy: { id: ACTOR_ID, name: 'DB Role Actor' },
+        kind: 'OCCURRENCE_SCOPE',
+        action: 'GRANT',
+        occurrenceId: seedOccurrence.id,
+        occurrenceYear: seedOccurrence.year,
+        occurrence: seedOccurrenceLabel,
+        createdAt: new Date('2099-04-01T00:00:00Z'),
+      },
+    ])
   })
 
   it('filters global changes by user, actor, kind and action individually and combined', async () => {
