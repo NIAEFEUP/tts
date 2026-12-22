@@ -1,4 +1,4 @@
-import type { ClassInfo, CourseInfo } from '@/@types'
+import type { ClassInfo, CourseInfo, CreateRequestData } from '@/@types'
 import { client } from '@/api/client'
 import occurrenceService from '@/api/services/occurrenceService'
 
@@ -191,8 +191,85 @@ const getMyExchanges = async ({
   }
 }
 
+export type CreateExchangeBody = Parameters<typeof client.v1.exchanges.post>[0]
+export type CreateExchangeResult = NonNullable<Awaited<ReturnType<typeof client.v1.exchanges.post>>['data']>
+export type DirectExchangeMoveInput = Extract<CreateExchangeBody, { type: 'DIRECT' }>['items'][number]
+
+export const buildDirectExchangeItems = (requests: Iterable<CreateRequestData>): DirectExchangeMoveInput[] => {
+  const entries = Array.from(requests)
+
+  if (entries.length === 0) {
+    throw new Error('Seleciona pelo menos uma unidade curricular para submeter a troca.')
+  }
+
+  const items: DirectExchangeMoveInput[] = []
+  let targetUserId: string | null = null
+
+  for (const request of entries) {
+    const { occurrenceId, occurrenceYear, fromClassId, toClassId, other_student } = request
+    const studentId = other_student?.userId?.trim()
+
+    if (!studentId) {
+      throw new Error('Seleciona um estudante válido para todas as unidades curriculares.')
+    }
+
+    if (!Number.isInteger(occurrenceId) || !Number.isInteger(occurrenceYear)) {
+      throw new Error('Faltam dados da unidade curricular selecionada.')
+    }
+
+    if (!Number.isInteger(fromClassId) || !Number.isInteger(toClassId)) {
+      throw new Error('Seleciona a turma de origem e a turma de destino em todas as unidades curriculares.')
+    }
+
+    if (fromClassId === toClassId) {
+      throw new Error('A turma de origem e a turma de destino têm de ser diferentes.')
+    }
+
+    if (targetUserId === null) {
+      targetUserId = studentId
+    } else if (targetUserId !== studentId) {
+      throw new Error('Uma troca direta tem de ser realizada com o mesmo estudante em todas as unidades curriculares.')
+    }
+
+    items.push(
+      {
+        occurrenceId,
+        occurrenceYear,
+        fromClassId,
+        toClassId,
+      },
+      {
+        userId: studentId,
+        occurrenceId,
+        occurrenceYear,
+        fromClassId: toClassId,
+        toClassId: fromClassId,
+      },
+    )
+  }
+
+  if (items.length < 2) {
+    throw new Error('Uma troca direta tem de incluir os movimentos dos dois estudantes.')
+  }
+
+  return items
+}
+
+const createExchange = async (
+  body: CreateExchangeBody,
+  { replace = false }: { replace?: boolean } = {},
+): Promise<CreateExchangeResult> => {
+  const { data, error } = await client.v1.exchanges.post(body, {
+    query: replace ? { replace: 'true' } : undefined,
+  })
+
+  if (error) throw error
+  return data
+}
+
 const exchangeService = {
   getMyExchanges,
+  createExchange,
 }
 
 export default exchangeService
