@@ -136,6 +136,7 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
                 participant_name={participant.name}
                 participant_nmec={participant.nmec}
                 showTreatButton={true}
+                canEmail={!exchangeState.detailUnavailable}
               />
             ))}
           </div>
@@ -159,6 +160,7 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
           cycleId={exchangeState.cycleId}
           showTreatButton={false}
           canDecide={canDecide}
+          canEmail={!exchangeState.detailUnavailable}
           onStateChange={(update) =>
             setExchangeState((prev) => ({
               ...prev,

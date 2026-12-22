@@ -4,6 +4,7 @@ import type { AdminExchangeMove } from '../../../../api/services/adminExchangeVi
 import { Person } from './Person'
 import { AdminPreviewSchedule } from '../AdminPreviewSchedule'
 import { AdminSendEmail } from '../AdminSendEmail'
+import { Button } from '../../../ui/new/button'
 import useStudentsSchedule from '../../../../hooks/admin/useStudentsSchedule'
 import { TreatExchangeButton } from './TreatExchangeButton'
 import { listEmailExchanges } from '../../../../utils/mail'
@@ -13,9 +14,16 @@ type Props = {
   participant_name: string
   exchanges: Array<AdminExchangeMove>
   showTreatButton?: boolean
+  canEmail?: boolean
 }
 
-export const PersonExchanges = ({ exchanges, participant_name, participant_nmec, showTreatButton = false }: Props) => {
+export const PersonExchanges = ({
+  exchanges,
+  participant_name,
+  participant_nmec,
+  showTreatButton = false,
+  canEmail = true,
+}: Props) => {
   const { schedule } = useStudentsSchedule(participant_nmec)
   const courseIds = exchanges.flatMap((move) => (move.course ? [move.course.course] : []))
   const courseInfo = exchanges.flatMap((move) =>
@@ -62,20 +70,26 @@ export const PersonExchanges = ({ exchanges, participant_name, participant_nmec,
             courseInfo={courseInfo}
           />
         )}
-        <AdminSendEmail
-          nmec={participant_nmec}
-          subject="Pedido de troca de turmas"
-          message={listEmailExchanges(
-            exchanges.map((option) => ({
-              participant_nmec: option.userId,
-              participant_name: option.userName,
-              goes_from: option.fromClass?.name ?? 'N/A',
-              goes_to: option.toClass?.name ?? 'N/A',
-              course_acronym: option.course?.acronym ?? `#${option.occurrenceId}`,
-            })),
-          )}
-          onClick={async () => {}} //no action needed here
-        />
+        {canEmail ? (
+          <AdminSendEmail
+            nmec={participant_nmec}
+            subject="Pedido de troca de turmas"
+            message={listEmailExchanges(
+              exchanges.map((option) => ({
+                participant_nmec: option.userId,
+                participant_name: option.userName,
+                goes_from: option.fromClass?.name ?? 'N/A',
+                goes_to: option.toClass?.name ?? 'N/A',
+                course_acronym: option.course?.acronym ?? `#${option.occurrenceId}`,
+              })),
+            )}
+            onClick={async () => {}} //no action needed here
+          />
+        ) : (
+          <Button variant="primary" size="md" disabled title="Disponível quando os detalhes da troca carregarem.">
+            Email
+          </Button>
+        )}
       </div>
     </div>
   )

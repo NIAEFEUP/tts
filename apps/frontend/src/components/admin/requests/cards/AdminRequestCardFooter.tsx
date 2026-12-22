@@ -34,6 +34,7 @@ type Props = {
   cycleId?: string | null
   showTreatButton?: boolean
   canDecide?: boolean
+  canEmail?: boolean
   onStateChange?: (update: AdminStateUpdate) => void
   courseId: Array<number>
   courseInfo?: Array<CourseInfo>
@@ -96,6 +97,7 @@ export const AdminRequestCardFooter = ({
   cycleId,
   showTreatButton = true,
   canDecide = true,
+  canEmail = true,
   onStateChange,
   courseId,
   courseInfo,
@@ -161,17 +163,23 @@ export const AdminRequestCardFooter = ({
             />
           ))}
 
-        <AdminSendEmail
-          nmec={nmecs}
-          requestType={requestType} // <-- Passed in from main branch requirements
-          subject={
-            requestType === AdminRequestType.DIRECT_EXCHANGE || requestType === AdminRequestType.URGENT_EXCHANGE
-              ? 'Pedido de troca de turma'
-              : 'Pedido de Inscrição em Unidades Curriculares'
-          }
-          message={exchangeMessage}
-          onClick={() => runDecision('awaiting-information')}
-        />
+        {canEmail ? (
+          <AdminSendEmail
+            nmec={nmecs}
+            requestType={requestType} // <-- Passed in from main branch requirements
+            subject={
+              requestType === AdminRequestType.DIRECT_EXCHANGE || requestType === AdminRequestType.URGENT_EXCHANGE
+                ? 'Pedido de troca de turma'
+                : 'Pedido de Inscrição em Unidades Curriculares'
+            }
+            message={exchangeMessage}
+            onClick={() => runDecision('awaiting-information')}
+          />
+        ) : (
+          <Button variant="primary" size="md" disabled title="Disponível quando os detalhes da troca carregarem.">
+            Email
+          </Button>
+        )}
       </CardFooter>
     </>
   )
