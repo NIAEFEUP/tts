@@ -1,9 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import type { AdminChangeKind } from '../../../api/services/adminService'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminChanges from '../../../hooks/admin/useAdminChanges'
 import { Avatar } from '../../ui/new/avatar'
 import { Button } from '../../ui/new/button'
+import { Menu } from '../../ui/new/menu'
 import { Spinner } from '../../ui/new/spinner'
 import { AdminPagination } from '../AdminPagination'
 import { ChangeSummary } from '../changes/ChangeSummary'
@@ -11,94 +13,42 @@ import { formatAdminChangeTimestamp } from '../changes/formatAdminChangeTimestam
 
 const PAGE_SIZE = 20
 
-const KIND_OPTIONS = [
+const KIND_FILTERS = [
   { value: 'all', label: 'Todas' },
   { value: 'role', label: 'Funções' },
   { value: 'scopes', label: 'Escopos' },
 ] as const
 
-const ACTION_OPTIONS = [
-  { value: 'all', label: 'Todas' },
-  { value: 'GRANT', label: 'Concessões' },
-  { value: 'REVOKE', label: 'Revogações' },
-] as const
+type ActivityFilter = (typeof KIND_FILTERS)[number]['value']
 
-type KindFilter = (typeof KIND_OPTIONS)[number]['value']
-type ActionFilter = (typeof ACTION_OPTIONS)[number]['value']
-
-type SegmentedFilterProps<T extends string> = {
-  label: string
-  value: T
-  options: readonly { value: T; label: string }[]
-  onChange: (value: T) => void
-}
-
-function SegmentedFilter<T extends string>({ label, value, options, onChange }: SegmentedFilterProps<T>) {
-  const labelId = useId()
-
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span id={labelId} className="px-1 text-xs font-medium text-muted-foreground">
-        {label}
-      </span>
-      <div
-        role="group"
-        aria-labelledby={labelId}
-        className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-foreground/2 p-1"
-      >
-        {options.map((option) => {
-          const selected = option.value === value
-          return (
-            <Button
-              key={option.value}
-              variant={selected ? 'primary' : 'ghost'}
-              size="sm"
-              aria-pressed={selected}
-              onClick={() => onChange(option.value)}
-              className="w-full min-w-0 px-2 text-xs sm:text-sm"
-            >
-              {option.label}
-            </Button>
-          )
-        })}
-      </div>
-    </div>
-  )
+const FILTER_TRIGGER_LABELS: Record<ActivityFilter, string> = {
+  all: 'Todas as alterações',
+  role: 'Funções',
+  scopes: 'Escopos',
 }
 
 export const AdminActivityView = () => {
   const [page, setPage] = useState(1)
-  const [kind, setKind] = useState<KindFilter>('all')
-  const [action, setAction] = useState<ActionFilter>('all')
+  const [filter, setFilter] = useState<ActivityFilter>('all')
 
   const selectedKinds: AdminChangeKind[] | undefined =
-    kind === 'role' ? ['ROLE'] : kind === 'scopes' ? ['COURSE_SCOPE', 'OCCURRENCE_SCOPE'] : undefined
-  const selectedAction = kind === 'scopes' && action !== 'all' ? action : undefined
-  const hasActiveFilters = kind !== 'all' || action !== 'all'
+    filter === 'role' ? ['ROLE'] : filter === 'scopes' ? ['COURSE_SCOPE', 'OCCURRENCE_SCOPE'] : undefined
+  const hasActiveFilters = filter !== 'all'
 
   const { changes, total, totalPages, hasData, error, loading, isValidating, mutate } = useAdminChanges({
     page,
     pageSize: PAGE_SIZE,
     kind: selectedKinds,
-    action: selectedAction,
   })
 
-  const handleKindChange = (nextKind: KindFilter) => {
-    if (nextKind === kind) return
-    setKind(nextKind)
-    if (nextKind !== 'scopes') setAction('all')
-    setPage(1)
-  }
-
-  const handleActionChange = (nextAction: ActionFilter) => {
-    if (nextAction === action) return
-    setAction(nextAction)
+  const handleFilterChange = (nextFilter: ActivityFilter) => {
+    if (nextFilter === filter) return
+    setFilter(nextFilter)
     setPage(1)
   }
 
   const clearFilters = () => {
-    setKind('all')
-    setAction('all')
+    setFilter('all')
     setPage(1)
   }
 
@@ -110,23 +60,38 @@ export const AdminActivityView = () => {
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <SegmentedFilter label="Tipo" value={kind} options={KIND_OPTIONS} onChange={handleKindChange} />
-        {kind === 'scopes' && (
-          <SegmentedFilter label="Ação" value={action} options={ACTION_OPTIONS} onChange={handleActionChange} />
-        )}
-      </div>
-
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <p className="flex items-center gap-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
           {isValidating && hasData && <Spinner size="sm" />}
           {hasActiveFilters ? 'Resultados' : 'Atividade recente'}
         </p>
-        {!loading && total > 0 && (
-          <span aria-live="polite" className="text-xs tabular-nums text-muted-foreground">
-            {total}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {!loading && total > 0 && (
+            <span aria-live="polite" className="text-xs tabular-nums text-muted-foreground">
+              {total}
+            </span>
+          )}
+          <Menu>
+            <Menu.Trigger asChild>
+              <Button variant="outline" size="sm" className="gap-1.5">
+                <SlidersHorizontal size={14} className="text-muted-foreground" />
+                <span>{FILTER_TRIGGER_LABELS[filter]}</span>
+                <ChevronDown size={14} className="text-muted-foreground" />
+              </Button>
+            </Menu.Trigger>
+            <Menu.Items className="p-1">
+              <Menu.Section>
+                <Menu.Heading>Tipo</Menu.Heading>
+                {KIND_FILTERS.map((option) => (
+                  <Menu.Item key={option.value} onSelect={() => handleFilterChange(option.value)}>
+                    {option.label}
+                    {filter === option.value && <Check className="ml-auto size-4" />}
+                  </Menu.Item>
+                ))}
+              </Menu.Section>
+            </Menu.Items>
+          </Menu>
+        </div>
       </div>
 
       {loading && changes.length === 0 && (
