@@ -6,10 +6,11 @@ import { ROLE_BADGE_VARIANTS, ROLE_LABELS } from '../users/userRoles'
 type RoleChange = Extract<AdminChange, { kind: 'ROLE' }>
 type CourseScopeChange = Extract<AdminChange, { kind: 'COURSE_SCOPE' }>
 type OccurrenceScopeChange = Extract<AdminChange, { kind: 'OCCURRENCE_SCOPE' }>
+type CourseLabel = NonNullable<CourseScopeChange['course']>
 
 export type ChangeSummaryEntry =
   | Pick<RoleChange, 'kind' | 'fromRole' | 'toRole'>
-  | Pick<CourseScopeChange, 'kind' | 'action' | 'courseId'>
+  | (Pick<CourseScopeChange, 'kind' | 'action' | 'courseId'> & { course?: CourseLabel | null })
   | Pick<OccurrenceScopeChange, 'kind' | 'action' | 'occurrenceId' | 'occurrenceYear'>
 
 const SCOPE_ACTION_LABELS = {
@@ -44,14 +45,22 @@ export const ChangeSummary = ({ change }: Props) => {
   }
 
   if (change.kind === 'COURSE_SCOPE') {
+    const { course } = change
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
         <Badge size="xs" variant={SCOPE_ACTION_BADGE_VARIANTS[change.action]}>
           {SCOPE_ACTION_LABELS[change.action]}
         </Badge>
-        <span>
-          Curso <span className="tabular-nums">{change.courseId}</span>
-        </span>
+        {course ? (
+          <span className="min-w-0">
+            <span className="font-medium">{course.acronym}</span>
+            <span className="text-muted-foreground"> — {course.name}</span>
+          </span>
+        ) : (
+          <span>
+            Curso <span className="tabular-nums">{change.courseId}</span>
+          </span>
+        )}
       </div>
     )
   }
