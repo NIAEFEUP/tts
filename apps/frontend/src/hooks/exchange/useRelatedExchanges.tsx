@@ -14,9 +14,9 @@ export default (draft: CreateRequestData[], enabled: boolean) => {
   const move: DraftMove | null =
     enabled && draft.length === 1
       ? {
-          occurrenceId: request.courseUnitId,
+          occurrenceId: request.occurrenceId,
           acronym: request.courseUnitAcronym,
-          fromClassId: request.classIdRequesterGoesFrom,
+          fromClassId: request.fromClassId,
           toClassName: request.classNameRequesterGoesTo,
         }
       : null
