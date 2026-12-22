@@ -30,17 +30,14 @@ const submitExchangeRequest = async (
   formData.append('replace', replace.toString())
 
   try {
-    const res = await fetch(
-      `${api.BACKEND_URL}/exchange/${isDirectExchange(requests.values()) ? 'direct/' : 'marketplace/'}`,
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'X-CSRFToken': api.getCSRFToken(),
-        },
-        body: formData,
+    const res = await fetch(`${api.BACKEND_URL}/exchange/marketplace/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-CSRFToken': api.getCSRFToken(),
       },
-    )
+      body: formData,
+    })
     return res
   } catch (error) {
     console.error(error)
