@@ -160,7 +160,9 @@ export function createRevalidateExchange(deps: {
     let staleInvalidItems: RevalidatedInvalidItem[] = []
     if (fresh.kind === 'exchange-enrollment-stale') {
       staleInvalidItems = offer.cycle.items
-        .filter((item) => item.userId === fresh.userId && item.fromClassId === fresh.classId)
+        .filter((item) =>
+          fresh.stale.some((missing) => missing.userId === item.userId && missing.classId === item.fromClassId),
+        )
         .map((item) => ({
           userId: item.userId,
           occurrenceId: item.occurrenceId,

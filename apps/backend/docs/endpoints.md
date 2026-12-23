@@ -1677,8 +1677,9 @@ reviews the swap, and the admin panel re-checks before approving it.
 Before reading the stored enrollments, revalidation confirms every participant
 still holds their outgoing class in a fresh Sigarra read (see
 [enrollment freshness](#enrollment-freshness-at-action-time)). A confirmed stale
-move is fed into the invalidation path below: that move becomes `INVALID`, the
-cycle and offer are cancelled, and the response is `200` with `valid: false`. If
+move is fed into the invalidation path below: every confirmed stale move becomes
+`INVALID`, the cycle and offer are cancelled, and the response is `200` with
+`valid: false`. If
 the freshness check cannot complete (`409 schedule-classes-not-found` or
 `503 sigarra-unavailable`), nothing is written and the cycle and offer stay as
 they were.

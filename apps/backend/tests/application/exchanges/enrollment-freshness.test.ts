@@ -103,7 +103,34 @@ describe('verify fresh enrollments use case', () => {
 
     const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
 
-    expect(result).toEqual({ kind: 'exchange-enrollment-stale', userId: STUDENT_A, classId: CLASS_A.id })
+    expect(result).toEqual({
+      kind: 'exchange-enrollment-stale',
+      userId: STUDENT_A,
+      classId: CLASS_A.id,
+      stale: [{ userId: STUDENT_A, classId: CLASS_A.id }],
+    })
+  })
+
+  it('reports every stale class for a participant with multiple moves', async () => {
+    const { verifyFreshEnrollments } = createDeps({
+      fetchEnrollments: async () => [],
+    })
+
+    const result = await verifyFreshEnrollments([
+      { userId: STUDENT_A, classIds: [CLASS_A.id, CLASS_B.id] },
+      { userId: STUDENT_B, classIds: [CLASS_A.id] },
+    ])
+
+    expect(result).toEqual({
+      kind: 'exchange-enrollment-stale',
+      userId: STUDENT_A,
+      classId: CLASS_A.id,
+      stale: [
+        { userId: STUDENT_A, classId: CLASS_A.id },
+        { userId: STUDENT_A, classId: CLASS_B.id },
+        { userId: STUDENT_B, classId: CLASS_A.id },
+      ],
+    })
   })
 
   it('matches classes by occurrence id, year and name, not name alone', async () => {
@@ -114,7 +141,12 @@ describe('verify fresh enrollments use case', () => {
 
     const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
 
-    expect(result).toEqual({ kind: 'exchange-enrollment-stale', userId: STUDENT_A, classId: CLASS_A.id })
+    expect(result).toEqual({
+      kind: 'exchange-enrollment-stale',
+      userId: STUDENT_A,
+      classId: CLASS_A.id,
+      stale: [{ userId: STUDENT_A, classId: CLASS_A.id }],
+    })
   })
 
   it('fails closed when Sigarra returns a class missing from the local catalog', async () => {

@@ -465,6 +465,47 @@ describe('exchange revalidate routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'CANCELLED' })
   })
 
+  it('marks every stale move invalid in a multi-course swap, not only the first', async () => {
+    const { post, store } = revalidateApp({
+      offers: [directSwapOffer()],
+      enrollments: DIRECT_ENROLLMENTS,
+      classes: DIRECT_CLASSES,
+      enrolledClassIds: DIRECT_ENROLLED_CLASS_IDS,
+      scheduleSync: {
+        fetchEnrollments: async (userId) =>
+          userId === TEST_USER.id
+            ? []
+            : [
+                { occurrenceId: 587177, occurrenceYear: 2025, className: 'X2' },
+                {
+                  occurrenceId: OTHER_OCCURRENCE_ID,
+                  occurrenceYear: OTHER_OCCURRENCE_YEAR,
+                  className: 'Y2',
+                },
+              ],
+      },
+    })
+
+    const { status, body } = await post(REVALIDATE_PATH)
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ valid: false, conflicts: [], cycle: { status: 'CANCELLED' } })
+    const items = (body as { cycle: { items: Array<{ userId: string; status: string; statusReason: string }> } }).cycle
+      .items
+    expect(items.map((item) => [item.userId, item.status])).toEqual([
+      [TEST_USER.id, 'INVALID'],
+      [TEST_USER.id, 'INVALID'],
+      [CLAIMER.id, 'CANCELLED'],
+      [CLAIMER.id, 'CANCELLED'],
+    ])
+    expect(
+      items
+        .filter((item) => item.status === 'INVALID')
+        .every((item) => item.statusReason === REVALIDATION_INVALID_REASON),
+    ).toBe(true)
+    expect(store.get('offer-1')).toMatchObject({ status: 'CANCELLED' })
+  })
+
   it('rejects revalidation when Sigarra is unavailable with no writes', async () => {
     const { post, store } = revalidateApp({
       scheduleSync: {

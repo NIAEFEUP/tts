@@ -117,7 +117,12 @@ describe('verify exchange use case', () => {
   })
 
   const freshnessFailures = [
-    { kind: 'exchange-enrollment-stale' as const, userId: CLAIMER_ID, classId: 504 },
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: CLAIMER_ID,
+      classId: 504,
+      stale: [{ userId: CLAIMER_ID, classId: 504 }],
+    },
     { kind: 'sigarra-unavailable' as const, userId: CREATOR_ID },
     {
       kind: 'schedule-classes-not-found' as const,

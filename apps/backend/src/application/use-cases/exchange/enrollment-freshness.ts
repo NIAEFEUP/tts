@@ -7,9 +7,22 @@ export type FreshEnrollmentCheck = {
   classIds: readonly number[]
 }
 
+/** One class a participant no longer holds in Sigarra. */
+export type StaleEnrollment = {
+  userId: string
+  classId: number
+}
+
 /** Why the fresh Sigarra read could not confirm the expected enrollments. */
 export type EnrollmentFreshnessFailure =
-  | { kind: 'exchange-enrollment-stale'; userId: string; classId: number }
+  | {
+      kind: 'exchange-enrollment-stale'
+      /** First stale move, kept for callers that only need the reason. */
+      userId: string
+      classId: number
+      /** Every expected class missing from the fresh Sigarra assignments. */
+      stale: StaleEnrollment[]
+    }
   | { kind: 'schedule-classes-not-found'; userId: string; missing: ScheduleEnrollment[] }
   | { kind: 'sigarra-unavailable'; userId: string }
 
@@ -74,6 +87,7 @@ export function createVerifyFreshEnrollments({
       return loaded
     }
 
+    const stale: StaleEnrollment[] = []
     for (const [userId, required] of requiredByUser) {
       if (required.size === 0) continue
 
@@ -100,8 +114,12 @@ export function createVerifyFreshEnrollments({
       if (missing.length > 0) return { kind: 'schedule-classes-not-found', userId, missing }
 
       for (const classId of required) {
-        if (!freshClassIds.has(classId)) return { kind: 'exchange-enrollment-stale', userId, classId }
+        if (!freshClassIds.has(classId)) stale.push({ userId, classId })
       }
+    }
+
+    if (stale.length > 0) {
+      return { kind: 'exchange-enrollment-stale', ...stale[0]!, stale }
     }
 
     return { kind: 'ok' }

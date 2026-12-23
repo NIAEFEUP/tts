@@ -183,7 +183,12 @@ describe('accept exchange use case', () => {
   })
 
   it('still checks Sigarra for a pending acceptance', async () => {
-    const failure = { kind: 'exchange-enrollment-stale' as const, userId: CREATOR_ID, classId: 501 }
+    const failure = {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: CREATOR_ID,
+      classId: 501,
+      stale: [{ userId: CREATOR_ID, classId: 501 }],
+    }
     const { acceptExchange, acceptCalls } = createDeps({ verifyFreshEnrollments: async () => failure })
 
     expect(await acceptExchange(OFFER_ID, CREATOR_ID)).toEqual(failure)

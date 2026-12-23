@@ -132,7 +132,12 @@ describe('accept admin exchange use case', () => {
   })
 
   const freshnessFailures = [
-    { kind: 'exchange-enrollment-stale' as const, userId: CREATOR_ID, classId: 501 },
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: CREATOR_ID,
+      classId: 501,
+      stale: [{ userId: CREATOR_ID, classId: 501 }],
+    },
     { kind: 'sigarra-unavailable' as const, userId: TARGET_ID },
     {
       kind: 'schedule-classes-not-found' as const,

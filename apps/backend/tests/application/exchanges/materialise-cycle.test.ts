@@ -174,7 +174,12 @@ describe('materialise exchange cycle use case', () => {
   })
 
   const freshnessFailures = [
-    { kind: 'exchange-enrollment-stale' as const, userId: CREATOR_ID, classId: FROM_CLASS_ID },
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: CREATOR_ID,
+      classId: FROM_CLASS_ID,
+      stale: [{ userId: CREATOR_ID, classId: FROM_CLASS_ID }],
+    },
     { kind: 'sigarra-unavailable' as const, userId: SECOND_ID },
     {
       kind: 'schedule-classes-not-found' as const,

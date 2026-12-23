@@ -204,7 +204,12 @@ describe('create direct exchange use case', () => {
   })
 
   const freshnessFailures = [
-    { kind: 'exchange-enrollment-stale' as const, userId: OTHER_ID, classId: 12 },
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: OTHER_ID,
+      classId: 12,
+      stale: [{ userId: OTHER_ID, classId: 12 }],
+    },
     { kind: 'sigarra-unavailable' as const, userId: CREATOR_ID },
     {
       kind: 'schedule-classes-not-found' as const,
