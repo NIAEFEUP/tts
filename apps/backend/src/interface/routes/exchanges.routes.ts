@@ -219,6 +219,10 @@ function toCreateDirectHttpError(failure: CreateDirectExchangeFailure): HttpErro
         `The exchange would give student ${failure.userId} overlapping classes`,
         400,
       )
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      return toFreshnessHttpError(failure)
     case 'duplicate':
       return new HttpError('duplicate-request', 'An identical direct exchange is already pending', 409)
   }
@@ -390,6 +394,10 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
             periods: repositories.exchangePeriodsRepository,
             classes: repositories.classRepository,
             users: repositories.userRepository,
+            verifyFreshEnrollments: createVerifyFreshEnrollments({
+              sync,
+              classes: repositories.classRepository,
+            }),
           })
 
           const result = await createDirectExchange({ creatorId: user.id, items: body.items, replace })
