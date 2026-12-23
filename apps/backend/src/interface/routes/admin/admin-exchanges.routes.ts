@@ -1,11 +1,13 @@
 import { Elysia, status } from 'elysia'
 
+import { createAcceptAdminExchange } from '@/application/use-cases/exchange/accept-admin-exchange'
+import type { AcceptAdminExchangeResult } from '@/application/use-cases/exchange/accept-admin-exchange'
 import { createAssignUrgentExchange } from '@/application/use-cases/exchange/assign-urgent-exchange'
 import type { AssignUrgentExchangeFailure } from '@/application/use-cases/exchange/assign-urgent-exchange'
 import { createVerifyFreshEnrollments } from '@/application/use-cases/exchange/enrollment-freshness'
 import type { AuthUser } from '@/core/auth/user'
 import { isAdmin } from '@/core/auth/user'
-import type { AdminExchangeDecision, AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
+import type { AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
 import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
@@ -59,7 +61,7 @@ function requireAdmin(user: AuthUser | null | undefined): asserts user is AuthUs
 }
 
 /** Turns a cycle decision into its wire form, or the matching HTTP error. */
-function toDecisionResponse(result: AdminExchangeDecision, id: string) {
+function toDecisionResponse(result: AcceptAdminExchangeResult, id: string) {
   switch (result.kind) {
     case 'ok':
       return serializeCycle(result.cycle)
@@ -77,6 +79,10 @@ function toDecisionResponse(result: AdminExchangeDecision, id: string) {
       const moves = result.items.map((item) => `${item.userId}:${item.occurrenceId}/${item.occurrenceYear}`).join(', ')
       throw new HttpError('invalid-items', `Exchange ${id} has moves that are no longer valid: ${moves}`, 409)
     }
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      throw toFreshnessHttpError(result)
   }
 }
 
@@ -202,7 +208,14 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
       async ({ repositories, user, params, query }) => {
         requireAdmin(user)
 
-        const result = await repositories.adminExchangeRepository.acceptForAdmin(user.id, params.id, query.cycleId)
+        const acceptAdminExchange = createAcceptAdminExchange({
+          adminExchanges: repositories.adminExchangeRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
+        })
+        const result = await acceptAdminExchange(user.id, params.id, query.cycleId)
         return toDecisionResponse(result, params.id)
       },
       {
@@ -214,6 +227,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           403: 'ApiError',
           404: 'ApiError',
           409: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['admin'], summary: 'Approve an exchange cycle after revalidating every move' },
       },

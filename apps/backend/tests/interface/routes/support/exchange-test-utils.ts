@@ -2,6 +2,7 @@ import type { AuthUser, UserRole } from '@/core/auth/user'
 import type {
   AdminExchangeCycleSummary,
   AdminExchangeDecision,
+  AdminExchangeDecisionTarget,
   AdminExchangeFilters,
   AdminExchangeListItem,
   AdminExchangePage,
@@ -594,6 +595,7 @@ export type AdminExchangeAppOptions = ExchangesAppOptions & {
   /** Fallback decision for any offer id not named in `decisions`. */
   decision?: AdminExchangeDecision
   decisions?: Record<string, AdminExchangeDecision>
+  decisionTarget?: AdminExchangeDecisionTarget
   assignmentTarget?: AdminUrgentAssignmentTarget
 }
 
@@ -604,6 +606,7 @@ export function createAdminExchangesApp({
   marketplacePage = ADMIN_MARKETPLACE_PAGE,
   decision = { kind: 'not-found' },
   decisions = {},
+  decisionTarget = { kind: 'ok', cycleId: 'cycle-reviewed', items: [] },
   assignmentTarget = { kind: 'ok' },
   sessionUser = { ...ADMIN, role },
   ...options
@@ -618,8 +621,16 @@ export function createAdminExchangesApp({
       offerId: string
       expectedCycleId?: string
     }>
+    decisionTargets: Array<{ adminUserId: string; offerId: string }>
     assignmentTargets: Array<{ adminUserId: string; offerId: string }>
-  } = { list: [], statistics: [], marketplace: [], decisions: [], assignmentTargets: [] }
+  } = {
+    list: [],
+    statistics: [],
+    marketplace: [],
+    decisions: [],
+    decisionTargets: [],
+    assignmentTargets: [],
+  }
 
   const decide = (action: AdminDecisionAction, adminUserId: string, offerId: string, expectedCycleId?: string) => {
     calls.decisions.push({ action, adminUserId, offerId, expectedCycleId })
@@ -639,8 +650,9 @@ export function createAdminExchangesApp({
       calls.marketplace.push({ adminUserId, filters })
       return structuredClone(marketplacePage)
     },
-    async resolveDecisionTarget() {
-      return { kind: 'not-found' }
+    async resolveDecisionTarget(adminUserId, offerId) {
+      calls.decisionTargets.push({ adminUserId, offerId })
+      return structuredClone(decisionTarget)
     },
     async acceptForAdmin(adminUserId, offerId, expectedCycleId) {
       return decide('accept', adminUserId, offerId, expectedCycleId)

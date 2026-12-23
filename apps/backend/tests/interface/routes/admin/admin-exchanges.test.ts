@@ -166,6 +166,31 @@ describe('admin exchanges routes', () => {
 
   describe('POST cycle decisions', () => {
     const cycle = buildClaimedOffer().cycle!
+    const FRESH_CREATOR: ScheduleEnrollment = {
+      occurrenceId: 587177,
+      occurrenceYear: 2025,
+      className: FROM_CLASS_NAME,
+    }
+    const approvalTarget = {
+      kind: 'ok' as const,
+      cycleId: 'cycle-reviewed',
+      items: [
+        {
+          userId: ADMIN.id,
+          occurrenceId: 587177,
+          occurrenceYear: 2025,
+          fromClassId: FROM_CLASS_ID,
+          toClassId: TO_CLASS_ID,
+        },
+        {
+          userId: CLAIMER.id,
+          occurrenceId: 587177,
+          occurrenceYear: 2025,
+          fromClassId: TO_CLASS_ID,
+          toClassId: FROM_CLASS_ID,
+        },
+      ],
+    }
 
     for (const action of ['accept', 'reject', 'awaiting-information'] as const) {
       it(`returns the cycle touched by ${action}`, async () => {
@@ -207,6 +232,71 @@ describe('admin exchanges routes', () => {
         expect(errorCode(body)).toBe(code)
       })
     }
+
+    it('rejects approval when a participant no longer holds their class in Sigarra with no writes', async () => {
+      const app = createAdminExchangesApp({
+        decisionTarget: approvalTarget,
+        scheduleSync: {
+          fetchEnrollments: async (userId) => (userId === ADMIN.id ? [FRESH_CREATOR] : []),
+        },
+      })
+
+      const { status, body } = await app.post(decisionPath('accept', 'offer-stale'))
+
+      expect(status).toBe(409)
+      expect(errorCode(body)).toBe('exchange-enrollment-stale')
+      expect(app.calls.decisions).toEqual([])
+      expect(app.calls.decisionTargets).toEqual([{ adminUserId: ADMIN.id, offerId: 'offer-stale' }])
+    })
+
+    it('rejects approval when Sigarra is unavailable with no writes', async () => {
+      const app = createAdminExchangesApp({
+        decisionTarget: approvalTarget,
+        scheduleSync: {
+          fetchEnrollments: async () => {
+            throw new Error('Sigarra is down')
+          },
+        },
+      })
+
+      const { status, body } = await app.post(decisionPath('accept', 'offer-unavailable'))
+
+      expect(status).toBe(503)
+      expect(errorCode(body)).toBe('sigarra-unavailable')
+      expect(app.calls.decisions).toEqual([])
+    })
+
+    it('rejects approval when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+      const app = createAdminExchangesApp({
+        decisionTarget: approvalTarget,
+        scheduleSync: {
+          fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+        },
+      })
+
+      const { status, body } = await app.post(decisionPath('accept', 'offer-missing-class'))
+
+      expect(status).toBe(409)
+      expect(errorCode(body)).toBe('schedule-classes-not-found')
+      expect(app.calls.decisions).toEqual([])
+    })
+
+    it('returns target failures without reading Sigarra or approving', async () => {
+      const app = createAdminExchangesApp({
+        decisionTarget: { kind: 'forbidden' },
+        scheduleSync: {
+          fetchEnrollments: async () => {
+            throw new Error('Sigarra should not be called')
+          },
+        },
+      })
+
+      const { status, body } = await app.post(decisionPath('accept', 'offer-forbidden'))
+
+      expect(status).toBe(403)
+      expect(errorCode(body)).toBe('forbidden')
+      expect(app.calls.decisions).toEqual([])
+    })
 
     it('answers 403 to a signed-in non-admin and changes nothing', async () => {
       const app = createAdminExchangesApp({ role: 'USER', decision: { kind: 'ok', cycle } })
