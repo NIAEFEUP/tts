@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import SessionContext from '../../../contexts/SessionContext'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
@@ -299,6 +299,7 @@ export const AdminUsersView = () => {
   const page = parseListPage(searchParams.get('usersPage'))
   const [searchInput, setSearchInput] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const committedSearchRef = useRef(debouncedSearch)
 
   const updateUsersParams = useCallback(
     (updates: { page?: number }) => {
@@ -321,9 +322,14 @@ export const AdminUsersView = () => {
     const trimmed = searchInput.trim()
     const delay =
       trimmed.length === 0 ? 0 : trimmed.length >= SEARCH_MIN_LENGTH ? SEARCH_DEBOUNCE_MS : SHORT_SEARCH_DELAY_MS
-    const timer = setTimeout(() => setDebouncedSearch(searchInput), delay)
+    const timer = setTimeout(() => {
+      if (searchInput === committedSearchRef.current) return
+      committedSearchRef.current = searchInput
+      setDebouncedSearch(searchInput)
+      updateUsersParams({ page: 1 })
+    }, delay)
     return () => clearTimeout(timer)
-  }, [searchInput])
+  }, [searchInput, updateUsersParams])
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value)
