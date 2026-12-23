@@ -15,8 +15,11 @@ import type {
   NewExchangePeriod,
 } from '@/domain/ports/exchange-period.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
+import type { Setting, SettingsRepository } from '@/domain/ports/settings.repository'
+import type { ActiveTerm } from '@/domain/value-objects/active-term'
 import type { ScheduleSlotDetails, SlotRepository } from '@/domain/ports/slot.repository'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
+import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 import { createFakeSessions } from './auth-test-utils'
@@ -641,6 +644,48 @@ export function createFakeSlotRepository({ classes = CLASSES }: CatalogFixtures 
   }
 }
 
+/** The active term the fake settings repository serves unless a test overrides it. */
+export const ACTIVE_TERM: ActiveTerm = { year: 2026, semester: 1 }
+
+/**
+ * In-memory `SettingsRepository`. Stores rows in `store` (keyed by key) so a
+ * test can assert what was written (including `updatedBy`); starts with
+ * `activeTerm` seeded to `ACTIVE_TERM` unless `activeTerm` is explicitly null.
+ */
+export function createFakeSettingsRepository({
+  activeTerm = ACTIVE_TERM,
+}: {
+  activeTerm?: ActiveTerm | null
+} = {}): SettingsRepository & { store: Map<string, Setting> } {
+  const store = new Map<string, Setting>()
+  if (activeTerm !== null) {
+    store.set('activeTerm', {
+      key: 'activeTerm',
+      value: JSON.stringify(activeTerm),
+      updatedAt: new Date('2026-12-23T00:00:00Z'),
+      updatedBy: null,
+    })
+  }
+
+  return {
+    store,
+    async find(key) {
+      const setting = store.get(key)
+      return setting ? { ...setting } : null
+    },
+    async upsert(input) {
+      const setting: Setting = {
+        key: input.key,
+        value: input.value,
+        updatedAt: new Date(),
+        updatedBy: input.updatedBy,
+      }
+      store.set(input.key, setting)
+      return { ...setting }
+    },
+  }
+}
+
 export function createFakeAdminRepository({
   courseScopes = {},
   occurrenceScopes = {},
@@ -691,6 +736,9 @@ export type CatalogRepositories = CatalogFixtures &
     sessionRepository?: SessionRepository
     exchangePeriodsRepository?: ExchangePeriodsRepository
     adminRepository?: AdminRepository
+    settingsRepository?: SettingsRepository
+    /** Schedule check hook for `POST /v1/admin/config/term/schedules/check`; `null` leaves it unconfigured. */
+    termScheduleCheck?: CheckTermSchedules | null
     /** Lazy class-refresh hook for `GET /v1/occurrences/:id/classes`. */
     classesRefresh?: EnsureOccurrenceClasses
     /** Optional cold-read deadline override for refresh tests. */
@@ -729,6 +777,8 @@ export function createCatalogApp({
   sessionRepository,
   exchangePeriodsRepository,
   adminRepository,
+  settingsRepository,
+  termScheduleCheck,
   classesRefresh,
   classesRefreshWaitMs,
   user,
@@ -753,6 +803,7 @@ export function createCatalogApp({
       slotRepository: slotRepository ?? createFakeSlotRepository(fixtures),
       sessionRepository: sessionRepository ?? createFakeSessions(user),
       exchangePeriodsRepository: exchangePeriodsRepository ?? createFakeExchangePeriodsRepository(fixtures),
+      settingsRepository: settingsRepository ?? createFakeSettingsRepository(),
       adminRepository:
         adminRepository ??
         createFakeAdminRepository({
@@ -764,6 +815,7 @@ export function createCatalogApp({
         }),
     },
     classesRefresh: classesRefresh ?? inertClassesRefresh,
+    checkTermSchedules: termScheduleCheck === undefined ? null : termScheduleCheck,
     classesRefreshWaitMs,
   })
 

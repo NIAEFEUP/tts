@@ -19,6 +19,8 @@ import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarr
 import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { createGetActiveTerm } from '@/application/use-cases/config/active-term'
+import { createCheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
+import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -42,6 +44,8 @@ export type AppDependencies = {
   classesRefresh?: EnsureOccurrenceClasses
   classesRefreshWaitMs?: number
   studentPhotos?: StudentPhotoSource
+  /** `null` explicitly disables the schedule check (tests); omit to build it from credentials. */
+  checkTermSchedules?: CheckTermSchedules | null
 }
 
 /**
@@ -94,6 +98,26 @@ export function createClassesRefresh(
   return createReal(credentials)
 }
 
+/**
+ * Builds the admin term schedule check when a Sigarra service account is
+ * configured. Like `createClassesRefresh`, credentials gate it; without them
+ * the admin route answers 503 instead of pretending the check passed.
+ */
+export function createTermScheduleChecker(
+  credentials: { username: string; password: string },
+  override?: CheckTermSchedules | null,
+  createReal: (credentials: { username: string; password: string }) => CheckTermSchedules = (creds) => {
+    const source = createSigarraCalendarClassSync(creds)
+    const store = createCatalogClassStore({ db })
+    return createCheckTermSchedules({ source, store })
+  },
+): CheckTermSchedules | undefined {
+  if (override === null) return undefined
+  if (override) return override
+  if (!credentials.username || !credentials.password) return undefined
+  return createReal(credentials)
+}
+
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
   const defaults = createRepositories(db)
   const config = dependencies.auth?.config ?? loadAuthConfig()
@@ -123,6 +147,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     enrollments: repositories.enrollmentRepository,
   })
   const classesRefresh = createClassesRefresh(config.devAccount, dependencies.classesRefresh)
+  const checkTermSchedules = createTermScheduleChecker(config.devAccount, dependencies.checkTermSchedules)
   const studentPhotos =
     dependencies.studentPhotos ??
     createSigarraStudentPhotoSource({
@@ -159,6 +184,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
         studentPhotos,
+        checkTermSchedules,
       }),
     )
     .get('/', () => ({ message: 'Hello from tts-be!' }))

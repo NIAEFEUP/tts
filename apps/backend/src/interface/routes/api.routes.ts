@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { healthRoutes } from './health.routes'
+import { configRoutes } from './config.routes'
 import { scheduleRoutes } from './users/schedule.routes'
 import { scheduleRefreshRoutes } from './users/schedule-refresh.routes'
 import { facultyRoutes } from './faculties.routes'
@@ -23,12 +24,14 @@ import { exchangesRoutes } from './exchanges.routes'
 import { adminChangesRoutes } from './admin/admin-changes.routes'
 import { adminScopeRoutes } from './admin/admin.routes'
 import { adminEnrollmentRequestRoutes } from './admin/admin-enrollment-requests.routes'
+import { adminConfigRoutes } from './admin/admin-config.routes'
 import { adminExchangesRoutes } from './admin/admin-exchanges.routes'
 import { adminUsersRoutes } from './admin/admin-users.routes'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
 
 export const createApiRoutes = (
   deps: AuthRoutesDeps & {
@@ -37,10 +40,12 @@ export const createApiRoutes = (
     classesRefresh?: EnsureOccurrenceClasses
     classesRefreshWaitMs?: number
     studentPhotos: StudentPhotoSource
+    checkTermSchedules?: CheckTermSchedules
   },
 ) => {
   return new Elysia()
     .use(healthRoutes)
+    .use(configRoutes)
     .use(facultyRoutes({ sessions: deps.sessions }))
     .use(courseRoutes({ sessions: deps.sessions }))
     .use(courseUnitRoutes({ sessions: deps.sessions }))
@@ -68,6 +73,7 @@ export const createApiRoutes = (
     .use(adminScopeRoutes({ sessions: deps.sessions }))
     .use(adminExchangesRoutes({ sessions: deps.sessions }))
     .use(adminEnrollmentRequestRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
+    .use(adminConfigRoutes({ sessions: deps.sessions, checkTermSchedules: deps.checkTermSchedules }))
     .use(adminUsersRoutes({ sessions: deps.sessions }))
     .use(adminChangesRoutes({ sessions: deps.sessions }))
 }
