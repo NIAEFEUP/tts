@@ -3,6 +3,7 @@ import type {
   ExchangeCycle,
   ExchangeCycleOrigin,
   ExchangeCycleStatus,
+  ExchangeItem,
   ExchangeOfferStatus,
   ExchangeType,
   RevalidatedInvalidItem,
@@ -117,6 +118,23 @@ export type AdminExchangeDecision =
   | { kind: 'cycle-changed'; cycleId: string }
   | { kind: 'invalid-items'; items: RevalidatedInvalidItem[] }
 
+/** One move of the cycle an admin is about to decide. */
+export type AdminExchangeDecisionMove = Pick<
+  ExchangeItem,
+  'userId' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'
+>
+
+/**
+ * The scoped, decidable cycle an admin decision would touch, with its moves.
+ * Used to verify fresh enrollments before the approval transaction writes.
+ */
+export type AdminExchangeDecisionTarget =
+  | { kind: 'ok'; cycleId: string; items: AdminExchangeDecisionMove[] }
+  | { kind: 'not-found' }
+  | { kind: 'forbidden' }
+  | { kind: 'no-pending-cycle' }
+  | { kind: 'not-decidable' }
+
 /**
  * Assignment is checked before the shared materialisation use case is called:
  * scope first, then the offer's type and assignability. The use case repeats
@@ -136,6 +154,11 @@ export type AdminExchangeRepository = {
   findForAdmin(adminUserId: string, filters: AdminExchangeFilters): Promise<AdminExchangePage>
   getStatisticsForAdmin(adminUserId: string): Promise<AdminExchangeStatistics>
   findMarketplaceForAdmin(adminUserId: string, filters: AdminMarketplaceFilters): Promise<AdminMarketplacePage>
+  /**
+   * Validates scope and decidability and returns the live cycle's moves, so
+   * the caller can verify fresh Sigarra enrollments before approving.
+   */
+  resolveDecisionTarget(adminUserId: string, offerId: string): Promise<AdminExchangeDecisionTarget>
   acceptForAdmin(adminUserId: string, offerId: string, expectedCycleId?: string): Promise<AdminExchangeDecision>
   rejectForAdmin(adminUserId: string, offerId: string, expectedCycleId?: string): Promise<AdminExchangeDecision>
   markAwaitingInformationForAdmin(

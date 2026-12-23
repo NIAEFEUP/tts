@@ -4,6 +4,7 @@ import { Temporal } from 'temporal-polyfill'
 import type {
   AdminExchangeCycleSummary,
   AdminExchangeDecision,
+  AdminExchangeDecisionTarget,
   AdminExchangeFilters,
   AdminExchangeListItem,
   AdminExchangePage,
@@ -221,9 +222,7 @@ async function loadScopedDecisionTarget(
   db: DbLike,
   adminUserId: string,
   offerId: string,
-): Promise<
-  { kind: 'not-found' | 'forbidden' | 'no-pending-cycle' | 'not-decidable' } | { kind: 'ok'; cycleId: string }
-> {
+): Promise<AdminExchangeDecisionTarget> {
   const offer = await loadOffer(db, offerId)
   if (!offer) return { kind: 'not-found' }
 
@@ -239,7 +238,17 @@ async function loadScopedDecisionTarget(
 
   if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
   if (!DECIDABLE_ADMIN_STATES.includes(offer.cycle.adminState)) return { kind: 'not-decidable' }
-  return { kind: 'ok', cycleId: offer.cycle.id }
+  return {
+    kind: 'ok',
+    cycleId: offer.cycle.id,
+    items: offer.cycle.items.map(({ userId, occurrenceId, occurrenceYear, fromClassId, toClassId }) => ({
+      userId,
+      occurrenceId,
+      occurrenceYear,
+      fromClassId,
+      toClassId,
+    })),
+  }
 }
 
 async function lockAdminUser(db: DbLike, adminUserId: string): Promise<boolean> {
@@ -432,6 +441,10 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
         total,
         totalPages: total === 0 ? 0 : Math.ceil(total / filters.pageSize),
       }
+    },
+
+    async resolveDecisionTarget(adminUserId: string, offerId: string): Promise<AdminExchangeDecisionTarget> {
+      return loadScopedDecisionTarget(db, adminUserId, offerId)
     },
 
     async acceptForAdmin(

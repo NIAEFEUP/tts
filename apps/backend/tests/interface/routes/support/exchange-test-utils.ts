@@ -639,6 +639,9 @@ export function createAdminExchangesApp({
       calls.marketplace.push({ adminUserId, filters })
       return structuredClone(marketplacePage)
     },
+    async resolveDecisionTarget() {
+      return { kind: 'not-found' }
+    },
     async acceptForAdmin(adminUserId, offerId, expectedCycleId) {
       return decide('accept', adminUserId, offerId, expectedCycleId)
     },
