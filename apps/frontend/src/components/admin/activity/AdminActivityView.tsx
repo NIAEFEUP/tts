@@ -61,22 +61,22 @@ export const AdminActivityView = () => {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <p className="flex items-center gap-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+        <p className="flex items-center gap-2 text-xs font-medium tracking-wider text-foreground-secondary uppercase">
           {isValidating && hasData && <Spinner size="sm" />}
           {hasActiveFilters ? 'Resultados' : 'Atividade recente'}
         </p>
         <div className="flex items-center gap-2">
           {!loading && total > 0 && (
-            <span aria-live="polite" className="text-xs tabular-nums text-muted-foreground">
+            <span aria-live="polite" className="text-xs tabular-nums text-foreground-secondary">
               {total}
             </span>
           )}
           <Menu>
             <Menu.Trigger asChild>
               <Button variant="outline" size="sm" className="gap-1.5">
-                <SlidersHorizontal size={14} className="text-muted-foreground" />
+                <SlidersHorizontal size={14} className="text-foreground-secondary" />
                 <span>{FILTER_TRIGGER_LABELS[filter]}</span>
-                <ChevronDown size={14} className="text-muted-foreground" />
+                <ChevronDown size={14} className="text-foreground-secondary" />
               </Button>
             </Menu.Trigger>
             <Menu.Items className="p-1">
@@ -95,7 +95,7 @@ export const AdminActivityView = () => {
       </div>
 
       {loading && changes.length === 0 && (
-        <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+        <p className="flex items-center justify-center gap-2 py-10 text-sm text-foreground-secondary">
           <Spinner size="sm" /> A carregar atividade…
         </p>
       )}
@@ -113,7 +113,7 @@ export const AdminActivityView = () => {
       )}
 
       {!loading && !error && changes.length === 0 && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-border px-4 py-6 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-border px-4 py-6 text-center text-sm text-foreground-secondary">
           <p>
             {hasActiveFilters ? 'Nenhuma alteração encontrada com estes filtros.' : 'Ainda não há atividade registada.'}
           </p>
@@ -143,25 +143,45 @@ export const AdminActivityView = () => {
             aria-busy={isValidating && hasData}
             className="divide-y divide-border overflow-hidden rounded-xl border border-border"
           >
-            {changes.map((change) => (
-              <li key={change.id} className="flex min-w-0 items-start gap-3 px-3 py-3">
-                <Avatar size="sm" className="shrink-0">
-                  <Avatar.Fallback>{change.user.name}</Avatar.Fallback>
-                </Avatar>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <p className="min-w-0 truncate text-sm font-medium">{change.user.name}</p>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{change.user.id}</span>
+            {changes.map((change) => {
+              const formattedTimestamp = formatAdminChangeTimestamp(change.createdAt)
+              return (
+                <li key={change.id} className="flex min-w-0 items-start gap-3 px-3 py-3">
+                  <Avatar size="xs" className="mt-0.5 shrink-0">
+                    <Avatar.Fallback>{change.user.name}</Avatar.Fallback>
+                  </Avatar>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="flex min-w-0 items-baseline justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                        <p className="min-w-0 truncate text-sm font-medium">{change.user.name}</p>
+                        <span aria-hidden="true" className="shrink-0 text-xs text-foreground-secondary">
+                          ·
+                        </span>
+                        <span className="shrink-0 text-xs tabular-nums text-foreground-secondary">
+                          {change.user.id}
+                        </span>
+                      </div>
+                      <time
+                        dateTime={change.createdAt}
+                        className="hidden shrink-0 text-xs tabular-nums text-foreground-secondary sm:block"
+                      >
+                        {formattedTimestamp}
+                      </time>
+                    </div>
+                    <ChangeSummary change={change} />
+                    <p className="flex flex-wrap items-center gap-x-1 text-xs text-foreground-secondary">
+                      <span>Por {change.changedBy.name}</span>
+                      <span aria-hidden="true" className="sm:hidden">
+                        ·
+                      </span>
+                      <time dateTime={change.createdAt} className="tabular-nums sm:hidden">
+                        {formattedTimestamp}
+                      </time>
+                    </p>
                   </div>
-                  <ChangeSummary change={change} />
-                  <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
-                    <span>Por {change.changedBy.name}</span>
-                    <span aria-hidden="true">·</span>
-                    <time dateTime={change.createdAt}>{formatAdminChangeTimestamp(change.createdAt)}</time>
-                  </p>
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
 
           {totalPages > 1 && (

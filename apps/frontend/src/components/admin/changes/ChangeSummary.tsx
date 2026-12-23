@@ -35,7 +35,7 @@ export const ChangeSummary = ({ change }: Props) => {
         <Badge size="xs" variant={ROLE_BADGE_VARIANTS[change.fromRole]}>
           {ROLE_LABELS[change.fromRole]}
         </Badge>
-        <ArrowRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+        <ArrowRight size={14} aria-hidden="true" className="shrink-0 text-foreground-secondary" />
         <span className="sr-only">para</span>
         <Badge size="xs" variant={ROLE_BADGE_VARIANTS[change.toRole]}>
           {ROLE_LABELS[change.toRole]}
@@ -53,8 +53,9 @@ export const ChangeSummary = ({ change }: Props) => {
         </Badge>
         {course ? (
           <span className="min-w-0">
+            <span className="text-foreground-secondary">escopo em </span>
             <span className="font-medium">{course.acronym}</span>
-            <span className="text-muted-foreground"> — {course.name}</span>
+            <span className="text-foreground-secondary"> — {course.name}</span>
           </span>
         ) : (
           <span>
@@ -70,9 +71,10 @@ export const ChangeSummary = ({ change }: Props) => {
       <Badge size="xs" variant={SCOPE_ACTION_BADGE_VARIANTS[change.action]}>
         {SCOPE_ACTION_LABELS[change.action]}
       </Badge>
-      <span>
+      <span className="min-w-0">
+        <span className="text-foreground-secondary">escopo em </span>
         UC <span className="tabular-nums">{change.occurrenceId}</span>
-        <span className="text-muted-foreground">
+        <span className="text-foreground-secondary">
           {' · '}
           <span className="tabular-nums">{change.occurrenceYear}</span>
         </span>
