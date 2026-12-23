@@ -93,14 +93,14 @@ export const AdminExchangeCourseUnitSettings = () => {
     e.preventDefault()
     if (!editingStartDate || !editingEndDate || editingPeriodId === null) return
     const period = periods.find((candidate) => candidate.id === editingPeriodId)
-    if (!period) {
-      setErrorMessage('Este período de troca já não existe.')
-      await mutate()
-      return
-    }
     try {
       setIsLoading(true)
       setErrorMessage(null)
+      if (!period) {
+        setErrorMessage('Este período de troca já não existe.')
+        await mutate()
+        return
+      }
       await adminService.updatePeriod(period.occurrenceId, period.id, {
         startsAt: editingStartDate,
         endsAt: editingEndDate,
@@ -118,14 +118,14 @@ export const AdminExchangeCourseUnitSettings = () => {
 
   const handleDeletePeriod = async (periodId: string) => {
     const period = periods.find((candidate) => candidate.id === periodId)
-    if (!period) {
-      setErrorMessage('Este período de troca já não existe.')
-      await mutate()
-      return
-    }
     try {
       setIsLoading(true)
       setErrorMessage(null)
+      if (!period) {
+        setErrorMessage('Este período de troca já não existe.')
+        await mutate()
+        return
+      }
       await adminService.deletePeriod(period.occurrenceId, period.id)
       mutate()
     } catch (error) {
@@ -260,6 +260,7 @@ export const AdminExchangeCourseUnitSettings = () => {
       </div>
       <AdminExchangePeriodDeleteConfirmation
         open={deleteDialogOpen}
+        isLoading={isLoading}
         onOpenChange={setDeleteDialogOpen}
         onConfirm={confirmDelete}
       />
