@@ -17,6 +17,8 @@ import { courseSchema, occurrenceWithUnitSchema } from '../catalog.schemas'
 // No session gives 401 (auth middleware). A signed-in user who is not an
 // admin gets 403. No scope gives an empty list.
 
+const adminOccurrenceSchema = t.Composite([occurrenceWithUnitSchema, t.Object({ courseAcronym: t.String() })])
+
 type AdminDependencies = {
   decorator: {
     repositories: {
@@ -64,7 +66,7 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
         return repositories.adminRepository.findOccurrencesByAdmin(user.id)
       },
       {
-        response: { 200: t.Array(occurrenceWithUnitSchema), 401: 'ApiError', 403: 'ApiError' },
+        response: { 200: t.Array(adminOccurrenceSchema), 401: 'ApiError', 403: 'ApiError' },
         detail: { tags: ['admin'], summary: 'List occurrences I can administer' },
       },
     )
