@@ -18,6 +18,7 @@ import {
 import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
 import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import { createGetActiveTerm } from '@/application/use-cases/config/active-term'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -25,6 +26,7 @@ import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
+import type { ActiveTerm } from '@/domain/value-objects/active-term'
 
 /**
  * Dependencies the interface layer receives from the composition root. Every
@@ -50,15 +52,21 @@ export type AppDependencies = {
  * Both credentials must be present; when either is missing the route keeps its
  * unconfigured stub, which fails without touching enrollments.
  */
+export type ActiveTermReader = () => Promise<ActiveTerm>
+
 export function createScheduleSync(
   credentials: { username: string; password: string },
+  activeTerm: ActiveTermReader,
   override?: ScheduleSync,
-  createReal: (credentials: { username: string; password: string }) => ScheduleSync = createSigarraScheduleSync,
+  createReal: (credentials: { username: string; password: string }, activeTerm: ActiveTermReader) => ScheduleSync = (
+    creds,
+    resolveTerm,
+  ) => createSigarraScheduleSync({ ...creds, activeTerm: resolveTerm }),
   createUnconfigured: () => ScheduleSync = createUnconfiguredScheduleSync,
 ): ScheduleSync {
   if (override) return override
 
-  return credentials.username && credentials.password ? createReal(credentials) : createUnconfigured()
+  return credentials.username && credentials.password ? createReal(credentials, activeTerm) : createUnconfigured()
 }
 
 /**
@@ -105,8 +113,11 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
+  // The active term is one admin-controlled Setting, shared by the public
+  // config endpoint and the schedule sync so they can never disagree.
+  const getActiveTerm = createGetActiveTerm({ settings: repositories.settingsRepository })
   // The same Sigarra account backs the dev login, schedule refresh, lazy class refresh and photos.
-  const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
+  const scheduleSync = createScheduleSync(config.devAccount, getActiveTerm, dependencies.scheduleSync)
   const ensureEnrollments = createEnsureEnrollments({
     sync: scheduleSync,
     enrollments: repositories.enrollmentRepository,
