@@ -110,6 +110,11 @@ jobs:
         working-directory: apps/frontend
         run: bun run typecheck
 
+      # Lives here because the unit job is skipped on frontend-only PRs.
+      - name: Test frontend
+        working-directory: apps/frontend
+        run: bun run test
+
       - name: Typecheck sigarra
         working-directory: packages/sigarra
         run: bun run typecheck

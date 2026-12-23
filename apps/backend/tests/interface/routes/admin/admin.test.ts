@@ -92,8 +92,8 @@ describe('GET /v1/admin/occurrences', () => {
 
     expect(status).toBe(200)
     expect(body).toEqual([
-      { ...OCCURRENCES[0], ...BD_UNIT },
-      { ...OCCURRENCES[1], ...BD_UNIT },
+      { ...OCCURRENCES[0], ...BD_UNIT, courseAcronym: 'L.EIC' },
+      { ...OCCURRENCES[1], ...BD_UNIT, courseAcronym: 'MAP' },
     ])
   })
 
@@ -108,7 +108,15 @@ describe('GET /v1/admin/occurrences', () => {
     const { status, body } = await get(OCCURRENCES_PATH)
 
     expect(status).toBe(200)
-    expect(body).toEqual([{ ...OCCURRENCES[0], ...BD_UNIT }])
+    expect(body).toEqual([{ ...OCCURRENCES[0], ...BD_UNIT, courseAcronym: 'L.EIC' }])
+  })
+
+  it('regression #1098: names the course of an occurrence when I have no course scope', async () => {
+    const { get } = createAdminApp({ occurrenceScopes: { [ADMIN.id]: [{ id: 587178, year: 2024 }] } })
+    const { status, body } = await get(OCCURRENCES_PATH)
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject([{ courseId: 22990, courseAcronym: 'MAP' }])
   })
 
   it('returns an empty list when I have no scope', async () => {

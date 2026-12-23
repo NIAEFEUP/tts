@@ -2347,8 +2347,9 @@ Ordered by `acronym`.
 ### `GET /admin/occurrences` — response
 
 Ordered by `year` (newest first), then `id`. Each item has the course unit
-`acronym`, `name` and `courseUnitYear`. An occurrence is the `(id, year)` pair,
-because Sigarra reuses the id across years.
+`acronym`, `name` and `courseUnitYear`, plus the `courseAcronym` of the course
+it belongs to. An occurrence is the `(id, year)` pair, because Sigarra reuses the
+id across years.
 
 ```json
 [
@@ -2363,7 +2364,8 @@ because Sigarra reuses the id across years.
     "hash": "",
     "acronym": "BD",
     "name": "Bases de Dados",
-    "courseUnitYear": 2
+    "courseUnitYear": 2,
+    "courseAcronym": "L.EIC"
   }
 ]
 ```

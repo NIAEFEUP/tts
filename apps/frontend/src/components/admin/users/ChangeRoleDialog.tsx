@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import adminService, { type AdminRole, type AdminUser } from '../../../api/services/adminService'
+import { invalidateAdminActivity } from '../../../hooks/admin/useAdminChanges'
 import { toast } from '../../ui/new/toaster'
 import { Dialog } from '../../ui/new/dialog'
 import { Button } from '../../ui/new/button'
 import { Badge } from '../../ui/new/badge'
 import { ArrowRight } from 'lucide-react'
-import { ROLE_BADGE_VARIANTS, ROLE_LABELS, roleChangeActionLabel } from './userRoles'
+import { ROLE_BADGE_TEXT_CLASSES, ROLE_BADGE_VARIANTS, ROLE_LABELS, roleChangeActionLabel } from './userRoles'
 
 type PendingRoleChange = {
   user: AdminUser
@@ -39,6 +40,7 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
 
     try {
       await adminService.changeUserRole(pending.user.id, pending.toRole)
+      await invalidateAdminActivity()
       try {
         await onChanged()
       } catch {
@@ -51,6 +53,9 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
       })
       onClose()
     } catch (caughtError) {
+      // The change may have committed server-side before the request failed,
+      // so invalidate the global activity cache best-effort as well.
+      await invalidateAdminActivity()
       setError(caughtError instanceof Error ? caughtError.message : 'Erro de rede ao alterar a função.')
     } finally {
       setChanging(false)
@@ -75,11 +80,19 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
         )}
         {pending && (
           <div className="mt-2 flex items-center gap-2 text-sm">
-            <Badge size="sm" variant={ROLE_BADGE_VARIANTS[pending.user.role]}>
+            <Badge
+              size="sm"
+              variant={ROLE_BADGE_VARIANTS[pending.user.role]}
+              className={ROLE_BADGE_TEXT_CLASSES[pending.user.role]}
+            >
               {ROLE_LABELS[pending.user.role]}
             </Badge>
             <ArrowRight size={16} className="text-muted-foreground" />
-            <Badge size="sm" variant={ROLE_BADGE_VARIANTS[pending.toRole]}>
+            <Badge
+              size="sm"
+              variant={ROLE_BADGE_VARIANTS[pending.toRole]}
+              className={ROLE_BADGE_TEXT_CLASSES[pending.toRole]}
+            >
               {ROLE_LABELS[pending.toRole]}
             </Badge>
           </div>

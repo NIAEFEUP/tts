@@ -4,12 +4,14 @@ import { Button } from '../ui/new/button'
 
 interface DeleteConfirmationDialogProps {
   open: boolean
+  isLoading: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
 }
 
 export const AdminExchangePeriodDeleteConfirmation = ({
   open,
+  isLoading,
   onOpenChange,
   onConfirm,
 }: DeleteConfirmationDialogProps) => {
@@ -26,7 +28,7 @@ export const AdminExchangePeriodDeleteConfirmation = ({
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button variant="destructive" size="sm" onClick={onConfirm}>
+          <Button variant="destructive" size="sm" onClick={onConfirm} disabled={isLoading}>
             Remover
           </Button>
         </div>
