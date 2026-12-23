@@ -6,10 +6,7 @@ export const openApiDocumentation = {
     version: '1.0.0',
     description: 'Course exchange platform API',
   },
-  servers: [
-    { url: 'http://localhost:3000', description: 'Development' },
-    { url: 'https://tts.niaefeup.pt/api', description: 'Production' },
-  ],
+  servers: [{ url: 'http://localhost:3000', description: 'Development' }],
   tags: openApiTags,
   'x-tagGroups': openApiTagGroups,
   components: {

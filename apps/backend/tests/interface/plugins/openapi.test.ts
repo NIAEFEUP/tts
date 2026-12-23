@@ -197,13 +197,10 @@ describe('OpenAPI documentation', () => {
     }
   })
 
-  it('declares the development and production servers', async () => {
+  it('declares only the local development server', async () => {
     const spec = await readSpec()
 
-    expect(spec.servers).toEqual([
-      { url: 'http://localhost:3000', description: 'Development' },
-      { url: 'https://tts.niaefeup.pt/api', description: 'Production' },
-    ])
+    expect(spec.servers).toEqual([{ url: 'http://localhost:3000', description: 'Development' }])
   })
 
   it('documents the root route', async () => {
