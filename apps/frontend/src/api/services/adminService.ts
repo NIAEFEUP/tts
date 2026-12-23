@@ -1,5 +1,5 @@
 import { client } from '@/api/client'
-import { edenErrorMessage } from '../errors'
+import { edenErrorMessage, readEdenError } from '../errors'
 
 type AdminCourse = NonNullable<Awaited<ReturnType<typeof client.v1.admin.courses.get>>['data']>[number]
 type AdminOccurrence = NonNullable<Awaited<ReturnType<typeof client.v1.admin.occurrences.get>>['data']>[number]
@@ -53,6 +53,19 @@ const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
 }
 
 export const ACTIVITY_LOAD_ERROR_MESSAGE = 'Erro ao carregar a atividade.'
+
+export class ActivityAuthorizationError extends Error {
+  readonly code: 'unauthorized' | 'forbidden'
+
+  constructor(code: 'unauthorized' | 'forbidden', message: string) {
+    super(message)
+    this.name = 'ActivityAuthorizationError'
+    this.code = code
+  }
+}
+
+export const isActivityAuthorizationError = (error: unknown): error is ActivityAuthorizationError =>
+  error instanceof ActivityAuthorizationError
 
 const ADMIN_EXCHANGE_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
@@ -236,7 +249,14 @@ const listAllChanges = async ({
     },
   })
 
-  if (error) throw new Error(edenErrorMessage(error, ACTIVITY_LOAD_ERROR_MESSAGE, ACTIVITY_ERROR_MESSAGES))
+  if (error) {
+    const message = edenErrorMessage(error, ACTIVITY_LOAD_ERROR_MESSAGE, ACTIVITY_ERROR_MESSAGES)
+    const code = readEdenError(error)?.code
+    if (code === 'unauthorized' || code === 'forbidden') {
+      throw new ActivityAuthorizationError(code, message)
+    }
+    throw new Error(message)
+  }
   return data
 }
 

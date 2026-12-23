@@ -1,5 +1,6 @@
 import useSWR, { mutate as mutateGlobal } from 'swr'
 import adminService, {
+  isActivityAuthorizationError,
   type AdminChangeAction,
   type AdminChangeKind,
   type AdminChangePage,
@@ -52,9 +53,10 @@ export default ({ page, pageSize, userId, changedById, kind, action }: AdminChan
   // `keepPreviousData` keeps the last response visible while the next key loads.
   // Once that request fails, only keep data that actually belongs to the failed
   // key; otherwise the list would show the previous filter/page as if it were
-  // the current one.
+  // the current one. Authorization denials always discard displayed audit rows.
   const matchesQuery = data?.__queryKey === queryKey
-  const currentData = error && !matchesQuery ? undefined : data
+  const isAuthorizationDenied = isActivityAuthorizationError(error)
+  const currentData = isAuthorizationDenied || (error && !matchesQuery) ? undefined : data
 
   return {
     changes: currentData?.changes ?? [],
