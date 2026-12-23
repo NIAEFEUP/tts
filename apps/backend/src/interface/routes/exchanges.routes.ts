@@ -347,6 +347,10 @@ function toRevalidateHttpError(failure: RevalidateExchangeFailure, id: string): 
       return claimChanged()
     case 'cycle-accepted':
       return new HttpError('cycle-accepted', 'This exchange has already been accepted or approved', 409)
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      return toFreshnessHttpError(failure)
   }
 }
 
@@ -666,6 +670,10 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           exchanges: repositories.exchangeRepository,
           enrollments: repositories.enrollmentRepository,
           classes: repositories.classRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
         })
         const result = await revalidateExchange(params.id, { id: user.id, isAdmin: isAdmin(user) }, query.cycleId)
 
@@ -691,6 +699,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           404: 'ApiError',
           409: 'ApiError',
           422: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Revalidate a claimed exchange against current enrollments' },
       },

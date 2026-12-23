@@ -9,6 +9,8 @@ import type {
 import type { HeldLessonOrigin, TimetableConflict } from '@/domain/services/timetable-conflicts'
 import { findTimetableConflicts } from '@/domain/services/timetable-conflicts'
 
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
+
 /** `statusReason` stored on the move a revalidation found unexecutable. */
 export const REVALIDATION_INVALID_REASON = 'Participant is no longer enrolled in the class they give up'
 
@@ -26,6 +28,7 @@ export type RevalidateExchangeFailure =
   /** The caller named a cycle that another claim has since replaced. */
   | { kind: 'claim-changed' }
   | { kind: 'cycle-accepted' }
+  | EnrollmentFreshnessFailure
 
 export type RevalidateExchangeResult =
   /** Every move still holds; only `lastValidatedAt` moved. */
@@ -130,6 +133,7 @@ export function createRevalidateExchange(deps: {
   exchanges: ExchangeRepository
   enrollments: EnrollmentRepository
   classes: ClassRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   return async function revalidateExchange(
     offerId: string,
@@ -146,6 +150,11 @@ export function createRevalidateExchange(deps: {
     if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
     if (cycleId !== undefined && offer.cycle.id !== cycleId) return { kind: 'claim-changed' }
     if (offer.cycle.status === 'ACCEPTED' || offer.cycle.adminState === 'TREATED') return { kind: 'cycle-accepted' }
+
+    const fresh = await deps.verifyFreshEnrollments(
+      offer.cycle.items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
+    )
+    if (fresh.kind !== 'ok') return fresh
 
     // Read the whole snapshot before the write: the verdict and the reported
     // clashes must describe the same timetable. Re-reading after the write

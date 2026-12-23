@@ -7,14 +7,17 @@ import {
 import type { ClassSlot, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
+import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import { TEST_USER } from '../support/auth-test-utils'
 import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
 import {
   CLAIMER,
   FROM_CLASS_ID,
+  FROM_CLASS_NAME,
   OTHER_ADMIN,
   REVALIDATED_AT,
   TO_CLASS_ID,
+  TO_CLASS_NAME,
   buildClaimedOffer,
   buildOffer,
   createExchangesApp,
@@ -214,11 +217,29 @@ const DIRECT_CLASSES: ClassWithSlots[] = [
   },
 ]
 
+const BASE_ENROLLED_CLASS_IDS = { [TEST_USER.id]: [FROM_CLASS_ID], [CLAIMER.id]: [TO_CLASS_ID] }
+const DIRECT_ENROLLED_CLASS_IDS = {
+  [TEST_USER.id]: [FROM_CLASS_ID, DIRECT_Y_FROM],
+  [CLAIMER.id]: [TO_CLASS_ID, DIRECT_Y_TO],
+}
+
+const FRESH_CREATOR: ScheduleEnrollment = {
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  className: FROM_CLASS_NAME,
+}
+const FRESH_CLAIMER: ScheduleEnrollment = {
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  className: TO_CLASS_NAME,
+}
+
 function revalidateApp(options: ExchangesAppOptions = {}) {
   return createExchangesApp({
     offers: [buildClaimedOffer()],
     enrollments: BASE_ENROLLMENTS,
     classes: JOINED_CLASSES,
+    enrolledClassIds: BASE_ENROLLED_CLASS_IDS,
     ...options,
   })
 }
@@ -313,6 +334,7 @@ describe('exchange revalidate routes', () => {
       offers: [directSwapOffer()],
       enrollments: DIRECT_ENROLLMENTS,
       classes: DIRECT_CLASSES,
+      enrolledClassIds: DIRECT_ENROLLED_CLASS_IDS,
     })
 
     const { status, body } = await post(REVALIDATE_PATH)
@@ -382,6 +404,77 @@ describe('exchange revalidate routes', () => {
 
     expect(status).toBe(404)
     expect(body).toMatchObject({ code: 'not-found' })
+  })
+
+  it('rejects revalidation when the creator no longer holds their class in Sigarra with no writes', async () => {
+    const { post, store } = revalidateApp({
+      sessionUser: CLAIMER,
+      scheduleSync: {
+        fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [] : [FRESH_CLAIMER]),
+      },
+    })
+
+    const { status, body } = await post(REVALIDATE_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(store.get('offer-1')).toMatchObject({
+      status: 'MATCHED',
+      cycle: { status: 'PENDING', lastValidatedAt: null, items: [{ status: 'PENDING' }, { status: 'PENDING' }] },
+    })
+  })
+
+  it('rejects revalidation when the other participant no longer holds their class in Sigarra with no writes', async () => {
+    const { post, store } = revalidateApp({
+      scheduleSync: {
+        fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [FRESH_CREATOR] : []),
+      },
+    })
+
+    const { status, body } = await post(REVALIDATE_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(store.get('offer-1')).toMatchObject({
+      status: 'MATCHED',
+      cycle: { status: 'PENDING', lastValidatedAt: null, items: [{ status: 'PENDING' }, { status: 'PENDING' }] },
+    })
+  })
+
+  it('rejects revalidation when Sigarra is unavailable with no writes', async () => {
+    const { post, store } = revalidateApp({
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    const { status, body } = await post(REVALIDATE_PATH)
+
+    expect(status).toBe(503)
+    expect(body).toMatchObject({ code: 'sigarra-unavailable' })
+    expect(store.get('offer-1')).toMatchObject({
+      status: 'MATCHED',
+      cycle: { status: 'PENDING', lastValidatedAt: null, items: [{ status: 'PENDING' }, { status: 'PENDING' }] },
+    })
+  })
+
+  it('rejects revalidation when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    const { post, store } = revalidateApp({
+      scheduleSync: {
+        fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+      },
+    })
+
+    const { status, body } = await post(REVALIDATE_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
+    expect(store.get('offer-1')).toMatchObject({
+      status: 'MATCHED',
+      cycle: { status: 'PENDING', lastValidatedAt: null, items: [{ status: 'PENDING' }, { status: 'PENDING' }] },
+    })
   })
 
   it('revalidates only the swap the caller names', async () => {
