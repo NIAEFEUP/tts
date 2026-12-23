@@ -8,4 +8,14 @@ export const openApiDocumentation = {
   },
   tags: openApiTags,
   'x-tagGroups': openApiTagGroups,
+  components: {
+    securitySchemes: {
+      sessionCookie: {
+        type: 'apiKey' as const,
+        in: 'cookie' as const,
+        name: 'session',
+      },
+    },
+  },
+  security: [{ sessionCookie: [] }],
 }
