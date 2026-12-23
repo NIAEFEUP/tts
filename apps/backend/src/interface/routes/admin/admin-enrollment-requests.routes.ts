@@ -110,7 +110,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
       {
         query: adminEnrollmentRequestQuerySchema,
         response: { 200: 'EnrollmentRequestPage', 400: 'ApiError', 401: 'ApiError', 403: 'ApiError', 422: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'List enrollment requests in my occurrence scope' },
+        detail: { tags: ['admin-enrollment-requests'], summary: 'List enrollment requests in my occurrence scope' },
       },
     )
     .post(
@@ -136,7 +136,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
           409: 'ApiError',
           502: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Accept an enrollment request' },
+        detail: { tags: ['admin-enrollment-requests'], summary: 'Accept an enrollment request' },
       },
     )
     .post(
@@ -157,6 +157,6 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Reject an enrollment request' },
+        detail: { tags: ['admin-enrollment-requests'], summary: 'Reject an enrollment request' },
       },
     )

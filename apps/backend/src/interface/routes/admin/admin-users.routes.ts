@@ -198,7 +198,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List users' },
+        detail: { tags: ['admin-users'], summary: 'List users' },
       },
     )
     .patch(
@@ -236,7 +236,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Change a user role' },
+        detail: { tags: ['admin-users'], summary: 'Change a user role' },
       },
     )
     .get(
@@ -267,7 +267,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           404: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List a user admin changes' },
+        detail: { tags: ['admin-users'], summary: 'List a user admin changes' },
       },
     )
     .get(
@@ -294,7 +294,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           404: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List a user course and occurrence scopes' },
+        detail: { tags: ['admin-users'], summary: 'List a user course and occurrence scopes' },
       },
     )
     .put(
@@ -322,7 +322,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Grant a user admin scope over a course' },
+        detail: { tags: ['admin-users'], summary: 'Grant a user admin scope over a course' },
       },
     )
     .delete(
@@ -350,7 +350,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Revoke a user admin scope over a course' },
+        detail: { tags: ['admin-users'], summary: 'Revoke a user admin scope over a course' },
       },
     )
     .put(
@@ -383,7 +383,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Grant a user admin scope over an occurrence' },
+        detail: { tags: ['admin-users'], summary: 'Grant a user admin scope over an occurrence' },
       },
     )
     .delete(
@@ -416,6 +416,6 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Revoke a user admin scope over an occurrence' },
+        detail: { tags: ['admin-users'], summary: 'Revoke a user admin scope over an occurrence' },
       },
     )

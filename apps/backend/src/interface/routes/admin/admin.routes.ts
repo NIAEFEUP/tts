@@ -51,7 +51,7 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
       },
       {
         response: { 200: t.Array(courseSchema), 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'List courses I can administer' },
+        detail: { tags: ['admin-scopes'], summary: 'List courses I can administer' },
       },
     )
     // GET /v1/admin/occurrences
@@ -67,6 +67,6 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
       },
       {
         response: { 200: t.Array(adminOccurrenceSchema), 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'List occurrences I can administer' },
+        detail: { tags: ['admin-scopes'], summary: 'List occurrences I can administer' },
       },
     )

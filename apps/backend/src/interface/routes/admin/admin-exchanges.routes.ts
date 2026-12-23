@@ -159,7 +159,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List exchange requests in my occurrence scope' },
+        detail: { tags: ['admin-exchanges'], summary: 'List exchange requests in my occurrence scope' },
       },
     )
     // Keep the static path before any `/exchanges/:id/...` route.
@@ -172,7 +172,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
       },
       {
         response: { 200: 'AdminExchangeStatistics', 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'Exchange dashboard statistics in my occurrence scope' },
+        detail: { tags: ['admin-exchanges'], summary: 'Exchange dashboard statistics in my occurrence scope' },
       },
     )
     .get(
@@ -200,7 +200,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List marketplace offers in my occurrence scope' },
+        detail: { tags: ['admin-exchanges'], summary: 'List marketplace offers in my occurrence scope' },
       },
     )
     .post(
@@ -229,7 +229,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           409: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Approve an exchange cycle after revalidating every move' },
+        detail: { tags: ['admin-exchanges'], summary: 'Approve an exchange cycle after revalidating every move' },
       },
     )
     .post(
@@ -250,7 +250,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Reject an exchange cycle' },
+        detail: { tags: ['admin-exchanges'], summary: 'Reject an exchange cycle' },
       },
     )
     .post(
@@ -275,7 +275,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Mark an exchange cycle as awaiting information' },
+        detail: { tags: ['admin-exchanges'], summary: 'Mark an exchange cycle as awaiting information' },
       },
     )
     .post(
@@ -312,6 +312,6 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Assign an urgent offer to a student' },
+        detail: { tags: ['admin-exchanges'], summary: 'Assign an urgent offer to a student' },
       },
     )

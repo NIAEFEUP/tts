@@ -11,7 +11,11 @@ export const API_TAGS = {
   students: { description: 'Student lookup endpoints' },
   'enrollment-requests': { description: 'Student enrollment and drop requests' },
   exchanges: { description: 'Exchange offers, claims and verification' },
-  admin: { description: 'Admin-scoped exchange, enrollment, user and activity endpoints' },
+  'admin-scopes': { description: 'Courses and occurrences an admin can manage' },
+  'admin-exchanges': { description: 'Admin exchange review, decisions and urgent assignment' },
+  'admin-enrollment-requests': { description: 'Admin enrollment request review and decisions' },
+  'admin-users': { description: 'Admin user roles and administrative scopes' },
+  'admin-changes': { description: 'Admin activity and change log' },
   'auth-compat': { description: 'Legacy auth routes for the un-migrated frontend' },
 } as const
 

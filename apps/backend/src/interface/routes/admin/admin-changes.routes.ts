@@ -138,6 +138,6 @@ export const adminChangesRoutes = ({ sessions }: AdminChangesRoutesDeps) =>
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'List global admin changes' },
+        detail: { tags: ['admin-changes'], summary: 'List global admin changes' },
       },
     )
