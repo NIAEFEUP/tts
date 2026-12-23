@@ -6,6 +6,7 @@ import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 
 export type ScheduleRefreshRoutesDeps = {
@@ -22,7 +23,7 @@ type ScheduleRefreshContext = {
 
 export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesDeps) =>
   new Elysia<'/v1/users/me', ScheduleRefreshContext>({ prefix: '/v1/users/me' })
-    .model({ ApiError: t.Object({ error: t.String(), code: t.String() }) })
+    .model(openApiModels)
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .put(
       '/schedule/refresh',

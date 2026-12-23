@@ -3,6 +3,7 @@ import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { occurrenceSchema, slotSchema } from './schemas'
 import { createAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { httpError } from '@/interface/errors/errors'
 
@@ -25,7 +26,7 @@ type EnrollmentRoutesDeps = {
 
 export const enrollmentRoutes = (sessions: SessionRepository) =>
   new Elysia<'/v1/users/me', EnrollmentRoutesDeps>({ prefix: '/v1/users/me' })
-    .model({ ApiError: t.Object({ error: t.String(), code: t.String() }) })
+    .model(openApiModels)
     .use(createAuthMiddleware({ resolveSession: sessions.resolve }))
     .get(
       '/enrollments',
