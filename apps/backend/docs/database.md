@@ -326,15 +326,21 @@ refresh and photo proxy.
 after the enrollments are replaced, the profile fetch returns the student's courses by
 `inst_sigla` + `cur_nome` (Sigarra's profile has no yearly course id), the backend matches them
 case-insensitively against local `Faculty` + `Course` rows (every matching annual course row is
-populated), and replaces that student's `StudentCourseMetadata` rows in one transaction. This keeps
-the cache free of courses the student no longer has. The table is a pure cache — a "freshness"
-sync may replace one student's rows at a time.
+populated), and replaces that student's `StudentCourseMetadata` rows in one transaction. The
+replacement only happens for a non-empty profile whose every course matches the local catalog, so
+an empty profile or a partial catalog mismatch leaves the existing cache untouched. Per-student
+refreshes are serialized from fetch to commit, so an earlier slow refresh cannot overwrite a newer
+snapshot. The table is a pure cache — a refresh may replace one student's rows at a time.
 
 The path is non-destructive: it touches only that student's pure `StudentCourseMetadata` cache and
 never deletes users, enrollments, exchanges, classes or planner state. A failed or malformed profile
-fetch is logged and leaves the existing cache untouched; it never fails the schedule refresh. There
-is no seed or catalog-ingest producer for this table. Without `SIGARRA_USERNAME` /
-`SIGARRA_PASSWORD` the refresh still updates enrollments and skips the metadata refresh.
+fetch is logged and leaves the existing cache untouched; it never fails the schedule refresh. The
+metadata step is bounded by a 15 s deadline so a slow profile lookup cannot reset a response after
+enrollments were saved. `db:seed:demo` inserts synthetic `festId` values for its demo students;
+schedule refresh is the real-data producer, and `catalog:ingest` does not touch this table. Without
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` metadata sync is disabled, and the default schedule refresh
+also fails before replacing enrollments because it cannot sign in to Sigarra; only an explicitly
+injected schedule source can refresh enrollments without credentials.
 
 ## Runtime settings (`Setting`)
 

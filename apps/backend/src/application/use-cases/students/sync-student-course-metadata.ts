@@ -31,14 +31,20 @@ function normalizeKey(value: string): string {
  * The local catalog can hold more than one annual `Course` row for the same
  * degree, so every matching local course gets the student's `festId`.
  *
- * The whole profile is replaced for that student in one write, keeping the
- * cache free of courses the student no longer has. A failed profile fetch
- * returns `unavailable` without touching the current cache.
+ * Only a non-empty profile whose every course matches the local catalog is a
+ * complete snapshot: it replaces the student's rows in one write. An empty
+ * profile or any unmatched course leaves the existing cache untouched because
+ * the profile cannot be fully reconciled. Profiles are refreshed sequentially
+ * per student from fetch to commit, so an earlier slow refresh cannot overwrite
+ * a newer one.
  */
 export function createSyncStudentCourseMetadata({ source, courses, metadata }: SyncStudentCourseMetadataDeps) {
-  return async function syncStudentCourseMetadata(userId: string): Promise<SyncStudentCourseMetadataResult> {
+  const queues = new Map<string, Promise<unknown>>()
+
+  async function syncOnce(userId: string): Promise<SyncStudentCourseMetadataResult> {
     const fetched = await source.fetchCourses(normalizeNmec(userId))
     if (fetched.kind === 'unavailable') return fetched
+    if (fetched.courses.length === 0) return { kind: 'synced', written: 0, unmatched: [] }
 
     const catalog = await courses.findAll()
     const coursesByKey = new Map<string, Array<{ id: number }>>()
@@ -65,7 +71,21 @@ export function createSyncStudentCourseMetadata({ source, courses, metadata }: S
       }
     }
 
+    if (unmatched.length > 0) return { kind: 'synced', written: 0, unmatched }
+
     const result = await metadata.replaceForStudent(userId, [...rowsByCourseId.values()])
-    return { kind: 'synced', written: result.written, unmatched }
+    return { kind: 'synced', written: result.written, unmatched: [] }
+  }
+
+  return async function syncStudentCourseMetadata(userId: string): Promise<SyncStudentCourseMetadataResult> {
+    const previous = queues.get(userId) ?? Promise.resolve()
+    const run = previous.catch(() => {}).then(() => syncOnce(userId))
+    queues.set(userId, run)
+
+    try {
+      return await run
+    } finally {
+      if (queues.get(userId) === run) queues.delete(userId)
+    }
   }
 }

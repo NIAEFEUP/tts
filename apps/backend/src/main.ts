@@ -78,9 +78,10 @@ export function createScheduleSync(
 
 /**
  * Builds the student course-metadata source when a Sigarra service account is
- * configured. Without credentials the schedule refresh still works and simply
- * leaves the `StudentCourseMetadata` cache untouched. Extracted like
- * `createScheduleSync` so credential selection is testable without Sigarra.
+ * configured. Without credentials it returns `undefined`, disabling the
+ * metadata step; the default schedule refresh also cannot sign in to Sigarra
+ * and fails before replacing enrollments. Extracted like `createScheduleSync`
+ * so credential selection is testable without Sigarra.
  */
 export function createStudentCourseMetadataSync(
   credentials: { username: string; password: string },

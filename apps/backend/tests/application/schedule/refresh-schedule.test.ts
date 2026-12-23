@@ -112,4 +112,19 @@ describe('refresh schedule use case', () => {
     expect(await refresh('202012345')).toEqual({ kind: 'missing-classes', missing: latest })
     expect(metadataCalls).toBe(0)
   })
+
+  it('bounds the metadata step so a slow profile does not hang the saved refresh response', async () => {
+    const warnings: unknown[][] = []
+    const refresh = createRefreshSchedule({
+      sync: { fetchEnrollments: async () => latest },
+      enrollments: { replaceForUser: async () => ({ kind: 'replaced', written: 1 }) },
+      metadata: () => new Promise(() => {}),
+      metadataTimeoutMs: 5,
+      log: { warn: (...args: unknown[]) => warnings.push(args) },
+    })
+
+    expect(await refresh('202012345')).toEqual({ kind: 'ok', enrollmentCount: 1 })
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.map(String).join(' ')).toContain('timed out')
+  })
 })

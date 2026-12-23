@@ -101,7 +101,7 @@ describe('sync student course metadata use case', () => {
     expect(replaced[0]!.rows).toEqual([{ courseId: 10861, festId: 456 }])
   })
 
-  it('reports profile courses with no local catalog match and still replaces the cache', async () => {
+  it('leaves the cache untouched when a profile course has no local catalog match', async () => {
     const { sync, replaced } = createHarness({
       kind: 'ok',
       courses: [
@@ -112,17 +112,17 @@ describe('sync student course metadata use case', () => {
 
     expect(await sync('202012345')).toEqual({
       kind: 'synced',
-      written: 1,
+      written: 0,
       unmatched: [{ festId: 2, faculty: 'FLUP', courseName: 'Licenciatura em História' }],
     })
-    expect(replaced).toHaveLength(1)
+    expect(replaced).toEqual([])
   })
 
-  it('clears the cache when the profile lists no courses', async () => {
+  it('leaves the cache untouched when the profile lists no courses', async () => {
     const { sync, replaced } = createHarness({ kind: 'ok', courses: [] })
 
     expect(await sync('202012345')).toEqual({ kind: 'synced', written: 0, unmatched: [] })
-    expect(replaced).toEqual([{ nmec: '202012345', rows: [] }])
+    expect(replaced).toEqual([])
   })
 
   it('does not touch the cache when the profile fetch is unavailable', async () => {
@@ -130,5 +130,41 @@ describe('sync student course metadata use case', () => {
 
     expect(await sync('202012345')).toEqual({ kind: 'unavailable' })
     expect(replaced).toEqual([])
+  })
+
+  it('serializes refreshes per student so a slow older snapshot cannot overwrite a newer one', async () => {
+    const calls: string[] = []
+    let releaseFirst = () => {}
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+
+    const sync = createSyncStudentCourseMetadata({
+      source: {
+        fetchCourses: async () => {
+          const call = calls.length === 0 ? 'first' : 'second'
+          calls.push(`fetch:${call}`)
+          if (call === 'first') await firstGate
+          return {
+            kind: 'ok',
+            courses: [{ festId: call === 'first' ? 1 : 2, faculty: 'FEUP', courseName: COURSES[0]!.name }],
+          }
+        },
+      },
+      courses: { findAll: async () => [COURSES[0]!] },
+      metadata: {
+        replaceForStudent: async (_nmec, rows) => {
+          calls.push(`commit:${rows[0]!.festId}`)
+          return { written: rows.length }
+        },
+      },
+    })
+
+    const first = sync('202012345')
+    const second = sync('202012345')
+    releaseFirst()
+    await Promise.all([first, second])
+
+    expect(calls).toEqual(['fetch:first', 'commit:1', 'fetch:second', 'commit:2'])
   })
 })

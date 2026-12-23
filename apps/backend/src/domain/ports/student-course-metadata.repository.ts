@@ -19,8 +19,9 @@ export type StudentCourseMetadataRepository = {
   find(nmec: string, courseId: number): Promise<StudentCourseMetadata | null>
   /**
    * Replaces every cached `StudentCourseMetadata` row of one student with
-   * `rows` in one transaction. Only this student's pure cache is touched; a
-   * failed or empty profile never calls it.
+   * `rows` in one transaction. Callers pass a non-empty, fully reconciled
+   * snapshot; failed, malformed, empty or partially unmatched profiles leave
+   * the cache untouched and do not call this method.
    */
   replaceForStudent(nmec: string, rows: readonly StudentCourseMetadataWrite[]): Promise<{ written: number }>
 }

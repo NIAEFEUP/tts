@@ -831,8 +831,9 @@ the server does not refresh or retry automatically.
 After a successful enrollment replacement the refresh also refreshes the
 authenticated student's `StudentCourseMetadata` cache from their Sigarra
 profile, so `GET /v1/students/:nmec/courses/:courseId/metadata` serves fresh
-`fest_id` values. The profile fetch is best-effort: a failure keeps the
-previous cache and never fails the refresh. See
+`fest_id` values. The profile fetch is best-effort: a failure, timeout, empty
+profile or partial catalog mismatch keeps the previous cache and never fails
+the refresh. See
 [database.md](database.md#student-course-metadata-festid-from-sigarra).
 
 When either `SIGARRA_USERNAME` or `SIGARRA_PASSWORD` is missing the sync is

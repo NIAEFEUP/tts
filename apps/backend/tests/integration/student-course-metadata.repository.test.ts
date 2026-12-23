@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
 
 import { createStudentCourseMetadataRepository } from '@/infrastructure/database/repositories/prisma-student-course-metadata.repository'
 import { db } from '@/infrastructure/database/prisma'
-import { describeDb } from './support/db-test-utils'
+import { createTestUsers, deleteTestUsers, describeDb } from './support/db-test-utils'
 
 const STUDENT = '900000104'
 const OTHER_STUDENT = '900000105'
@@ -13,7 +13,7 @@ describeDb('student course metadata repository', () => {
 
   const cleanup = async () => {
     await db.orm.public.StudentCourseMetadata.where((row) => row.nmec.in([STUDENT, OTHER_STUDENT])).deleteAll()
-    await db.orm.public.User.where((row) => row.id.in([STUDENT, OTHER_STUDENT])).deleteAll()
+    await deleteTestUsers([STUDENT, OTHER_STUDENT])
   }
 
   beforeAll(async () => {
@@ -25,7 +25,7 @@ describeDb('student course metadata repository', () => {
 
   beforeEach(async () => {
     await cleanup()
-    await db.orm.public.User.createAll([
+    await createTestUsers([
       { id: STUDENT, name: 'Metadata Student' },
       { id: OTHER_STUDENT, name: 'Other Metadata Student' },
     ])
