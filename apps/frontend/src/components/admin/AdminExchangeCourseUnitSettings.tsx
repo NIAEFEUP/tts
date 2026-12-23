@@ -64,11 +64,11 @@ export const AdminExchangeCourseUnitSettings = () => {
     setEditingEndDate(undefined)
   }
 
-  /** Refreshes the list after a failed write and leaves edit mode if the edited period is gone. */
-  const revalidateAfterFailure = async () => {
-    const current = await mutate()
-    if (current && !current.some((period) => period.id === editingPeriodId)) closeEdit()
-  }
+  // Any successful load without the edited period leaves edit mode, otherwise no other row could be edited.
+  useEffect(() => {
+    if (periodsLoading || periodsError || editingPeriodId === null) return
+    if (!periods.some((period) => period.id === editingPeriodId)) closeEdit()
+  }, [periods, periodsLoading, periodsError, editingPeriodId])
 
   const handleAddPeriod = async (e) => {
     e.preventDefault()
@@ -95,7 +95,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     const period = periods.find((candidate) => candidate.id === editingPeriodId)
     if (!period) {
       setErrorMessage('Este período de troca já não existe.')
-      await revalidateAfterFailure()
+      await mutate()
       return
     }
     try {
@@ -110,7 +110,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     } catch (error) {
       console.error('Failed to update exchange period:', error)
       setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao atualizar o período.')
-      await revalidateAfterFailure()
+      await mutate()
     } finally {
       setIsLoading(false)
     }
@@ -120,7 +120,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     const period = periods.find((candidate) => candidate.id === periodId)
     if (!period) {
       setErrorMessage('Este período de troca já não existe.')
-      await revalidateAfterFailure()
+      await mutate()
       return
     }
     try {
@@ -131,7 +131,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     } catch (error) {
       console.error('Failed to delete exchange period:', error)
       setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao remover o período.')
-      await revalidateAfterFailure()
+      await mutate()
     } finally {
       setIsLoading(false)
     }
@@ -242,7 +242,7 @@ export const AdminExchangeCourseUnitSettings = () => {
               <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
             )}
             {occurrences.map((occurrence) => {
-              const label = `${occurrence.acronym} · ${occurrence.courseAcronym} · ${occurrence.year}`
+              const label = `${occurrence.acronym} · ${occurrence.courseAcronym ?? occurrence.courseId} · ${occurrence.year}`
               return (
                 <Button
                   key={keyOf(occurrence)}
