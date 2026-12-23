@@ -61,6 +61,7 @@ bun run migrate          # Apply pending migrations
 bun run dev              # Dev server (http://localhost:3100)
 bun run build            # typecheck + production build
 bun run typecheck        # Typecheck only
+bun run test             # Run tests
 bun run preview          # Preview production build
 ```
 
@@ -214,7 +215,7 @@ describe('courses routes', () => {
 Pull request CI (`.github/workflows/codeanalysis.yaml`) classifies changed files first, then runs independent jobs in parallel:
 
 - `changes` — docs-only PRs skip the code jobs; drafts skip heavy jobs until ready for review.
-- `static` — `bun run env:check` (env.d.ts drift), backend/frontend/sigarra typechecks, `bun run lint` (includes the backend layer-boundary and `process.env` rules), and `bun run format:check`.
+- `static` — `bun run env:check` (env.d.ts drift), backend/frontend/sigarra typechecks, the frontend test suite, `bun run lint` (includes the backend layer-boundary and `process.env` rules), and `bun run format:check`.
 - `unit` — backend test suite plus the `test:regression` zero-match guard.
 - `db-tests` — Postgres 16, replays committed migrations from an empty DB with `db:verify --strict`, seeds demo data, and runs `tests/integration`.
 - `prod-smoke` — builds the `backend-prod` Docker image and boots it against seeded Postgres with `NODE_ENV=production`, checking `/health`, auth protection, CORS, disabled dev login/OpenAPI docs, and non-root execution.

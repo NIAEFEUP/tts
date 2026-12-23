@@ -105,6 +105,7 @@
       "devDependencies": {
         "@tailwindcss/forms": "^0.5.11",
         "@tailwindcss/postcss": "^4.3.5",
+        "@types/bun": "^1.4.5",
         "@varlock/vite-integration": "^1.5.7",
         "postcss": "^8.5.35",
         "tailwindcss": "^4.2.1",

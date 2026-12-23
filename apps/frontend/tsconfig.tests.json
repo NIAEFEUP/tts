@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "es2015",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "strict": false,
+    "module": "esnext",
+    "jsx": "react-jsx",
+    "outDir": "dist/tests",
+    "rootDir": "tests",
+    "tsBuildInfoFile": "dist/tsconfig.tests.tsbuildinfo",
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    "types": ["bun", "vite/client"]
+  },
+  "include": ["tests"],
+  "references": [{ "path": "./tsconfig.lib.json" }]
+}
