@@ -788,7 +788,10 @@ describeDb('exchange repository against the database', () => {
     return token
   }
 
-  const verify = createVerifyExchange({ exchanges })
+  const verify = createVerifyExchange({
+    exchanges,
+    verifyFreshEnrollments: async () => ({ kind: 'ok' }),
+  })
 
   it('resolves a verification target with its cycle moves without writing', async () => {
     const { offer, cycle } = await createClaimedOffer()

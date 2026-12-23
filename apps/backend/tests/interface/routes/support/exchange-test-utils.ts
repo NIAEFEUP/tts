@@ -226,7 +226,7 @@ export function createExchangesApp({
   offers = [],
   exchangePeriods = OPEN_PERIODS,
   verifyCycleParticipant = async () => ({ kind: 'token-not-found' }),
-  resolveVerificationTarget = async () => ({ kind: 'token-not-found' }),
+  resolveVerificationTarget = async () => ({ kind: 'ok', cycleId: 'cycle-offer-1', items: [] }),
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
