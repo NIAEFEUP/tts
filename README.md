@@ -205,6 +205,26 @@ the demo fixtures and asks for a reset, append `-- --reseed` (it truncates every
 database with no marker yet, `db:sync` prints the one-time `db:init` + `db:seed:demo` steps and
 skips `--reseed`.
 
+### Migrations on deploy
+
+The beta environment applies migrations automatically once the
+[`migrate` init container](https://github.com/NIAEFEUP/niployments/pull/181) is deployed.
+Production and staging do not have it yet. Until then, apply pending migrations manually
+using the [database guide](./apps/backend/docs/database.md#migrations-on-deploy).
+
+- **Keep migrations compatible with the serving and rollback images.** Review the pending
+  migrations before enabling automatic rollouts. Schedule incompatible changes separately.
+- **Repair curricular years only when needed.** If the course-unit-year backfill left placeholders,
+  verify the committed fixture has the intended years before running
+  `bun run --cwd apps/backend catalog:sync-years` against the target database. The command can
+  overwrite years already populated by a catalog ingest. It repairs only units in the committed
+  fixture (MESW, L.EIC and M.EIC). Units of other courses keep their placeholders without a
+  warning, so repair them with `catalog:ingest` from a scraper dump that covers them.
+
+CI replays every migration on an empty database and fails if `contract.prisma` changed without a
+planned migration. Details in
+[`apps/backend/docs/database.md`](./apps/backend/docs/database.md#migrations-on-deploy).
+
 ### Seeding
 
 Both seed scripts **truncate every table first** and produce deterministic ids, so they are safe to
