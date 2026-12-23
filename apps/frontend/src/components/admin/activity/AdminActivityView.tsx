@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import type { AdminChangeKind } from '../../../api/services/adminService'
+import studentInfoService from '../../../api/services/studentInfo'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminChanges from '../../../hooks/admin/useAdminChanges'
 import { Avatar } from '../../ui/new/avatar'
@@ -148,6 +149,7 @@ export const AdminActivityView = () => {
               return (
                 <li key={change.id} className="flex min-w-0 items-start gap-3 px-3 py-3">
                   <Avatar size="xs" className="mt-0.5 shrink-0">
+                    <Avatar.Image src={studentInfoService.getStudentPictureUrl(change.user.id)} alt="" />
                     <Avatar.Fallback>{change.user.name}</Avatar.Fallback>
                   </Avatar>
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">

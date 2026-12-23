@@ -3,6 +3,7 @@ import SessionContext from '../../../contexts/SessionContext'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminUsers from '../../../hooks/admin/useAdminUsers'
 import type { AdminRole, AdminUser } from '../../../api/services/adminService'
+import studentInfoService from '../../../api/services/studentInfo'
 import { Check, ChevronDown, Search, Settings2, X } from 'lucide-react'
 import { Avatar } from '../../ui/new/avatar'
 import { Button } from '../../ui/new/button'
@@ -171,6 +172,7 @@ const AdminUsersPanel = () => {
               return (
                 <li key={targetUser.id} className="flex items-center gap-3 px-3 py-2.5">
                   <Avatar size="sm" className="shrink-0">
+                    <Avatar.Image src={studentInfoService.getStudentPictureUrl(targetUser.id)} alt="" />
                     <Avatar.Fallback>{targetUser.name}</Avatar.Fallback>
                   </Avatar>
                   <div className="min-w-0 flex-1">
