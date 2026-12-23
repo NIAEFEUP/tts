@@ -234,6 +234,36 @@ describe('OpenAPI documentation', () => {
     expect(documented).toEqual(registered)
   })
 
+  it('requires a session for every operation not declared public', async () => {
+    const spec = await readSpec()
+    const publicKeys = new Set(PUBLIC_OPERATIONS.map(([path, method]) => routeKey(method, path)))
+    const protectedOperations = listOperations(spec).filter(
+      ({ path, method }) => !publicKeys.has(routeKey(method, path)),
+    )
+
+    expect(protectedOperations.length).toBeGreaterThan(0)
+
+    for (const { path, method } of protectedOperations) {
+      const target = path.replace(/\{[^}]+\}/g, '1')
+      const hasBody = method === 'post' || method === 'put' || method === 'patch'
+      const response = await app.handle(
+        new Request(`http://localhost${target}`, {
+          method: method.toUpperCase(),
+          ...(hasBody
+            ? {
+                headers: { 'content-type': 'application/json' },
+                body: '{}',
+              }
+            : {}),
+        }),
+      )
+
+      // A new unauthenticated route that forgot its public flag lands here and
+      // fails, instead of silently diverging from the documented allowlist.
+      expect(response.status, `${method.toUpperCase()} ${path} anonymous`).toBe(401)
+    }
+  })
+
   it('references the shared ApiError model from error responses', async () => {
     const spec = await readSpec()
 
