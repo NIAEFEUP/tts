@@ -11,6 +11,7 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { ErrorCode } from '@/interface/errors/errors'
 import { createAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { currentUserProfile } from '../session/current-user.handler'
 import { anonymous, sessionUser } from '../session/session.schemas'
 import { toSessionUser } from '../session/session.presenter'
@@ -86,11 +87,13 @@ export const authRoutes = ({ provider, users, sessions, sigarraDirect, config }:
           // `t.Void()` documents the 302 as bodyless — Elysia skips response
           // validation for `redirect()`'s `Response`, so this is docs-only.
           response: { 302: t.Void(), 503: 'ApiError' },
-          detail: {
-            tags: ['auth'],
+          detail: apiDetail({
+            tag: 'auth',
             summary: 'Begin login',
+            operationId: 'beginLogin',
             description: 'Redirects (302) to the Sigarra authorization endpoint.',
-          },
+            public: true,
+          }),
         },
       )
       .get(
@@ -165,16 +168,18 @@ export const authRoutes = ({ provider, users, sessions, sigarraDirect, config }:
             502: 'ApiError',
             503: 'ApiError',
           },
-          detail: {
-            tags: ['auth'],
+          detail: apiDetail({
+            tag: 'auth',
             summary: 'Complete login',
+            operationId: 'completeLogin',
             description: 'Sigarra redirects here; sets the session cookie and redirects (302) to the frontend.',
-          },
+            public: true,
+          }),
         },
       )
       .get('/me', currentUserProfile, {
         response: { 200: sessionUser, 401: 'ApiError' },
-        detail: { tags: ['auth'], summary: 'Current user' },
+        detail: apiDetail({ tag: 'auth', summary: 'Current user', operationId: 'getAuthMe' }),
       })
       .post(
         '/dev-login',
@@ -224,11 +229,13 @@ export const authRoutes = ({ provider, users, sessions, sigarraDirect, config }:
             404: 'ApiError',
             503: 'ApiError',
           },
-          detail: {
-            tags: ['auth'],
+          detail: apiDetail({
+            tag: 'auth',
             summary: 'Dev login',
+            operationId: 'devLogin',
             description: 'Non-production only; hidden with a 404 when dev login is disabled.',
-          },
+            public: true,
+          }),
         },
       )
       .post(
@@ -241,7 +248,7 @@ export const authRoutes = ({ provider, users, sessions, sigarraDirect, config }:
         {
           cookie: t.Cookie({ session: t.Optional(t.String()) }),
           response: { 200: anonymous },
-          detail: { tags: ['auth'], summary: 'Log out' },
+          detail: apiDetail({ tag: 'auth', summary: 'Log out', operationId: 'logout', public: true }),
         },
       )
   )
