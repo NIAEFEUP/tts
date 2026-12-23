@@ -286,6 +286,7 @@ describe('create direct exchange route', () => {
 
     expect(status).toBe(409)
     expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
+    expect((body as { error: string }).error).not.toContain('2LEIC99')
     expect(store.size).toBe(0)
   })
 

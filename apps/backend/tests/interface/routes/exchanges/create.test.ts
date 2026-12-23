@@ -204,7 +204,7 @@ describe('create exchange routes', () => {
 
     expect(status).toBe(409)
     expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
-    expect((body as { error: string }).error).toContain('2LEIC99')
+    expect((body as { error: string }).error).not.toContain('2LEIC99')
     expect(store.size).toBe(0)
   })
 

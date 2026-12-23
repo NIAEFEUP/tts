@@ -7,17 +7,15 @@ export function toFreshnessHttpError(failure: EnrollmentFreshnessFailure): HttpE
     case 'exchange-enrollment-stale':
       return new HttpError(
         'exchange-enrollment-stale',
-        'Your Sigarra schedule changed; refresh your schedule and try again',
+        "A participant's Sigarra schedule changed; refresh and try again",
         409,
       )
-    case 'schedule-classes-not-found': {
-      const classes = failure.missing.map(({ className, occurrenceId }) => `${className} (${occurrenceId})`).join(', ')
+    case 'schedule-classes-not-found':
       return new HttpError(
         'schedule-classes-not-found',
-        `Sigarra returned classes that are not in the local catalog: ${classes}. Sync the catalog and retry.`,
+        'Sigarra returned classes that are not in the local catalog. Sync the catalog and retry.',
         409,
       )
-    }
     case 'sigarra-unavailable':
       return new HttpError(
         'sigarra-unavailable',
