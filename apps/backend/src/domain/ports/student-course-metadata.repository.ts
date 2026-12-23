@@ -8,7 +8,19 @@ export type StudentCourseMetadata = {
   festId: number
 }
 
+/** One cache row to write for a student. */
+export type StudentCourseMetadataWrite = {
+  courseId: number
+  festId: number
+}
+
 export type StudentCourseMetadataRepository = {
   /** The metadata of one student in one course, or `null` when none was scraped. */
   find(nmec: string, courseId: number): Promise<StudentCourseMetadata | null>
+  /**
+   * Replaces every cached `StudentCourseMetadata` row of one student with
+   * `rows` in one transaction. Only this student's pure cache is touched; a
+   * failed or empty profile never calls it.
+   */
+  replaceForStudent(nmec: string, rows: readonly StudentCourseMetadataWrite[]): Promise<{ written: number }>
 }
