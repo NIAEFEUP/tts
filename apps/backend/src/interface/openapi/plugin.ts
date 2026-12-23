@@ -53,6 +53,9 @@ export const openapiPlugin = new Elysia({ name: 'openapi' })
   })
   .use(
     openapi({
+      scalar: {
+        theme: 'elysiajs',
+      },
       documentation: {
         info: {
           title: 'TTS API',
