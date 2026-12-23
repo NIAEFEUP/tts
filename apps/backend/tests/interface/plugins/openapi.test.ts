@@ -179,17 +179,19 @@ describe('OpenAPI documentation', () => {
     }
   })
 
-  it('documents every failure with the shared error contract', async () => {
+  it('documents every 4xx and 5xx failure with the shared error contract', async () => {
     const spec = await readSpec()
 
     for (const { path, method, operation } of listOperations(spec)) {
       for (const [status, response] of Object.entries(operation.responses ?? {})) {
-        if (!status.startsWith('4')) continue
+        if (!status.startsWith('4') && !status.startsWith('5')) continue
 
         const schema = response.content?.['application/json']?.schema
         const isSharedError = schema?.$ref === '#/components/schemas/ApiError'
         const isExtendedError =
           schema?.type === 'object' &&
+          schema.properties?.error?.type === 'string' &&
+          schema.properties?.code?.type === 'string' &&
           Array.isArray(schema.required) &&
           schema.required.includes('error') &&
           schema.required.includes('code')
