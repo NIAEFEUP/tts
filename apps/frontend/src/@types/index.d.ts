@@ -245,3 +245,10 @@ export type CollabSession = {
   link: string
   participants: Array<Participant>
 }
+
+/** The academic term the app is serving, from `GET /v1/config`. */
+export type ActiveTerm = {
+  /** First year of the academic year, e.g. 2026 for 2026/27. */
+  year: number
+  semester: 1 | 2
+}

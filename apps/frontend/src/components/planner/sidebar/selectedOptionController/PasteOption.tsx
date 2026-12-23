@@ -6,6 +6,7 @@ import { Tooltip } from '../../../ui/new/tooltip'
 import { ImportedCourses, CourseOption, CourseInfo } from '../../../../@types'
 import occurrenceService from '../../../../api/services/occurrenceService'
 import CourseContext from '../../../../contexts/CourseContext'
+import ConfigContext from '../../../../contexts/ConfigContext'
 import MultipleOptionsContext from '../../../../contexts/MultipleOptionsContext'
 import { convertCourseInfoToCourseOption } from '../../../../utils'
 import { Button } from '../../../ui/new/button'
@@ -16,6 +17,7 @@ import { Menu } from '../../../ui/new/menu'
 const PasteOption = () => {
   const { multipleOptions, setMultipleOptions, selectedOption } = useContext(MultipleOptionsContext)
   const { pickedCourses, setPickedCourses, setCheckboxedCourses } = useContext(CourseContext)
+  const { activeTerm } = useContext(ConfigContext)
 
   const [isClipboardSupported, setIsClipboardSupported] = useState(false)
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
@@ -72,12 +74,21 @@ const PasteOption = () => {
     })
 
     if (uncheckedCoursesIds.length > 0) {
+      if (!activeTerm) {
+        toast({
+          title: 'Erro ao colar a opção',
+          description: 'Ainda não foi possível determinar o semestre ativo.',
+          duration: 3000,
+        })
+        return
+      }
+
       let courses: CourseInfo[]
       try {
         courses = (
           await Promise.all(
             uncheckedCoursesIds.map(async (course_unit_id) => {
-              return await occurrenceService.getClasses(Number(course_unit_id))
+              return await occurrenceService.getClasses(Number(course_unit_id), activeTerm.year)
             }),
           )
         ).flat()
