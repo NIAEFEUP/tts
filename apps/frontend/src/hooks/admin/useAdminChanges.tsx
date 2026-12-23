@@ -20,7 +20,7 @@ type AdminChangesOptions = {
  */
 export const invalidateAdminActivity = async () => {
   await mutateGlobal((key) => Array.isArray(key) && key[0] === 'v1/admin/changes', undefined, {
-    revalidate: false,
+    revalidate: true,
   }).catch(() => undefined)
 }
 
