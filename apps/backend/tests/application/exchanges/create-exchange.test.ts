@@ -122,6 +122,7 @@ function createDeps({
     findByCourse: fail,
     findById: async () => occurrence,
     findHashesByIds: fail,
+    countForTerm: fail,
   }
 
   const periodRepository: ExchangePeriodsRepository = {

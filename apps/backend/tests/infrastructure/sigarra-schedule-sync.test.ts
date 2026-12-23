@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test'
 import {
   createSigarraScheduleSync,
   parseWeeklySchedule,
-  semesterFor,
+  scheduleSemester,
   semesterWeeks,
 } from '@/infrastructure/external/sigarra-schedule-sync'
 
@@ -51,31 +51,23 @@ function createSigarraFetch({
 }
 
 describe('sigarra schedule sync', () => {
-  it('selects the semester in session, including the September and February transitions', () => {
-    expect(semesterFor(date('2025-09-01'))).toEqual({
+  it('maps the stored active term to its calendar bounds', () => {
+    expect(scheduleSemester({ year: 2025, semester: 1 })).toEqual({
       academicYear: 2025,
+      semester: 1,
       firstDay: date('2025-09-01'),
       lastDay: date('2026-01-31'),
     })
-    expect(semesterFor(date('2026-01-31'))).toEqual({
+    expect(scheduleSemester({ year: 2025, semester: 2 })).toEqual({
       academicYear: 2025,
-      firstDay: date('2025-09-01'),
-      lastDay: date('2026-01-31'),
-    })
-    expect(semesterFor(date('2026-02-01'))).toEqual({
-      academicYear: 2025,
-      firstDay: date('2026-02-01'),
-      lastDay: date('2026-07-31'),
-    })
-    expect(semesterFor(date('2026-08-15'))).toEqual({
-      academicYear: 2025,
+      semester: 2,
       firstDay: date('2026-02-01'),
       lastDay: date('2026-07-31'),
     })
   })
 
   it('walks one start date per week of the semester', () => {
-    const weeks = semesterWeeks(semesterFor(date('2026-03-01')))
+    const weeks = semesterWeeks({ year: 2025, semester: 2 })
 
     expect(weeks[0]).toEqual(date('2026-02-01'))
     expect(weeks.at(-1)).toEqual(date('2026-07-26'))
@@ -116,7 +108,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     const result = await sync.fetchEnrollments('up202012345')
@@ -173,7 +165,7 @@ describe('sigarra schedule sync', () => {
       password: 'secret',
       fetch: stub,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     const result = await sync.fetchEnrollments('202012345')
@@ -197,7 +189,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: Number.NaN,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     expect(await sync.fetchEnrollments('202012345')).toEqual([])
@@ -242,7 +234,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 4,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     expect(await sync.fetchEnrollments('202012345')).toEqual([])
@@ -281,7 +273,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 2,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'Sigarra schedule returned 500')
@@ -300,7 +292,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     expect(await sync.fetchEnrollments('202012345')).toEqual([])
@@ -320,7 +312,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'horario')
@@ -337,7 +329,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'TP assignment')
@@ -356,7 +348,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'PL assignment')
@@ -373,7 +365,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'TP assignment')
@@ -390,7 +382,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'lesson type')
@@ -407,7 +399,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'lesson type')
@@ -422,7 +414,7 @@ describe('sigarra schedule sync', () => {
       fetch: stub,
       concurrency: 1,
       source: 'weekly',
-      now: () => date('2026-03-01'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'not configured')
@@ -506,7 +498,7 @@ describe('sigarra calendar schedule sync', () => {
       username: 'up202000001',
       password: 'secret',
       fetch: stub,
-      now: () => date('2026-09-15'),
+      activeTerm: () => ({ year: 2026, semester: 1 }),
     })
 
     expect(await sync.fetchEnrollments('up202207150')).toEqual([
@@ -533,7 +525,7 @@ describe('sigarra calendar schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
-      now: () => date('2026-02-15'),
+      activeTerm: () => ({ year: 2025, semester: 2 }),
     })
 
     expect(await sync.fetchEnrollments('202012345')).toEqual([
@@ -554,7 +546,7 @@ describe('sigarra calendar schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
-      now: () => date('2026-09-15'),
+      activeTerm: () => ({ year: 2026, semester: 1 }),
     })
 
     expect(await sync.fetchEnrollments('202012345')).toEqual([
@@ -576,7 +568,7 @@ describe('sigarra calendar schedule sync', () => {
       password: 'secret',
       fetch: stub,
       concurrency: 1,
-      now: () => date('2026-09-15'),
+      activeTerm: () => ({ year: 2026, semester: 1 }),
     })
 
     expect(await sync.fetchEnrollments('202012345')).toEqual([])
@@ -594,7 +586,7 @@ describe('sigarra calendar schedule sync', () => {
       password: 'secret',
       fetch: stub,
       source: 'calendar',
-      now: () => date('2026-09-15'),
+      activeTerm: () => ({ year: 2026, semester: 1 }),
     })
 
     await expectRejects(sync.fetchEnrollments('202012345'), 'calendar source URL')

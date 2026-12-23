@@ -18,6 +18,9 @@ import {
 import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
 import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import { createGetActiveTerm } from '@/application/use-cases/config/active-term'
+import { createCheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
+import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -25,6 +28,7 @@ import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
+import type { ActiveTerm } from '@/domain/value-objects/active-term'
 
 /**
  * Dependencies the interface layer receives from the composition root. Every
@@ -40,6 +44,8 @@ export type AppDependencies = {
   classesRefresh?: EnsureOccurrenceClasses
   classesRefreshWaitMs?: number
   studentPhotos?: StudentPhotoSource
+  /** `null` explicitly disables the schedule check (tests); omit to build it from credentials. */
+  checkTermSchedules?: CheckTermSchedules | null
 }
 
 /**
@@ -50,15 +56,21 @@ export type AppDependencies = {
  * Both credentials must be present; when either is missing the route keeps its
  * unconfigured stub, which fails without touching enrollments.
  */
+export type ActiveTermReader = () => Promise<ActiveTerm>
+
 export function createScheduleSync(
   credentials: { username: string; password: string },
+  activeTerm: ActiveTermReader,
   override?: ScheduleSync,
-  createReal: (credentials: { username: string; password: string }) => ScheduleSync = createSigarraScheduleSync,
+  createReal: (credentials: { username: string; password: string }, activeTerm: ActiveTermReader) => ScheduleSync = (
+    creds,
+    resolveTerm,
+  ) => createSigarraScheduleSync({ ...creds, activeTerm: resolveTerm }),
   createUnconfigured: () => ScheduleSync = createUnconfiguredScheduleSync,
 ): ScheduleSync {
   if (override) return override
 
-  return credentials.username && credentials.password ? createReal(credentials) : createUnconfigured()
+  return credentials.username && credentials.password ? createReal(credentials, activeTerm) : createUnconfigured()
 }
 
 /**
@@ -86,6 +98,26 @@ export function createClassesRefresh(
   return createReal(credentials)
 }
 
+/**
+ * Builds the admin term schedule check when a Sigarra service account is
+ * configured. Like `createClassesRefresh`, credentials gate it; without them
+ * the admin route answers 503 instead of pretending the check passed.
+ */
+export function createTermScheduleChecker(
+  credentials: { username: string; password: string },
+  override?: CheckTermSchedules | null,
+  createReal: (credentials: { username: string; password: string }) => CheckTermSchedules = (creds) => {
+    const source = createSigarraCalendarClassSync(creds)
+    const store = createCatalogClassStore({ db })
+    return createCheckTermSchedules({ source, store })
+  },
+): CheckTermSchedules | undefined {
+  if (override === null) return undefined
+  if (override) return override
+  if (!credentials.username || !credentials.password) return undefined
+  return createReal(credentials)
+}
+
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
   const defaults = createRepositories(db)
   const config = dependencies.auth?.config ?? loadAuthConfig()
@@ -105,13 +137,17 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
     scopes: config.scopes,
   })
   const sigarraDirect = createSigarraDirectAuth()
+  // The active term is one admin-controlled Setting, shared by the public
+  // config endpoint and the schedule sync so they can never disagree.
+  const getActiveTerm = createGetActiveTerm({ settings: repositories.settingsRepository })
   // The same Sigarra account backs the dev login, schedule refresh, lazy class refresh and photos.
-  const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
+  const scheduleSync = createScheduleSync(config.devAccount, getActiveTerm, dependencies.scheduleSync)
   const ensureEnrollments = createEnsureEnrollments({
     sync: scheduleSync,
     enrollments: repositories.enrollmentRepository,
   })
   const classesRefresh = createClassesRefresh(config.devAccount, dependencies.classesRefresh)
+  const checkTermSchedules = createTermScheduleChecker(config.devAccount, dependencies.checkTermSchedules)
   const studentPhotos =
     dependencies.studentPhotos ??
     createSigarraStudentPhotoSource({
@@ -148,6 +184,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
         studentPhotos,
+        checkTermSchedules,
       }),
     )
     .get('/', () => ({ message: 'Hello from tts-be!' }))

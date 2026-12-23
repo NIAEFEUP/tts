@@ -53,6 +53,16 @@ export type OccurrenceFilter = {
   semester?: CourseUnitSemester
 }
 
+/** How much catalog data exists for one `(year, semester)` term. */
+export type TermReadiness = {
+  /** Distinct courses with at least one occurrence in the term. */
+  courses: number
+  /** Total occurrences in the catalog for the term. */
+  occurrences: number
+  /** Occurrences with a non-null classesSyncedAt (classes/schedule already synced). */
+  classesSynced: number
+}
+
 /**
  * The repository contract. All methods return Promises because database
  * operations are async — they take time to complete.
@@ -87,4 +97,7 @@ export type OccurrenceRepository = {
 
   /** Hashes for every matching (id, year), ordered by id and then newest year. */
   findHashesByIds(ids: number[]): Promise<Pick<Occurrence, 'id' | 'year' | 'hash'>[]>
+
+  /** Catalog coverage for one academic term: distinct courses and occurrences. */
+  countForTerm(year: number, semester: CourseUnitSemester): Promise<TermReadiness>
 }

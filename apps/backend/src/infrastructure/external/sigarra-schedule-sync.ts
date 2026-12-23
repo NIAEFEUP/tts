@@ -1,6 +1,7 @@
 import { normalizeNmec } from '@/core/auth/nmec'
 import { mapWithConcurrency } from '@/core/utils/concurrency'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { ActiveTerm } from '@/domain/ports/settings.repository'
 import { addDays, sigarraWeek, utcDate } from './sigarra-dates'
 import { createSigarraSession } from './sigarra-session'
 import {
@@ -15,38 +16,43 @@ const SIGARRA_SCHEDULE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_hor_geral.e
 
 type Fetch = typeof fetch
 
-type Semester = {
+export type ScheduleSemester = {
   /** First year of the academic year, e.g. 2025 for 2025/26. It is also the Occurrence year. */
   academicYear: number
+  semester: 1 | 2
   firstDay: Date
   lastDay: Date
 }
 
 /**
- * The semester in session on `now`, from FEUP's academic calendar: the first
- * semester runs September–January, the second February–July. August is the
- * tail of the second semester (exams and holidays).
- *
- * This drives both the weeks fetched and `occurrenceYear`, so they can never
- * disagree about which academic year the student is in.
+ * Turns the stored active term into the concrete ranges Sigarra's endpoints
+ * take: the 1st semester runs September to January, the 2nd February to July. The
+ * term itself is read from the `Setting` table (no clock derivation); this
+ * function only computes its calendar bounds.
  */
-export function semesterFor(now: Date): Semester {
-  const year = now.getUTCFullYear()
-  const month = now.getUTCMonth() + 1
-
-  if (month >= 9) {
-    return { academicYear: year, firstDay: utcDate(year, 9, 1), lastDay: utcDate(year + 1, 1, 31) }
+export function scheduleSemester(term: ActiveTerm): ScheduleSemester {
+  if (term.semester === 1) {
+    return {
+      academicYear: term.year,
+      semester: 1,
+      firstDay: utcDate(term.year, 9, 1),
+      lastDay: utcDate(term.year + 1, 1, 31),
+    }
   }
-  if (month === 1) {
-    return { academicYear: year - 1, firstDay: utcDate(year - 1, 9, 1), lastDay: utcDate(year, 1, 31) }
+  // The 2nd semester of academic year Y runs February to July of Y+1.
+  return {
+    academicYear: term.year,
+    semester: 2,
+    firstDay: utcDate(term.year + 1, 2, 1),
+    lastDay: utcDate(term.year + 1, 7, 31),
   }
-  return { academicYear: year - 1, firstDay: utcDate(year, 2, 1), lastDay: utcDate(year, 7, 31) }
 }
 
 /** One start date per week of the semester. The endpoint is weekly, so each call is one week. */
-export function semesterWeeks(semester: Semester): Date[] {
+export function semesterWeeks(term: ActiveTerm): Date[] {
+  const { firstDay, lastDay } = scheduleSemester(term)
   const weeks: Date[] = []
-  for (let day = semester.firstDay; day <= semester.lastDay; day = addDays(day, 7)) weeks.push(day)
+  for (let day = firstDay; day <= lastDay; day = addDays(day, 7)) weeks.push(day)
   return weeks
 }
 
@@ -79,7 +85,7 @@ export function createSigarraScheduleSync({
   username,
   password,
   fetch: fetchImpl = fetch,
-  now = () => new Date(),
+  activeTerm,
   concurrency = 4,
   source = 'auto',
 }: {
@@ -88,8 +94,11 @@ export function createSigarraScheduleSync({
   password: string
   /** Injected in tests; defaults to the runtime `fetch`. */
   fetch?: Fetch
-  /** Injected in tests; defaults to the current time. */
-  now?: () => Date
+  /**
+   * Reads the stored active term. Called on every refresh so an admin switch
+   * takes effect without a restart; injected in tests.
+   */
+  activeTerm: () => ActiveTerm | Promise<ActiveTerm>
   /**
    * Weekly schedule requests in flight. Bounded on purpose: the service
    * account is shared, but sequential calls over a full semester exceed the
@@ -110,15 +119,14 @@ export function createSigarraScheduleSync({
    * one events read. This is the primary path because the weekly walk makes 22
    * calls of ~7.5 s each.
    */
-  async function fetchCalendarEnrollments(student: string, semester: Semester): Promise<ScheduleEnrollment[]> {
+  async function fetchCalendarEnrollments(student: string, semester: ScheduleSemester): Promise<ScheduleEnrollment[]> {
     // The page only renders the calendar container when a period is selected.
-    // September starts the 1st semester and February the 2nd; the URL it embeds
-    // covers every period, so the selected term does not narrow the events read.
-    const term = semester.firstDay.getUTCMonth() + 1 === 9 ? 1 : 2
+    // The URL it embeds covers every period, so the selected term does not
+    // narrow the events read.
     const pageUrl = new URL(SIGARRA_STUDENT_SCHEDULE_PAGE)
     pageUrl.searchParams.set('pv_num_unico', student)
     pageUrl.searchParams.set('pv_ano_lectivo', String(semester.academicYear))
-    pageUrl.searchParams.set('pv_periodos', String(term))
+    pageUrl.searchParams.set('pv_periodos', String(semester.semester))
 
     const page = await session.get(pageUrl)
     if (!page.ok) throw new Error(`Sigarra student schedule page returned ${page.status}`)
@@ -142,8 +150,8 @@ export function createSigarraScheduleSync({
    * so that request can exceed the proxy timeout like the old path did.
    * Correctness is preserved; the in-contract path stays fast.
    */
-  async function fetchWeeklyEnrollments(student: string, semester: Semester): Promise<ScheduleEnrollment[]> {
-    const weekly = await mapWithConcurrency(semesterWeeks(semester), concurrency, async (week) => {
+  async function fetchWeeklyEnrollments(student: string, term: ActiveTerm): Promise<ScheduleEnrollment[]> {
+    const weekly = await mapWithConcurrency(semesterWeeks(term), concurrency, async (week) => {
       const url = new URL(SIGARRA_SCHEDULE_ENDPOINT)
       const { start, end } = sigarraWeek(week)
       url.searchParams.set('pv_codigo', student)
@@ -176,7 +184,7 @@ export function createSigarraScheduleSync({
           throw new Error(`Sigarra ${lessonType} assignment has no usable occurrence id or class name`)
         }
 
-        enrollments.push({ occurrenceId, occurrenceYear: semester.academicYear, className })
+        enrollments.push({ occurrenceId, occurrenceYear: term.year, className })
       }
 
       return enrollments
@@ -194,10 +202,11 @@ export function createSigarraScheduleSync({
 
   return {
     async fetchEnrollments(nmec) {
-      const semester = semesterFor(now())
+      const term = await activeTerm()
+      const semester = scheduleSemester(term)
       const student = normalizeNmec(nmec)
 
-      if (source === 'weekly') return fetchWeeklyEnrollments(student, semester)
+      if (source === 'weekly') return fetchWeeklyEnrollments(student, term)
 
       try {
         return await fetchCalendarEnrollments(student, semester)
@@ -205,7 +214,7 @@ export function createSigarraScheduleSync({
         if (source === 'calendar') throw error
 
         console.warn('Sigarra calendar sync failed; falling back to the weekly schedule walk:', error)
-        return fetchWeeklyEnrollments(student, semester)
+        return fetchWeeklyEnrollments(student, term)
       }
     },
   }
