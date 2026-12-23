@@ -1,4 +1,4 @@
-import { openApiTags } from './tags'
+import { openApiTagGroups, openApiTags } from './tags'
 
 export const openApiDocumentation = {
   info: {
@@ -7,4 +7,5 @@ export const openApiDocumentation = {
     description: 'Course exchange platform API',
   },
   tags: openApiTags,
+  'x-tagGroups': openApiTagGroups,
 }

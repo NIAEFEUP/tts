@@ -25,3 +25,15 @@ export const openApiTags = Object.entries(API_TAGS).map(([name, tag]) => ({
   name,
   description: tag.description,
 }))
+
+export const openApiTagGroups: Array<{ name: string; tags: ApiTag[] }> = [
+  { name: 'System', tags: ['health'] },
+  { name: 'Authentication', tags: ['auth', 'auth-compat'] },
+  { name: 'Catalog', tags: ['faculties', 'courses', 'course-units', 'occurrences', 'classes', 'slots'] },
+  { name: 'Planner', tags: ['users', 'students', 'enrollment-requests'] },
+  { name: 'Exchanges', tags: ['exchanges'] },
+  {
+    name: 'Admin',
+    tags: ['admin-scopes', 'admin-exchanges', 'admin-enrollment-requests', 'admin-users', 'admin-changes'],
+  },
+]
