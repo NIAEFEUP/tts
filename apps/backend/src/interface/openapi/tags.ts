@@ -11,6 +11,7 @@ export const API_TAGS = {
   students: { description: 'Student lookup endpoints' },
   'enrollment-requests': { description: 'Student enrollment and drop requests' },
   exchanges: { description: 'Exchange offers, claims and verification' },
+  'exchange-periods': { description: 'Exchange windows for courses and occurrences' },
   'admin-scopes': { description: 'Courses and occurrences an admin can manage' },
   'admin-exchanges': { description: 'Admin exchange review, decisions and urgent assignment' },
   'admin-enrollment-requests': { description: 'Admin enrollment request review and decisions' },

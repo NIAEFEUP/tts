@@ -187,7 +187,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
         response: { 200: t.Array(t.Pick(exchangePeriodSchema, ['id', 'startsAt', 'endsAt'])), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         detail: apiDetail({
-          tag: 'courses',
+          tag: 'exchange-periods',
           summary: 'List exchange periods of a course',
           operationId: 'listCoursePeriods',
         }),
@@ -240,7 +240,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
           409: 'ApiError',
         },
         detail: apiDetail({
-          tag: 'courses',
+          tag: 'exchange-periods',
           summary: 'Open exchange periods for every occurrence of a course',
           operationId: 'openCourseExchangePeriods',
         }),

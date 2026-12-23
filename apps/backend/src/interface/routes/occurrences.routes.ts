@@ -258,7 +258,7 @@ export const occurrenceRoutes = ({
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
         detail: apiDetail({
-          tag: 'occurrences',
+          tag: 'exchange-periods',
           summary: 'List exchange periods',
           operationId: 'listOccurrencePeriods',
         }),
@@ -388,7 +388,7 @@ export const occurrenceRoutes = ({
           409: 'ApiError',
         },
         detail: apiDetail({
-          tag: 'occurrences',
+          tag: 'exchange-periods',
           summary: 'Create an exchange period',
           operationId: 'createOccurrencePeriod',
         }),
@@ -439,7 +439,7 @@ export const occurrenceRoutes = ({
           409: 'ApiError',
         },
         detail: apiDetail({
-          tag: 'occurrences',
+          tag: 'exchange-periods',
           summary: 'Update an exchange period',
           operationId: 'updateOccurrencePeriod',
         }),
@@ -486,7 +486,7 @@ export const occurrenceRoutes = ({
           409: 'ApiError',
         },
         detail: apiDetail({
-          tag: 'occurrences',
+          tag: 'exchange-periods',
           summary: 'Delete an exchange period',
           operationId: 'deleteOccurrencePeriod',
         }),
