@@ -6,8 +6,6 @@ import { Spinner } from '../ui/new/spinner'
 import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
-import useAdminCourses from '../../hooks/admin/useAdminCourses'
-import useCourses from '../../hooks/useCourses'
 import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
 import adminService from '../../api/services/adminService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
@@ -21,13 +19,6 @@ export const AdminExchangeCourseUnitSettings = () => {
     loading: occurrencesLoading,
     mutate: retryOccurrences,
   } = useAdminOccurrences()
-  const { courses } = useAdminCourses()
-  const { majors } = useCourses({ enabled: true })
-  const courseAcronymById = new Map<number, string>()
-  for (const course of majors) courseAcronymById.set(course.id, course.acronym)
-  for (const course of courses) courseAcronymById.set(course.id, course.acronym)
-  const occurrenceLabel = (occurrence: { acronym: string; courseId: number; year: number }) =>
-    `${occurrence.acronym} · ${courseAcronymById.get(occurrence.courseId) ?? occurrence.courseId} · ${occurrence.year}`
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const keyOf = (o: { id: number; year: number }) => `${o.id}:${o.year}`
   const selectedOccurrence = occurrences.find((o) => keyOf(o) === selectedKey) ?? occurrences[0] ?? null
@@ -67,11 +58,17 @@ export const AdminExchangeCourseUnitSettings = () => {
     setDeleteDialogOpen(false)
   }, [occurrences.length, occurrencesError, occurrencesLoading])
 
-  useEffect(() => {
-    if (!addingPeriod && editingPeriodId === null) {
-      setErrorMessage(null)
-    }
-  }, [addingPeriod, editingPeriodId])
+  const closeEdit = () => {
+    setEditingPeriodId(null)
+    setEditingStartDate(undefined)
+    setEditingEndDate(undefined)
+  }
+
+  /** Refreshes the list after a failed write and leaves edit mode if the edited period is gone. */
+  const revalidateAfterFailure = async () => {
+    const current = await mutate()
+    if (current && !current.some((period) => period.id === editingPeriodId)) closeEdit()
+  }
 
   const handleAddPeriod = async (e) => {
     e.preventDefault()
@@ -98,6 +95,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     const period = periods.find((candidate) => candidate.id === editingPeriodId)
     if (!period) {
       setErrorMessage('Este período de troca já não existe.')
+      await revalidateAfterFailure()
       return
     }
     try {
@@ -107,13 +105,12 @@ export const AdminExchangeCourseUnitSettings = () => {
         startsAt: editingStartDate,
         endsAt: editingEndDate,
       })
-      setEditingPeriodId(null)
-      setEditingStartDate(undefined)
-      setEditingEndDate(undefined)
+      closeEdit()
       mutate()
     } catch (error) {
       console.error('Failed to update exchange period:', error)
       setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao atualizar o período.')
+      await revalidateAfterFailure()
     } finally {
       setIsLoading(false)
     }
@@ -123,6 +120,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     const period = periods.find((candidate) => candidate.id === periodId)
     if (!period) {
       setErrorMessage('Este período de troca já não existe.')
+      await revalidateAfterFailure()
       return
     }
     try {
@@ -133,6 +131,7 @@ export const AdminExchangeCourseUnitSettings = () => {
     } catch (error) {
       console.error('Failed to delete exchange period:', error)
       setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao remover o período.')
+      await revalidateAfterFailure()
     } finally {
       setIsLoading(false)
     }
@@ -155,9 +154,7 @@ export const AdminExchangeCourseUnitSettings = () => {
   }
 
   const onCancelEdit = () => {
-    setEditingPeriodId(null)
-    setEditingStartDate(undefined)
-    setEditingEndDate(undefined)
+    closeEdit()
     setErrorMessage(null)
   }
 
@@ -245,7 +242,7 @@ export const AdminExchangeCourseUnitSettings = () => {
               <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
             )}
             {occurrences.map((occurrence) => {
-              const label = occurrenceLabel(occurrence)
+              const label = `${occurrence.acronym} · ${occurrence.courseAcronym} · ${occurrence.year}`
               return (
                 <Button
                   key={keyOf(occurrence)}

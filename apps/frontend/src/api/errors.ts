@@ -23,6 +23,10 @@ export const readEdenError = (error: unknown): ApiErrorBody | null => {
 }
 
 const API_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sessão expirou. É necessário iniciar sessão novamente.',
+  forbidden: 'Sem permissão para realizar esta ação.',
+  'validation-error': 'Os dados enviados não são válidos.',
+  'internal-error': 'Ocorreu um erro inesperado.',
   'invalid-period-range': 'A data de início deve ser anterior à data de fim.',
   'exchange-period-overlap': 'Este período de troca sobrepõe-se a outro período existente.',
   'exchange-period-has-pending-requests':
@@ -32,10 +36,13 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   'occurrence-not-found': 'A cadeira selecionada já não existe.',
 }
 
-/** Shared fallback for callers that only need a readable message. */
+/**
+ * Portuguese message for an API error. The backend's `error` text is English,
+ * so a code without copy uses the caller's `fallback`.
+ */
 export const edenErrorMessage = (error: unknown, fallback: string, overrides: Record<string, string> = {}): string => {
   const apiError = readEdenError(error)
   if (!apiError) return fallback
 
-  return overrides[apiError.code] ?? API_ERROR_MESSAGES[apiError.code] ?? apiError.error
+  return overrides[apiError.code] ?? API_ERROR_MESSAGES[apiError.code] ?? fallback
 }
