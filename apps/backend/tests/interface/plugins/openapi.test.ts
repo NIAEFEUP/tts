@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
+
 import { createApp } from '@/main'
+import { API_TAGS, type ApiTag } from '@/interface/openapi/tags'
 
 // The OpenAPI plugin is only mounted outside production (see `main.ts`), so
 // this drives the real app and asserts the generated document — the docs
@@ -8,13 +10,39 @@ import { createApp } from '@/main'
 type Operation = {
   tags?: string[]
   summary?: string
+  operationId?: string
+  security?: unknown[]
   responses: Record<string, { content?: Record<string, { schema?: any }> }>
 }
 
+type Tag = {
+  name: string
+  description?: string
+}
+
+type Server = {
+  url: string
+  description?: string
+}
+
 type Spec = {
-  components: { schemas: Record<string, unknown> }
+  tags?: Tag[]
+  servers?: Server[]
+  security?: unknown[]
+  components: {
+    schemas: Record<string, unknown>
+    securitySchemes?: Record<string, unknown>
+  }
   paths: Record<string, Record<string, Operation>>
 }
+
+type ListedOperation = {
+  path: string
+  method: string
+  operation: Operation
+}
+
+const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'])
 
 const app = createApp()
 
@@ -22,6 +50,14 @@ async function readSpec(): Promise<Spec> {
   const response = await app.handle(new Request('http://localhost/openapi/json'))
   expect(response.status).toBe(200)
   return (await response.json()) as Spec
+}
+
+function listOperations(spec: Spec): ListedOperation[] {
+  return Object.entries(spec.paths).flatMap(([path, pathItem]) =>
+    Object.entries(pathItem)
+      .filter(([method]) => HTTP_METHODS.has(method))
+      .map(([method, operation]) => ({ path, method, operation })),
+  )
 }
 
 // Every route the plugin should document, with the tag and summary it should
@@ -40,6 +76,26 @@ const DOCUMENTED: Array<[string, string, string, string]> = [
   ['/sigarra_login/', 'post', 'auth-compat', 'Legacy dev login'],
 ]
 
+// Operations that genuinely do not require a session cookie. Everything else
+// inherits the document-level `sessionCookie` requirement.
+const PUBLIC_OPERATIONS: Array<[string, string]> = [
+  ['/', 'get'],
+  ['/health/', 'get'],
+  ['/v1/auth/login', 'get'],
+  ['/v1/auth/callback', 'get'],
+  ['/v1/auth/dev-login', 'post'],
+  ['/v1/auth/logout', 'post'],
+  ['/oidc-auth/authenticate/', 'get'],
+  ['/oidc-auth/logout/', 'post'],
+  ['/auth/info/', 'get'],
+  ['/sigarra_login/', 'post'],
+  ['/v1/exchanges/verify', 'post'],
+]
+
+const routeKey = (method: string, path: string) => `${method.toUpperCase()} ${path}`
+
+const normalizePath = (path: string) => path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')
+
 describe('OpenAPI documentation', () => {
   it('tags and summarises every auth and health route', async () => {
     const spec = await readSpec()
@@ -50,6 +106,119 @@ describe('OpenAPI documentation', () => {
       expect(operation?.tags).toEqual([tag])
       expect(operation?.summary).toBe(summary)
     }
+  })
+
+  it('declares every tag once with a description and uses only declared tags', async () => {
+    const spec = await readSpec()
+    const declared = Object.keys(API_TAGS) as ApiTag[]
+
+    expect(spec.tags?.map((tag) => tag.name)).toEqual(declared)
+    for (const tag of spec.tags ?? []) {
+      expect(tag.description?.trim()).toBeTruthy()
+    }
+
+    const declaredTags = new Set(declared)
+    for (const { path, method, operation } of listOperations(spec)) {
+      expect(operation.tags).toHaveLength(1)
+      for (const tag of operation.tags ?? []) {
+        expect(declaredTags.has(tag as ApiTag), `${tag} on ${method} ${path}`).toBe(true)
+      }
+    }
+  })
+
+  it('gives every operation a summary and a unique operationId', async () => {
+    const spec = await readSpec()
+    const operations = listOperations(spec)
+
+    expect(operations.length).toBeGreaterThan(0)
+
+    for (const { path, method, operation } of operations) {
+      expect(operation.summary?.trim(), `${method} ${path} summary`).toBeTruthy()
+      expect(operation.operationId?.trim(), `${method} ${path} operationId`).toBeTruthy()
+    }
+
+    const ids = operations.map(({ operation }) => operation.operationId)
+    expect(new Set(ids).size, 'duplicate operationIds').toBe(ids.length)
+  })
+
+  it('declares cookie session security and overrides it only on public operations', async () => {
+    const spec = await readSpec()
+
+    expect(spec.components.securitySchemes?.sessionCookie).toEqual({
+      type: 'apiKey',
+      in: 'cookie',
+      name: 'session',
+    })
+    expect(spec.security).toEqual([{ sessionCookie: [] }])
+
+    const publicKeys = new Set(PUBLIC_OPERATIONS.map(([path, method]) => routeKey(method, path)))
+    const overridden = listOperations(spec)
+      .filter(({ operation }) => Array.isArray(operation.security) && operation.security.length === 0)
+      .map(({ path, method }) => routeKey(method, path))
+      .sort()
+
+    expect(overridden).toEqual([...publicKeys].sort())
+
+    for (const { path, method, operation } of listOperations(spec)) {
+      if (publicKeys.has(routeKey(method, path))) continue
+      expect(operation.security, `${method} ${path} should inherit global security`).toBeUndefined()
+    }
+  })
+
+  it('documents every failure with the shared error contract', async () => {
+    const spec = await readSpec()
+
+    for (const { path, method, operation } of listOperations(spec)) {
+      for (const [status, response] of Object.entries(operation.responses ?? {})) {
+        if (!status.startsWith('4')) continue
+
+        const schema = response.content?.['application/json']?.schema
+        const isSharedError = schema?.$ref === '#/components/schemas/ApiError'
+        const isExtendedError =
+          schema?.type === 'object' &&
+          Array.isArray(schema.required) &&
+          schema.required.includes('error') &&
+          schema.required.includes('code')
+
+        expect(isSharedError || isExtendedError, `${method} ${path} ${status} error schema`).toBe(true)
+      }
+    }
+  })
+
+  it('declares the development and production servers', async () => {
+    const spec = await readSpec()
+
+    expect(spec.servers).toEqual([
+      { url: 'http://localhost:3000', description: 'Development' },
+      { url: 'https://tts.niaefeup.pt/api', description: 'Production' },
+    ])
+  })
+
+  it('documents the root route', async () => {
+    const spec = await readSpec()
+    const operation = spec.paths['/']?.get
+
+    expect(operation?.tags).toEqual(['health'])
+    expect(operation?.summary).toBe('Service greeting')
+    expect(operation?.operationId).toBe('getRoot')
+    expect(operation?.security).toEqual([])
+    expect(operation?.responses['200'].content?.['application/json']?.schema?.properties?.message).toMatchObject({
+      type: 'string',
+    })
+  })
+
+  it('matches every non-docs registered route', async () => {
+    const spec = await readSpec()
+    const documented = listOperations(spec)
+      .map(({ path, method }) => routeKey(method, normalizePath(path)))
+      .sort()
+
+    const registered = app.routes
+      .filter((route) => route.method !== 'OPTIONS' && route.path !== '/openapi' && !route.path.startsWith('/openapi/'))
+      .map((route) => routeKey(route.method, normalizePath(route.path)))
+      .sort()
+
+    expect(documented).toEqual(registered)
   })
 
   it('references the shared ApiError model from error responses', async () => {
