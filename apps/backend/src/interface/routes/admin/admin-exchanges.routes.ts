@@ -17,6 +17,7 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { toFreshnessHttpError } from '@/interface/routes/exchange-freshness.errors'
 import { exchangeCycleSchema, serializeCycle } from '@/interface/routes/exchange.schemas'
 import {
@@ -159,7 +160,11 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-exchanges'], summary: 'List exchange requests in my occurrence scope' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'List exchange requests in my occurrence scope',
+          operationId: 'adminListExchanges',
+        }),
       },
     )
     // Keep the static path before any `/exchanges/:id/...` route.
@@ -172,7 +177,11 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
       },
       {
         response: { 200: 'AdminExchangeStatistics', 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin-exchanges'], summary: 'Exchange dashboard statistics in my occurrence scope' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'Exchange dashboard statistics in my occurrence scope',
+          operationId: 'adminGetExchangeStatistics',
+        }),
       },
     )
     .get(
@@ -200,7 +209,11 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-exchanges'], summary: 'List marketplace offers in my occurrence scope' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'List marketplace offers in my occurrence scope',
+          operationId: 'adminListMarketplaceOffers',
+        }),
       },
     )
     .post(
@@ -229,7 +242,11 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           409: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['admin-exchanges'], summary: 'Approve an exchange cycle after revalidating every move' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'Approve an exchange cycle after revalidating every move',
+          operationId: 'adminApproveExchange',
+        }),
       },
     )
     .post(
@@ -250,7 +267,11 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin-exchanges'], summary: 'Reject an exchange cycle' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'Reject an exchange cycle',
+          operationId: 'adminRejectExchange',
+        }),
       },
     )
     .post(
@@ -275,7 +296,11 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin-exchanges'], summary: 'Mark an exchange cycle as awaiting information' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'Mark an exchange cycle as awaiting information',
+          operationId: 'adminMarkExchangeAwaitingInformation',
+        }),
       },
     )
     .post(
@@ -312,6 +337,10 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['admin-exchanges'], summary: 'Assign an urgent offer to a student' },
+        detail: apiDetail({
+          tag: 'admin-exchanges',
+          summary: 'Assign an urgent offer to a student',
+          operationId: 'adminAssignUrgentOffer',
+        }),
       },
     )

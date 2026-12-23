@@ -11,6 +11,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { adminEnrollmentRequestSchema } from '@/interface/routes/enrollment-requests/enrollment-requests.schemas'
 import { toAdminEnrollmentRequestResponse } from '@/interface/routes/enrollment-requests/enrollment-requests.presenter'
 import {
@@ -110,7 +111,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
       {
         query: adminEnrollmentRequestQuerySchema,
         response: { 200: 'EnrollmentRequestPage', 400: 'ApiError', 401: 'ApiError', 403: 'ApiError', 422: 'ApiError' },
-        detail: { tags: ['admin-enrollment-requests'], summary: 'List enrollment requests in my occurrence scope' },
+        detail: apiDetail({
+          tag: 'admin-enrollment-requests',
+          summary: 'List enrollment requests in my occurrence scope',
+          operationId: 'adminListEnrollmentRequests',
+        }),
       },
     )
     .post(
@@ -136,7 +141,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
           409: 'ApiError',
           502: 'ApiError',
         },
-        detail: { tags: ['admin-enrollment-requests'], summary: 'Accept an enrollment request' },
+        detail: apiDetail({
+          tag: 'admin-enrollment-requests',
+          summary: 'Accept an enrollment request',
+          operationId: 'adminAcceptEnrollmentRequest',
+        }),
       },
     )
     .post(
@@ -157,6 +166,10 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin-enrollment-requests'], summary: 'Reject an enrollment request' },
+        detail: apiDetail({
+          tag: 'admin-enrollment-requests',
+          summary: 'Reject an enrollment request',
+          operationId: 'adminRejectEnrollmentRequest',
+        }),
       },
     )

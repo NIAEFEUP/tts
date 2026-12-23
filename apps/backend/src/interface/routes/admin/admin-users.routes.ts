@@ -13,6 +13,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { role } from '@/interface/routes/session/session.schemas'
 import { courseSchema, occurrenceWithUnitSchema } from '@/interface/routes/catalog.schemas'
 import {
@@ -198,7 +199,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           403: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'List users' },
+        detail: apiDetail({ tag: 'admin-users', summary: 'List users', operationId: 'adminListUsers' }),
       },
     )
     .patch(
@@ -236,7 +237,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'Change a user role' },
+        detail: apiDetail({ tag: 'admin-users', summary: 'Change a user role', operationId: 'adminChangeUserRole' }),
       },
     )
     .get(
@@ -267,7 +268,11 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           404: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'List a user admin changes' },
+        detail: apiDetail({
+          tag: 'admin-users',
+          summary: 'List a user admin changes',
+          operationId: 'adminListUserChanges',
+        }),
       },
     )
     .get(
@@ -294,7 +299,11 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           404: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'List a user course and occurrence scopes' },
+        detail: apiDetail({
+          tag: 'admin-users',
+          summary: 'List a user course and occurrence scopes',
+          operationId: 'adminGetUserScopes',
+        }),
       },
     )
     .put(
@@ -322,7 +331,11 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'Grant a user admin scope over a course' },
+        detail: apiDetail({
+          tag: 'admin-users',
+          summary: 'Grant a user admin scope over a course',
+          operationId: 'adminGrantCourseScope',
+        }),
       },
     )
     .delete(
@@ -350,7 +363,11 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'Revoke a user admin scope over a course' },
+        detail: apiDetail({
+          tag: 'admin-users',
+          summary: 'Revoke a user admin scope over a course',
+          operationId: 'adminRevokeCourseScope',
+        }),
       },
     )
     .put(
@@ -383,7 +400,11 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'Grant a user admin scope over an occurrence' },
+        detail: apiDetail({
+          tag: 'admin-users',
+          summary: 'Grant a user admin scope over an occurrence',
+          operationId: 'adminGrantOccurrenceScope',
+        }),
       },
     )
     .delete(
@@ -416,6 +437,10 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['admin-users'], summary: 'Revoke a user admin scope over an occurrence' },
+        detail: apiDetail({
+          tag: 'admin-users',
+          summary: 'Revoke a user admin scope over an occurrence',
+          operationId: 'adminRevokeOccurrenceScope',
+        }),
       },
     )

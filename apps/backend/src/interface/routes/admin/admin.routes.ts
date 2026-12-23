@@ -7,6 +7,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { courseSchema, occurrenceWithUnitSchema } from '../catalog.schemas'
 
 // Two read-only views of what the signed-in admin can manage:
@@ -51,7 +52,11 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
       },
       {
         response: { 200: t.Array(courseSchema), 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin-scopes'], summary: 'List courses I can administer' },
+        detail: apiDetail({
+          tag: 'admin-scopes',
+          summary: 'List courses I can administer',
+          operationId: 'adminListCourses',
+        }),
       },
     )
     // GET /v1/admin/occurrences
@@ -67,6 +72,10 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
       },
       {
         response: { 200: t.Array(adminOccurrenceSchema), 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin-scopes'], summary: 'List occurrences I can administer' },
+        detail: apiDetail({
+          tag: 'admin-scopes',
+          summary: 'List occurrences I can administer',
+          operationId: 'adminListOccurrences',
+        }),
       },
     )
