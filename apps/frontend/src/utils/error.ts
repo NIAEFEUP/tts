@@ -1,5 +1,10 @@
 export const exchangeErrorToText: Record<string, string> = {
   'classes-overlap': 'Ao realizar esta troca, haveriam conflitos para alguma pessoa envolvida na troca.',
+  'exchange-enrollment-stale':
+    'O horário de uma das pessoas envolvidas mudou no Sigarra. Atualiza o horário e tenta novamente.',
+  'schedule-classes-not-found':
+    'As turmas do teu horário no Sigarra ainda não estão disponíveis no TTS. Contacta o NIAEFEUP.',
+  'sigarra-unavailable': 'Não foi possível confirmar o horário no Sigarra. Tenta novamente daqui a pouco.',
   'students-with-incorrect-classes': 'Alguma das pessoas envolvidas não está numa das turmas incluídas na troca.',
   'duplicate-request': 'Já existe um pedido de troca igual a este.',
   'offer-closed': 'Este pedido já foi cancelado ou expirou.',
