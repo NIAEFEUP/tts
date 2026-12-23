@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useContext, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import SessionContext from '../../../contexts/SessionContext'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
@@ -25,6 +25,11 @@ const SEARCH_MIN_LENGTH = 4
 const SEARCH_DEBOUNCE_MS = 300
 const SHORT_SEARCH_DELAY_MS = 1500
 const DEFAULT_ROLES: AdminRole[] = ['ADMIN', 'SUPERUSER']
+
+const parseListPage = (value: string | null) => {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1
+}
 
 type AdminUsersPanelProps = {
   page: number
@@ -291,9 +296,35 @@ const AdminUsersPanel = ({ page, setPage, searchInput, debouncedSearch, onSearch
 export const AdminUsersView = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') === 'atividade' ? 1 : 0
-  const [page, setPage] = useState(1)
-  const [searchInput, setSearchInput] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const searchParam = searchParams.get('search') ?? ''
+  const page = parseListPage(searchParams.get('usersPage'))
+  const [searchInput, setSearchInput] = useState(searchParam)
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParam)
+
+  useEffect(() => {
+    setSearchInput((current) => (current === searchParam ? current : searchParam))
+  }, [searchParam])
+
+  const updateUsersParams = useCallback(
+    (updates: { search?: string; page?: number }) => {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          if (updates.search !== undefined) {
+            if (updates.search) next.set('search', updates.search)
+            else next.delete('search')
+          }
+          if (updates.page !== undefined) {
+            if (updates.page <= 1) next.delete('usersPage')
+            else next.set('usersPage', String(updates.page))
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
 
   useEffect(() => {
     const trimmed = searchInput.trim()
@@ -305,7 +336,12 @@ export const AdminUsersView = () => {
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value)
-    setPage(1)
+    updateUsersParams({ search: value, page: 1 })
+  }
+
+  const setListPage: Dispatch<SetStateAction<number>> = (next) => {
+    const nextPage = typeof next === 'function' ? next(page) : next
+    if (nextPage !== page) updateUsersParams({ page: nextPage })
   }
 
   const handleTabChange = (index: number) => {
@@ -334,7 +370,7 @@ export const AdminUsersView = () => {
           <Tabs.Panel className="flex flex-col gap-4">
             <AdminUsersPanel
               page={page}
-              setPage={setPage}
+              setPage={setListPage}
               searchInput={searchInput}
               debouncedSearch={debouncedSearch}
               onSearchChange={handleSearchChange}
