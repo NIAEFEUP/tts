@@ -27,7 +27,7 @@ export const AdminPagination = () => {
 
   return (
     <Pagination aria-label="Paginação">
-      <Pagination.List>
+      <Pagination.List className="w-full flex-wrap justify-center">
         <Pagination.Item>
           <Pagination.Previous
             aria-label="Página anterior"
