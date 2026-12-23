@@ -1,4 +1,5 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import SessionContext from '../../../contexts/SessionContext'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminUsers from '../../../hooks/admin/useAdminUsers'
@@ -14,7 +15,8 @@ import { Spinner } from '../../ui/new/spinner'
 import { Tabs } from '../../ui/new/tabs'
 import { AdminPagination } from '../AdminPagination'
 import { AdminActivityView } from '../activity/AdminActivityView'
-import { ADMIN_ROLES, ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
+import { getAvatarFallbackName } from '../avatarFallbackName'
+import { ADMIN_ROLES, ROLE_BADGE_TEXT_CLASSES, ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
 import { ChangeRoleDialog } from './ChangeRoleDialog'
 import { AdminUserScopesDialog } from './AdminUserScopesDialog'
 
@@ -24,27 +26,21 @@ const SEARCH_DEBOUNCE_MS = 300
 const SHORT_SEARCH_DELAY_MS = 1500
 const DEFAULT_ROLES: AdminRole[] = ['ADMIN', 'SUPERUSER']
 
-const AdminUsersPanel = () => {
+type AdminUsersPanelProps = {
+  page: number
+  setPage: Dispatch<SetStateAction<number>>
+  searchInput: string
+  debouncedSearch: string
+  onSearchChange: (value: string) => void
+}
+
+const AdminUsersPanel = ({ page, setPage, searchInput, debouncedSearch, onSearchChange }: AdminUsersPanelProps) => {
   const { user: currentUser } = useContext(SessionContext)
   const currentUserId = currentUser?.username
 
-  const [page, setPage] = useState(1)
-  const [searchInput, setSearchInput] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [pendingRole, setPendingRole] = useState<{ user: AdminUser; toRole: AdminRole } | null>(null)
   const [scopesUser, setScopesUser] = useState<AdminUser | null>(null)
   const [scopesKey, setScopesKey] = useState(0)
-
-  useEffect(() => {
-    const trimmed = searchInput.trim()
-    const delay =
-      trimmed.length === 0 ? 0 : trimmed.length >= SEARCH_MIN_LENGTH ? SEARCH_DEBOUNCE_MS : SHORT_SEARCH_DELAY_MS
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput)
-      setPage(1)
-    }, delay)
-    return () => clearTimeout(timer)
-  }, [searchInput])
 
   const { users, total, totalPages, hasData, error, loading, isValidating, mutate } = useAdminUsers({
     page,
@@ -64,8 +60,7 @@ const AdminUsersPanel = () => {
   }, [loading, isValidating, error, hasData, page, totalPages])
 
   const handleSearchChange = (value: string) => {
-    setSearchInput(value)
-    setPage(1)
+    onSearchChange(value)
   }
 
   const trimmedInput = searchInput.trim()
@@ -123,18 +118,22 @@ const AdminUsersPanel = () => {
       </div>
 
       {loading && users.length === 0 && (
-        <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-          <Spinner size="sm" /> A carregar utilizadores…
-        </p>
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"
+        >
+          <Spinner size="sm" aria-hidden="true" /> A carregar utilizadores…
+        </div>
       )}
 
       {error && users.length === 0 && !loading && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error-strong"
         >
           <span>{error.message || 'Erro ao carregar os utilizadores.'}</span>
-          <Button variant="outline" size="sm" onClick={() => mutate()}>
+          <Button variant="outline" size="sm" className="h-10 sm:h-8" onClick={() => mutate()}>
             Tentar novamente
           </Button>
         </div>
@@ -151,10 +150,10 @@ const AdminUsersPanel = () => {
           {error && (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error-strong"
             >
               <span>{error.message || 'Erro ao atualizar os utilizadores.'}</span>
-              <Button variant="outline" size="sm" onClick={() => mutate()}>
+              <Button variant="outline" size="sm" className="h-10 sm:h-8" onClick={() => mutate()}>
                 Tentar novamente
               </Button>
             </div>
@@ -172,8 +171,13 @@ const AdminUsersPanel = () => {
               return (
                 <li key={targetUser.id} className="flex items-center gap-3 px-3 py-2.5">
                   <Avatar size="sm" className="shrink-0">
-                    <Avatar.Image src={studentInfoService.getStudentPictureUrl(targetUser.id)} alt="" />
-                    <Avatar.Fallback>{targetUser.name}</Avatar.Fallback>
+                    <Avatar.Image
+                      src={studentInfoService.getStudentPictureUrl(targetUser.id)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <Avatar.Fallback>{getAvatarFallbackName(targetUser.name)}</Avatar.Fallback>
                   </Avatar>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{targetUser.name}</p>
@@ -193,7 +197,11 @@ const AdminUsersPanel = () => {
                           aria-label={`Alterar função de ${targetUser.name}`}
                           className="h-9 gap-0.5 px-1.5"
                         >
-                          <Badge size="xs" variant={ROLE_BADGE_VARIANTS[targetUser.role]}>
+                          <Badge
+                            size="xs"
+                            variant={ROLE_BADGE_VARIANTS[targetUser.role]}
+                            className={ROLE_BADGE_TEXT_CLASSES[targetUser.role]}
+                          >
                             {ROLE_LABELS[targetUser.role]}
                           </Badge>
                           <ChevronDown size={14} className="text-muted-foreground" />
@@ -210,7 +218,11 @@ const AdminUsersPanel = () => {
                                 disabled={isCurrentRole}
                                 onSelect={() => setPendingRole({ user: targetUser, toRole: role })}
                               >
-                                <Badge size="xs" variant={ROLE_BADGE_VARIANTS[role]}>
+                                <Badge
+                                  size="xs"
+                                  variant={ROLE_BADGE_VARIANTS[role]}
+                                  className={ROLE_BADGE_TEXT_CLASSES[role]}
+                                >
                                   {ROLE_LABELS[role]}
                                 </Badge>
                                 {isCurrentRole && <Check className="ml-auto size-4" />}
@@ -276,26 +288,63 @@ const AdminUsersPanel = () => {
   )
 }
 
-export const AdminUsersView = () => (
-  <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-    <div className="flex flex-col gap-1">
-      <h1 className="text-2xl font-semibold tracking-tight">Utilizadores</h1>
-      <p className="text-sm text-muted-foreground">Gerir funções, escopos e atividade.</p>
-    </div>
+export const AdminUsersView = () => {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') === 'atividade' ? 1 : 0
+  const [page, setPage] = useState(1)
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
 
-    <Tabs variant="underline">
-      <Tabs.Items className="w-full">
-        <Tabs.Item className="flex-1">Lista</Tabs.Item>
-        <Tabs.Item className="flex-1">Atividade</Tabs.Item>
-      </Tabs.Items>
-      <Tabs.Panels>
-        <Tabs.Panel className="flex flex-col gap-4">
-          <AdminUsersPanel />
-        </Tabs.Panel>
-        <Tabs.Panel className="flex flex-col gap-4">
-          <AdminActivityView />
-        </Tabs.Panel>
-      </Tabs.Panels>
-    </Tabs>
-  </div>
-)
+  useEffect(() => {
+    const trimmed = searchInput.trim()
+    const delay =
+      trimmed.length === 0 ? 0 : trimmed.length >= SEARCH_MIN_LENGTH ? SEARCH_DEBOUNCE_MS : SHORT_SEARCH_DELAY_MS
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), delay)
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value)
+    setPage(1)
+  }
+
+  const handleTabChange = (index: number) => {
+    if (index === activeTab) return
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (index === 1) next.set('tab', 'atividade')
+      else next.delete('tab')
+      return next
+    })
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Utilizadores</h1>
+        <p className="text-sm text-muted-foreground">Gerir funções, escopos e atividade.</p>
+      </div>
+
+      <Tabs variant="underline" selectedIndex={activeTab} onChange={handleTabChange}>
+        <Tabs.Items className="w-full">
+          <Tabs.Item className="flex-1">Lista</Tabs.Item>
+          <Tabs.Item className="flex-1">Atividade</Tabs.Item>
+        </Tabs.Items>
+        <Tabs.Panels>
+          <Tabs.Panel className="flex flex-col gap-4">
+            <AdminUsersPanel
+              page={page}
+              setPage={setPage}
+              searchInput={searchInput}
+              debouncedSearch={debouncedSearch}
+              onSearchChange={handleSearchChange}
+            />
+          </Tabs.Panel>
+          <Tabs.Panel className="flex flex-col gap-4">
+            <AdminActivityView />
+          </Tabs.Panel>
+        </Tabs.Panels>
+      </Tabs>
+    </div>
+  )
+}

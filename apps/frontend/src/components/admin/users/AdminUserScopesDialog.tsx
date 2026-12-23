@@ -11,7 +11,7 @@ import { Badge } from '../../ui/new/badge'
 import { Spinner } from '../../ui/new/spinner'
 import { Tabs } from '../../ui/new/tabs'
 import { toast } from '../../ui/new/toaster'
-import { ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
+import { ROLE_BADGE_TEXT_CLASSES, ROLE_BADGE_VARIANTS, ROLE_LABELS } from './userRoles'
 import { CourseMenu, OccurrenceMenu } from './ScopePickers'
 
 type Props = {
@@ -422,7 +422,11 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
                 <span className="truncate">
                   {displayUser.name} ({displayUser.id})
                 </span>
-                <Badge size="xs" variant={ROLE_BADGE_VARIANTS[displayUser.role]}>
+                <Badge
+                  size="xs"
+                  variant={ROLE_BADGE_VARIANTS[displayUser.role]}
+                  className={ROLE_BADGE_TEXT_CLASSES[displayUser.role]}
+                >
                   {ROLE_LABELS[displayUser.role]}
                 </Badge>
               </Dialog.Description>
