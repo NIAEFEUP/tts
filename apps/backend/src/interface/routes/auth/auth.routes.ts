@@ -10,7 +10,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { UserRepository } from '@/domain/ports/user.repository'
 import { ErrorCode } from '@/interface/errors/errors'
 import { createAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { currentUserProfile } from '../session/current-user.handler'
 import { anonymous, sessionUser } from '../session/session.schemas'
@@ -67,7 +67,7 @@ export const authRoutes = ({ provider, users, sessions, sigarraDirect, config }:
       // model names per-instance, so it must be registered on this plugin too —
       // the app-level registration in `openapiPlugin` is only visible when `use()`d
       // as a parent (and it is skipped entirely in production).
-      .model({ ApiError: apiError })
+      .model(openApiModels)
       .get(
         '/login',
         ({ query, cookie, redirect, status }) => {

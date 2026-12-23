@@ -4,7 +4,7 @@ import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { classWithSlotsSchema, enrolledStudentSchema } from './users/schemas'
@@ -27,7 +27,7 @@ export type ClassRoutesDeps = {
 export const classRoutes = ({ sessions }: ClassRoutesDeps) =>
   new Elysia<'/v1/classes', ClassDependencies>({ prefix: '/v1/classes' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/:id',
       async ({ repositories, params }) => {

@@ -9,7 +9,7 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { isAdmin } from '@/core/auth/user'
 import { ErrorCode } from '@/interface/errors/errors'
 import { createAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { anonymous } from '../session/session.schemas'
 import { applyCookiePreferences } from './auth.utils'
@@ -48,7 +48,7 @@ export const authCompatRoutes = ({ users, sessions, sigarraDirect, config }: Aut
       .use(createAuthMiddleware({ resolveSession: sessions.resolve }))
       // Same per-instance named model as the canonical routes: `'ApiError'` in a
       // `response` schema is only resolvable where it is registered.
-      .model({ ApiError: apiError })
+      .model(openApiModels)
       .get(
         '/oidc-auth/authenticate/',
         ({ query, redirect, request, headers }) => {

@@ -4,7 +4,7 @@ import type { SlotRepository } from '@/domain/ports/slot.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { professorSchema, slotDetailsSchema } from './users/schemas'
 
@@ -26,7 +26,7 @@ export type SlotRoutesDeps = {
 export const slotRoutes = ({ sessions }: SlotRoutesDeps) =>
   new Elysia<'/v1/slots', SlotDependencies>({ prefix: '/v1/slots' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/:id',
       async ({ repositories, params }) => {

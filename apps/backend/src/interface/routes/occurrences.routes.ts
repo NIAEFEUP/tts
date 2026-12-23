@@ -26,7 +26,7 @@ import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { occurrenceIdsQuerySchema, parseOccurrenceIds } from '@/interface/validators/occurrence-ids.validator'
 import {
@@ -191,7 +191,7 @@ export const occurrenceRoutes = ({
     // names per-instance, so it must be registered here too — the app-level
     // registration in `openapiPlugin` is only visible when `use()`d as a parent
     // (and it is skipped entirely in production).
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/hashes',
       async ({ repositories, query }) => {

@@ -6,7 +6,7 @@ import type { AdminUserRepository, UserAdminChangeKind } from '@/domain/ports/ad
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { role } from '@/interface/routes/session/session.schemas'
 import { toGlobalUserAdminChangeResponse } from '@/interface/routes/admin/admin-changes.presenter'
@@ -110,7 +110,7 @@ export const adminChangesRoutes = ({ sessions }: AdminChangesRoutesDeps) =>
     .onTransform({ as: 'scoped' }, ({ user }) => {
       if (user && !isSuperuser(user)) throw httpError.forbidden()
     })
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/',
       async ({ repositories, user, query }) => {

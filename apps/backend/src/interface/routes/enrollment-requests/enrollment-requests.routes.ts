@@ -11,7 +11,7 @@ import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { createEnrollmentRequestSchema, enrollmentRequestSchema } from './enrollment-requests.schemas'
 import { toEnrollmentRequestResponse } from './enrollment-requests.presenter'
@@ -79,7 +79,7 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     // Named model resolved per instance, like the other route groups: a route
     // that references `'ApiError'` in its response map needs it registered here.
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     // GET /v1/enrollment-requests
     .get(
       '/',

@@ -16,7 +16,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { UserRepository } from '@/domain/ports/user.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { toFreshnessHttpError } from '@/interface/routes/exchange-freshness.errors'
 import { exchangeCycleSchema, serializeCycle } from '@/interface/routes/exchange.schemas'
@@ -128,7 +128,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
       if (user && !isAdmin(user)) throw httpError.forbidden()
     })
     .model({
-      ApiError: apiError,
+      ...openApiModels,
       AdminExchangePage: adminExchangePageSchema,
       AdminExchangeStatistics: adminExchangeStatisticsSchema,
       AdminMarketplacePage: adminMarketplacePageSchema,

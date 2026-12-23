@@ -12,7 +12,7 @@ import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { role } from '@/interface/routes/session/session.schemas'
 import { courseSchema, occurrenceWithUnitSchema } from '@/interface/routes/catalog.schemas'
@@ -172,7 +172,7 @@ export const adminUsersRoutes = ({ sessions }: AdminUsersRoutesDeps) =>
     .onTransform({ as: 'scoped' }, ({ user }) => {
       if (user && !isSuperuser(user)) throw httpError.forbidden()
     })
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/',
       async ({ repositories, user, query }) => {

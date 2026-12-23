@@ -10,7 +10,7 @@ import type {
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { adminEnrollmentRequestSchema } from '@/interface/routes/enrollment-requests/enrollment-requests.schemas'
 import { toAdminEnrollmentRequestResponse } from '@/interface/routes/enrollment-requests/enrollment-requests.presenter'
@@ -79,7 +79,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
     prefix: '/v1/admin/enrollment-requests',
   })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .model({
       EnrollmentRequestPage: t.Object({
         requests: t.Array(adminEnrollmentRequestSchema),

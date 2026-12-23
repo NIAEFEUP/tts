@@ -17,7 +17,7 @@ import { isAdmin } from '@/core/auth/user'
 import { createCreateExchangeCoursePeriods } from '@/application/use-cases/exchange/create-exchange-period'
 import type { CoursePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import {
   courseSchema,
@@ -93,7 +93,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
     // names per-instance, so it must be registered here too — the app-level
     // registration in `openapiPlugin` is only visible when `use()`d as a parent
     // (and it is skipped entirely in production).
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     // GET /v1/courses?year=2025&faculty=FEUP
     // Lists courses, ordered by acronym. Both filters are optional and combine:
     // an unknown faculty simply matches nothing (empty list, not a 404).

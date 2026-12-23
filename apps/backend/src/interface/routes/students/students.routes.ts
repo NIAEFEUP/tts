@@ -11,7 +11,7 @@ import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
 import type { UserRepository } from '@/domain/ports/user.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
 import { scheduleEntrySchema } from '../users/schemas'
 import { studentCourseMetadataSchema, studentProfileSchema } from './students.schemas'
@@ -46,7 +46,7 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
 
   return (
     new Elysia<'/v1/students', StudentRoutesContext>({ prefix: '/v1/students' })
-      .model({ ApiError: apiError })
+      .model(openApiModels)
       .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
       .derive({ as: 'scoped' }, ({ repositories }) => ({
         findStudent: async (nmec: string) => {

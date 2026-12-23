@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 import { openapi } from '@elysia/openapi'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
 import { openApiDocumentation } from './config'
 
 /** The slice of the generated document the sanitizer below touches. */
@@ -47,7 +47,7 @@ function withoutVoidContent(document: OpenApiDocument): OpenApiDocument {
  * route definition — this plugin only wires up the documentation config.
  */
 export const openapiPlugin = new Elysia({ name: 'openapi' })
-  .model({ ApiError: apiError })
+  .model(openApiModels)
   .onAfterHandle(({ response }) => {
     // The Scalar page is a `Response`; only the spec route returns a document.
     if (isOpenApiDocument(response)) return withoutVoidContent(response)
