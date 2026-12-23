@@ -78,7 +78,7 @@ export const myExchangesRoutes = (sessions: SessionRepository) =>
         }),
         response: { 200: pageSchema(exchangeRequestSchema), 401: 'ApiError' },
         detail: apiDetail({
-          tag: 'users',
+          tag: 'me',
           summary: 'List my exchange requests',
           operationId: 'listMyExchangeRequests',
         }),

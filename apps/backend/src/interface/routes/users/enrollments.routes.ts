@@ -35,6 +35,6 @@ export const enrollmentRoutes = (sessions: SessionRepository) =>
       },
       {
         response: { 200: t.Array(enrollment), 401: 'ApiError' },
-        detail: apiDetail({ tag: 'users', summary: 'List my class enrollments', operationId: 'listMyEnrollments' }),
+        detail: apiDetail({ tag: 'me', summary: 'List my class enrollments', operationId: 'listMyEnrollments' }),
       },
     )

@@ -7,7 +7,7 @@ export const API_TAGS = {
   occurrences: { description: 'Concrete occurrences of a course unit' },
   classes: { description: 'Classes offered for an occurrence' },
   slots: { description: 'Schedule slots and their professors' },
-  users: { description: 'Current-user and planner endpoints' },
+  me: { description: 'Current-user profile, schedule, enrollments and planner state' },
   students: { description: 'Student lookup endpoints' },
   'enrollment-requests': { description: 'Student enrollment and drop requests' },
   exchanges: { description: 'Exchange offers, claims and verification' },
@@ -25,15 +25,3 @@ export const openApiTags = Object.entries(API_TAGS).map(([name, tag]) => ({
   name,
   description: tag.description,
 }))
-
-export const openApiTagGroups: Array<{ name: string; tags: ApiTag[] }> = [
-  { name: 'System', tags: ['health'] },
-  { name: 'Authentication', tags: ['auth', 'auth-compat'] },
-  { name: 'Catalog', tags: ['faculties', 'courses', 'course-units', 'occurrences', 'classes', 'slots'] },
-  { name: 'Planner', tags: ['users', 'students', 'enrollment-requests'] },
-  { name: 'Exchanges', tags: ['exchanges'] },
-  {
-    name: 'Admin',
-    tags: ['admin-scopes', 'admin-exchanges', 'admin-enrollment-requests', 'admin-users', 'admin-changes'],
-  },
-]

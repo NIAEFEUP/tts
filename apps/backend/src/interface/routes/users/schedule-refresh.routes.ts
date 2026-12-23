@@ -54,6 +54,6 @@ export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesD
           409: 'ApiError',
           500: 'ApiError',
         },
-        detail: apiDetail({ tag: 'users', summary: 'Refresh my Sigarra enrollments', operationId: 'refreshSchedule' }),
+        detail: apiDetail({ tag: 'me', summary: 'Refresh my Sigarra enrollments', operationId: 'refreshSchedule' }),
       },
     )

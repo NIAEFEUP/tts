@@ -1,4 +1,4 @@
-import { openApiTagGroups, openApiTags } from './tags'
+import { openApiTags } from './tags'
 
 export const openApiDocumentation = {
   info: {
@@ -11,7 +11,6 @@ export const openApiDocumentation = {
     { url: 'https://tts.niaefeup.pt/api', description: 'Production' },
   ],
   tags: openApiTags,
-  'x-tagGroups': openApiTagGroups,
   components: {
     securitySchemes: {
       sessionCookie: {

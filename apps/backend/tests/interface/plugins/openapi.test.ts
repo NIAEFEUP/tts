@@ -67,7 +67,7 @@ const DOCUMENTED: Array<[string, string, string, string]> = [
   ['/v1/auth/login', 'get', 'auth', 'Begin login'],
   ['/v1/auth/callback', 'get', 'auth', 'Complete login'],
   ['/v1/auth/me', 'get', 'auth', 'Current user'],
-  ['/v1/users/me', 'get', 'users', 'Current user'],
+  ['/v1/users/me', 'get', 'me', 'Current user'],
   ['/v1/auth/dev-login', 'post', 'auth', 'Dev login'],
   ['/v1/auth/logout', 'post', 'auth', 'Log out'],
   ['/oidc-auth/authenticate/', 'get', 'auth-compat', 'Legacy login link'],

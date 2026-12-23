@@ -33,7 +33,7 @@ export const eligibleOccurrencesRoutes = (sessions: SessionRepository, ensureEnr
       {
         response: { 200: t.Array(occurrenceWithUnitSchema), 401: 'ApiError' },
         detail: apiDetail({
-          tag: 'users',
+          tag: 'me',
           summary: 'List occurrences I can exchange into',
           operationId: 'listEligibleOccurrences',
         }),

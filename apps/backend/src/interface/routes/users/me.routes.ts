@@ -13,5 +13,5 @@ export const meRoutes = ({ sessions }: { sessions: SessionRepository }) =>
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .get('/me', currentUserProfile, {
       response: { 200: sessionUser, 401: 'ApiError' },
-      detail: apiDetail({ tag: 'users', summary: 'Current user', operationId: 'getCurrentUser' }),
+      detail: apiDetail({ tag: 'me', summary: 'Current user', operationId: 'getCurrentUser' }),
     })

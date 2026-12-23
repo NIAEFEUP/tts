@@ -38,6 +38,6 @@ export const scheduleRoutes = ({ sessions, ensureEnrollments }: ScheduleRoutesDe
       },
       {
         response: { 200: t.Array(scheduleEntrySchema), 401: 'ApiError' },
-        detail: apiDetail({ tag: 'users', summary: 'Get my class schedule', operationId: 'getMySchedule' }),
+        detail: apiDetail({ tag: 'me', summary: 'Get my class schedule', operationId: 'getMySchedule' }),
       },
     )
