@@ -9,7 +9,8 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { isAdmin } from '@/core/auth/user'
 import { ErrorCode } from '@/interface/errors/errors'
 import { createAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { anonymous } from '../session/session.schemas'
 import { applyCookiePreferences } from './auth.utils'
 import { legacySessionInfo, userProfile } from './auth.schemas'
@@ -47,7 +48,7 @@ export const authCompatRoutes = ({ users, sessions, sigarraDirect, config }: Aut
       .use(createAuthMiddleware({ resolveSession: sessions.resolve }))
       // Same per-instance named model as the canonical routes: `'ApiError'` in a
       // `response` schema is only resolvable where it is registered.
-      .model({ ApiError: apiError })
+      .model(openApiModels)
       .get(
         '/oidc-auth/authenticate/',
         ({ query, redirect, request, headers }) => {
@@ -65,11 +66,14 @@ export const authCompatRoutes = ({ users, sessions, sigarraDirect, config }: Aut
         {
           query: t.Object({ return_to: t.Optional(t.String()) }),
           response: { 302: t.Void() },
-          detail: {
-            tags: ['auth-compat'],
+          detail: apiDetail({
+            tag: 'auth-compat',
             summary: 'Legacy login link',
+            operationId: 'legacyLoginLink',
             description: 'Alias for `GET /api/v1/auth/login`.',
-          },
+            public: true,
+            deprecated: true,
+          }),
         },
       )
       .post(
@@ -82,7 +86,13 @@ export const authCompatRoutes = ({ users, sessions, sigarraDirect, config }: Aut
         {
           cookie: t.Cookie({ session: t.Optional(t.String()) }),
           response: { 200: anonymous },
-          detail: { tags: ['auth-compat'], summary: 'Legacy logout' },
+          detail: apiDetail({
+            tag: 'auth-compat',
+            summary: 'Legacy logout',
+            operationId: 'legacyLogout',
+            public: true,
+            deprecated: true,
+          }),
         },
       )
       .get(
@@ -105,7 +115,13 @@ export const authCompatRoutes = ({ users, sessions, sigarraDirect, config }: Aut
         {
           cookie: t.Cookie({ session: t.Optional(t.String()) }),
           response: { 200: legacySessionInfo },
-          detail: { tags: ['auth-compat'], summary: 'Legacy session info' },
+          detail: apiDetail({
+            tag: 'auth-compat',
+            summary: 'Legacy session info',
+            operationId: 'legacySessionInfo',
+            public: true,
+            deprecated: true,
+          }),
         },
       )
       .post(
@@ -146,11 +162,14 @@ export const authCompatRoutes = ({ users, sessions, sigarraDirect, config }: Aut
             404: 'ApiError',
             503: 'ApiError',
           },
-          detail: {
-            tags: ['auth-compat'],
+          detail: apiDetail({
+            tag: 'auth-compat',
             summary: 'Legacy dev login',
+            operationId: 'legacyDevLogin',
             description: 'Alias for `POST /api/v1/auth/dev-login`; hidden with a 404 when dev login is disabled.',
-          },
+            public: true,
+            deprecated: true,
+          }),
         },
       )
   )

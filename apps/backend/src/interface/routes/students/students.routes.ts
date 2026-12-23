@@ -11,7 +11,8 @@ import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
 import type { UserRepository } from '@/domain/ports/user.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { scheduleEntrySchema } from '../users/schemas'
 import { studentCourseMetadataSchema, studentProfileSchema } from './students.schemas'
 
@@ -45,7 +46,7 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
 
   return (
     new Elysia<'/v1/students', StudentRoutesContext>({ prefix: '/v1/students' })
-      .model({ ApiError: apiError })
+      .model(openApiModels)
       .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
       .derive({ as: 'scoped' }, ({ repositories }) => ({
         findStudent: async (nmec: string) => {
@@ -65,7 +66,7 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
         {
           params: t.Object({ nmec: t.String() }),
           response: { 200: studentProfileSchema, 401: 'ApiError', 404: 'ApiError' },
-          detail: { tags: ['students'], summary: 'Get a student profile' },
+          detail: apiDetail({ tag: 'students', summary: 'Get a student profile', operationId: 'getStudentProfile' }),
         },
       )
       // GET /v1/students/202012345/photo — proxies the Sigarra photo bytes.
@@ -91,7 +92,7 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
         {
           params: t.Object({ nmec: t.String() }),
           response: { 200: t.Any(), 401: 'ApiError', 404: 'ApiError', 502: 'ApiError' },
-          detail: { tags: ['students'], summary: 'Get a student photo' },
+          detail: apiDetail({ tag: 'students', summary: 'Get a student photo', operationId: 'getStudentPhoto' }),
         },
       )
       // GET /v1/students/202012345/schedule — admins, the student, and students
@@ -111,7 +112,11 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
         {
           params: t.Object({ nmec: t.String() }),
           response: { 200: t.Array(scheduleEntrySchema), 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
-          detail: { tags: ['students'], summary: "Get a student's class schedule" },
+          detail: apiDetail({
+            tag: 'students',
+            summary: "Get a student's class schedule",
+            operationId: 'getStudentSchedule',
+          }),
         },
       )
       // GET /v1/students/202012345/courses/22841/metadata — admins only.
@@ -139,7 +144,11 @@ export const studentRoutes = ({ sessions, photos }: StudentRoutesDeps) => {
         {
           params: t.Object({ nmec: t.String(), courseId: t.Integer() }),
           response: { 200: studentCourseMetadataSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
-          detail: { tags: ['students'], summary: "Get a student's course metadata" },
+          detail: apiDetail({
+            tag: 'students',
+            summary: "Get a student's course metadata",
+            operationId: 'getStudentCourseMetadata',
+          }),
         },
       )
   )

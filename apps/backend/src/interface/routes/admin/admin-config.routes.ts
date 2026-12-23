@@ -9,7 +9,8 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { SettingsRepository } from '@/domain/ports/settings.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
+import { openApiModels } from '@/interface/openapi/models'
 import {
   activeTermEnvelopeSchema,
   adminActiveTermQuerySchema,
@@ -47,7 +48,7 @@ export type AdminConfigRoutesDeps = {
 export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigRoutesDeps) =>
   new Elysia<'/v1/admin/config', AdminConfigDependencies>({ prefix: '/v1/admin/config' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/term',
       async ({ repositories, user, query }) => {
@@ -78,7 +79,11 @@ export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigR
           422: 'ApiError',
           500: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Get the active term and catalog coverage' },
+        detail: apiDetail({
+          tag: 'admin-config',
+          summary: 'Get the active term and catalog coverage',
+          operationId: 'adminGetActiveTermStatus',
+        }),
       },
     )
     .put(
@@ -104,7 +109,11 @@ export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigR
           422: 'ApiError',
           500: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Set the active term' },
+        detail: apiDetail({
+          tag: 'admin-config',
+          summary: 'Set the active term',
+          operationId: 'adminSetActiveTerm',
+        }),
       },
     )
     .post(
@@ -132,6 +141,10 @@ export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigR
           503: 'ApiError',
           500: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Check whether the term occurrences have published schedules' },
+        detail: apiDetail({
+          tag: 'admin-config',
+          summary: 'Check whether the term occurrences have published schedules',
+          operationId: 'adminCheckTermSchedules',
+        }),
       },
     )

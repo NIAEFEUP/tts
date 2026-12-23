@@ -4,7 +4,8 @@ import type { SlotRepository } from '@/domain/ports/slot.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { professorSchema, slotDetailsSchema } from './users/schemas'
 
 type SlotDependencies = {
@@ -25,7 +26,7 @@ export type SlotRoutesDeps = {
 export const slotRoutes = ({ sessions }: SlotRoutesDeps) =>
   new Elysia<'/v1/slots', SlotDependencies>({ prefix: '/v1/slots' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/:id',
       async ({ repositories, params }) => {
@@ -37,7 +38,7 @@ export const slotRoutes = ({ sessions }: SlotRoutesDeps) =>
       {
         response: { 200: slotDetailsSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['slots'], summary: 'Get one schedule slot' },
+        detail: apiDetail({ tag: 'slots', summary: 'Get one schedule slot', operationId: 'getSlot' }),
       },
     )
     .get(
@@ -51,6 +52,10 @@ export const slotRoutes = ({ sessions }: SlotRoutesDeps) =>
       {
         response: { 200: t.Array(professorSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['slots'], summary: 'List professors assigned to a slot' },
+        detail: apiDetail({
+          tag: 'slots',
+          summary: 'List professors assigned to a slot',
+          operationId: 'listSlotProfessors',
+        }),
       },
     )

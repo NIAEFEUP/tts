@@ -11,7 +11,8 @@ import type { CourseUnitRepository } from '@/domain/ports/course-unit.repository
 import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { courseUnitSchema, occurrenceSchema } from './catalog.schemas'
 
 // A course unit is the abstract, year-agnostic template ("BD" — Bases de
@@ -56,7 +57,7 @@ export const courseUnitRoutes = ({ sessions }: CourseUnitRoutesDeps) =>
     // names per-instance, so it must be registered here too — the app-level
     // registration in `openapiPlugin` is only visible when `use()`d as a parent
     // (and it is skipped entirely in production).
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     // GET /v1/course-units/42
     // Returns a single abstract course unit. The `:id` path param is validated
     // as an integer (non-numeric ids get a 422); a well-formed but unknown id
@@ -72,7 +73,7 @@ export const courseUnitRoutes = ({ sessions }: CourseUnitRoutesDeps) =>
       {
         response: { 200: courseUnitSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['course-units'], summary: 'Get one course unit' },
+        detail: apiDetail({ tag: 'course-units', summary: 'Get one course unit', operationId: 'getCourseUnit' }),
       },
     )
     // GET /v1/course-units/42/occurrences
@@ -90,6 +91,10 @@ export const courseUnitRoutes = ({ sessions }: CourseUnitRoutesDeps) =>
       {
         response: { 200: t.Array(occurrenceSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['course-units'], summary: 'Occurrences of a course unit' },
+        detail: apiDetail({
+          tag: 'course-units',
+          summary: 'Occurrences of a course unit',
+          operationId: 'listCourseUnitOccurrences',
+        }),
       },
     )
