@@ -172,11 +172,9 @@ describe('sigarra student calendar', () => {
         .map(({ occurrenceId, occurrenceYear, className }) => `${occurrenceId}:${className}:${occurrenceYear}`)
         .sort(),
     ).toEqual([
-      '587177:1MESW01:2026',
       '587177:1MESW02:2026',
       '587178:1MESW01:2026',
       '587179:1MESW02:2026',
-      '587180:1MESW01:2026',
       '587180:1MESW02:2026',
       '587184:2MESW01:2026',
     ])

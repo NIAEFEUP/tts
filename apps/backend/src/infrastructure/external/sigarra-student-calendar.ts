@@ -160,21 +160,19 @@ export function toScheduleEnrollments(
     if (day < from || day >= until) continue
 
     for (const uc of event.ucs) {
-      const isStudentClass = event.classes.some((classRow) => allowedClasses.has(`${uc.id}:${classRow.id}`))
-      if (!isStudentClass) continue
-
       // Sigarra reports a shared lesson as a composed class
-      // ("1LEIC01+1LEIC02"). The weekly endpoint returns that whole string and
-      // the existing sync keeps its first component, so the calendar path takes
-      // the first class too. `classes[]` is ordered like the composed string;
-      // the fixture test pins that order. A silent reorder between the two
-      // Sigarra modules would pick a different composed class.
-      const className = event.classes[0]!.acronym
-      unique.set(`${uc.id}:${className}`, {
-        occurrenceId: uc.id,
-        occurrenceYear: semester.academicYear,
-        className,
-      })
+      // ("1LEIC01+1LEIC02"). Only the class(es) in the student's allow-list
+      // are actual assignments; never assume the first component is theirs.
+      for (const classRow of event.classes) {
+        if (!allowedClasses.has(`${uc.id}:${classRow.id}`)) continue
+
+        const className = classRow.acronym
+        unique.set(`${uc.id}:${className}`, {
+          occurrenceId: uc.id,
+          occurrenceYear: semester.academicYear,
+          className,
+        })
+      }
     }
   }
 
