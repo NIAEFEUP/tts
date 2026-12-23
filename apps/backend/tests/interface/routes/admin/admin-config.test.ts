@@ -5,6 +5,7 @@ import type { CheckTermSchedules } from '@/application/use-cases/config/check-te
 import { ADMIN } from '../support/auth-test-utils'
 import {
   ACTIVE_TERM,
+  FORBIDDEN_BODY,
   VALIDATION_ERROR_BODY,
   createCatalogApp,
   createFakeOccurrenceRepository,
@@ -12,6 +13,8 @@ import {
   registerAdminGuard,
   registerCatalogAuthGuard,
 } from '../support/catalog-test-utils'
+
+const SUPERUSER = { ...ADMIN, role: 'SUPERUSER' } as const
 
 const TERM_PATH = '/v1/admin/config/term'
 
@@ -26,6 +29,19 @@ describe('admin config routes', () => {
   registerCatalogAuthGuard(guarded.app, [TERM_PATH, PUT_TERM, { method: 'POST', path: CHECK_PATH, body: CHECK_BODY }])
   registerAdminGuard(guarded.app, [TERM_PATH, PUT_TERM, { method: 'POST', path: CHECK_PATH, body: CHECK_BODY }])
 
+  it('rejects a signed-in ADMIN on every term config route with 403 forbidden', async () => {
+    const { get, put, post } = createCatalogApp({ user: ADMIN })
+
+    for (const response of [
+      await get(TERM_PATH),
+      await put(TERM_PATH, { body: { year: 2026, semester: 2 } }),
+      await post(CHECK_PATH, { body: CHECK_BODY }),
+    ]) {
+      expect(response.status).toBe(403)
+      expect(response.body).toEqual(FORBIDDEN_BODY)
+    }
+  })
+
   it('returns the active term with catalog coverage counts', async () => {
     const occurrences: OccurrenceRepository = {
       ...createFakeOccurrenceRepository(),
@@ -35,7 +51,7 @@ describe('admin config routes', () => {
           : { courses: 2, occurrences: 10, classesSynced: 4 }
       },
     }
-    const { get } = createCatalogApp({ user: ADMIN, occurrenceRepository: occurrences })
+    const { get } = createCatalogApp({ user: SUPERUSER, occurrenceRepository: occurrences })
 
     const { status, body } = await get(TERM_PATH)
 
@@ -62,7 +78,7 @@ describe('admin config routes', () => {
       },
     }
     const settingsRepository = createFakeSettingsRepository()
-    const { get } = createCatalogApp({ user: ADMIN, occurrenceRepository: occurrences, settingsRepository })
+    const { get } = createCatalogApp({ user: SUPERUSER, occurrenceRepository: occurrences, settingsRepository })
 
     const { status, body } = await get(`${TERM_PATH}?year=2026&semester=2`)
 
@@ -75,7 +91,7 @@ describe('admin config routes', () => {
   })
 
   it('rejects a term preview with only one of year or semester, or an invalid value', async () => {
-    const { get } = createCatalogApp({ user: ADMIN })
+    const { get } = createCatalogApp({ user: SUPERUSER })
     const partial = await get(`${TERM_PATH}?year=2026`)
     expect(partial.status).toBe(400)
     expect(partial.body).toEqual({ error: 'year and semester must be provided together', code: 'invalid-term-query' })
@@ -87,7 +103,7 @@ describe('admin config routes', () => {
 
   it('updates the term, records the admin as updater, and serves it afterwards', async () => {
     const settingsRepository = createFakeSettingsRepository()
-    const { get, put } = createCatalogApp({ user: ADMIN, settingsRepository })
+    const { get, put } = createCatalogApp({ user: SUPERUSER, settingsRepository })
 
     const updated = await put(TERM_PATH, { body: { year: 2026, semester: 2 } })
 
@@ -106,7 +122,7 @@ describe('admin config routes', () => {
 
   it('rejects an out-of-range year, a non-integer year, and a semester other than 1 or 2', async () => {
     const settingsRepository = createFakeSettingsRepository()
-    const { put } = createCatalogApp({ user: ADMIN, settingsRepository })
+    const { put } = createCatalogApp({ user: SUPERUSER, settingsRepository })
 
     for (const body of [
       { year: 1999, semester: 1 },
@@ -132,7 +148,7 @@ describe('admin config routes', () => {
       checked.push(term)
       return { year: term.year, semester: term.semester, total: 49, withSchedule: 42, withoutSchedule: 5, failed: 2 }
     }
-    const { post } = createCatalogApp({ user: ADMIN, termScheduleCheck })
+    const { post } = createCatalogApp({ user: SUPERUSER, termScheduleCheck })
 
     const { status, body } = await post(CHECK_PATH, { body: CHECK_BODY })
 
@@ -149,7 +165,7 @@ describe('admin config routes', () => {
   })
 
   it('answers 503 schedule-check-unavailable when no Sigarra account is configured', async () => {
-    const { post } = createCatalogApp({ user: ADMIN, termScheduleCheck: null })
+    const { post } = createCatalogApp({ user: SUPERUSER, termScheduleCheck: null })
 
     const { status, body } = await post(CHECK_PATH, { body: CHECK_BODY })
 
@@ -158,7 +174,7 @@ describe('admin config routes', () => {
   })
 
   it('validates the term on the schedule check body', async () => {
-    const { post } = createCatalogApp({ user: ADMIN, termScheduleCheck: async () => ({}) as never })
+    const { post } = createCatalogApp({ user: SUPERUSER, termScheduleCheck: async () => ({}) as never })
 
     const { status, body } = await post(CHECK_PATH, { body: { year: 2026, semester: 3 } })
 

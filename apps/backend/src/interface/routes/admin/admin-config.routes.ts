@@ -3,7 +3,7 @@ import { Elysia } from 'elysia'
 import { createSetActiveTerm } from '@/application/use-cases/config/active-term'
 import { createGetActiveTermStatus } from '@/application/use-cases/config/get-active-term-status'
 import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
-import { isAdmin } from '@/core/auth/user'
+import { isSuperuser } from '@/core/auth/user'
 import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { SettingsRepository } from '@/domain/ports/settings.repository'
@@ -18,14 +18,14 @@ import {
   termScheduleCheckSchema,
 } from '../config.schemas'
 
-// Admin control of the active term:
+// Superuser control of the active term:
 //
 //   GET /v1/admin/config/term  - active term + catalog coverage for the active
 //                                term, or for `?year=&semester=` when previewing
 //   PUT /v1/admin/config/term  - set { year, semester }, recording who changed it
 //
-// No session gives 401 (auth middleware). A signed-in USER gets 403. The
-// change takes effect without a deploy; the schedule sync reads the same row.
+// No session gives 401 (auth middleware). A signed-in USER or ADMIN gets 403.
+// The change takes effect without a deploy; the schedule sync reads the same row.
 
 type AdminConfigDependencies = {
   decorator: {
@@ -52,7 +52,7 @@ export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigR
       '/term',
       async ({ repositories, user, query }) => {
         if (!user) throw httpError.unauthorized()
-        if (!isAdmin(user)) throw httpError.forbidden()
+        if (!isSuperuser(user)) throw httpError.forbidden()
 
         if ((query.year === undefined) !== (query.semester === undefined)) {
           throw new HttpError('invalid-term-query', 'year and semester must be provided together', 400)
@@ -85,7 +85,7 @@ export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigR
       '/term',
       async ({ repositories, user, body }) => {
         if (!user) throw httpError.unauthorized()
-        if (!isAdmin(user)) throw httpError.forbidden()
+        if (!isSuperuser(user)) throw httpError.forbidden()
 
         const setActiveTerm = createSetActiveTerm({ settings: repositories.settingsRepository })
         const activeTerm = await setActiveTerm({
@@ -111,7 +111,7 @@ export const adminConfigRoutes = ({ sessions, checkTermSchedules }: AdminConfigR
       '/term/schedules/check',
       async ({ user, body }) => {
         if (!user) throw httpError.unauthorized()
-        if (!isAdmin(user)) throw httpError.forbidden()
+        if (!isSuperuser(user)) throw httpError.forbidden()
         if (!checkTermSchedules) {
           throw new HttpError(
             'schedule-check-unavailable',
