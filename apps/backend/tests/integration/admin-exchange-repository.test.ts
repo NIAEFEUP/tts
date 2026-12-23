@@ -644,6 +644,111 @@ describeDb('admin exchange repository against the database', () => {
     expect(paged).toMatchObject({ total: 3, totalPages: 2 })
   })
 
+  it('resolves a scoped decidable decision target with its cycle moves', async () => {
+    await addOffer({
+      id: 'target-awaiting',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'AWAITING_INFORMATION' },
+    })
+
+    const target = await repository.resolveDecisionTarget(ADMIN_ID, 'target-awaiting')
+
+    expect(target.kind).toBe('ok')
+    if (target.kind !== 'ok') return
+    expect(target.items).toHaveLength(2)
+    expect(target.items).toEqual(
+      expect.arrayContaining([
+        {
+          userId: CREATOR_ID,
+          occurrenceId: primaryOccurrence.id,
+          occurrenceYear: primaryOccurrence.year,
+          fromClassId: primaryClasses[0]!.id,
+          toClassId: primaryClasses[1]!.id,
+        },
+        {
+          userId: TARGET_ID,
+          occurrenceId: primaryOccurrence.id,
+          occurrenceYear: primaryOccurrence.year,
+          fromClassId: primaryClasses[1]!.id,
+          toClassId: primaryClasses[0]!.id,
+        },
+      ]),
+    )
+  })
+
+  it('refuses decision targets outside scope, missing, unclaimed, cancelled or final', async () => {
+    await addOffer({
+      id: 'target-out-of-scope',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'target-unclaimed',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'target-cancelled',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'CANCELLED', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'target-treated',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'target-bundle-out-of-scope',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    const bundleSources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'target-bundle-out-of-scope' })
+      .select('cycleId')
+      .all()
+    await db.orm.public.ExchangeItem.create({
+      cycleId: bundleSources[0]!.cycleId,
+      userId: CREATOR_ID,
+      occurrenceId: outOfScopeOccurrence.id,
+      occurrenceYear: outOfScopeOccurrence.year,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+    })
+
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-out-of-scope')).toEqual({ kind: 'forbidden' })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-bundle-out-of-scope')).toEqual({
+      kind: 'forbidden',
+    })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-unclaimed')).toEqual({
+      kind: 'no-pending-cycle',
+    })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-cancelled')).toEqual({
+      kind: 'no-pending-cycle',
+    })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-treated')).toEqual({ kind: 'not-decidable' })
+  })
+
   it('accepts a scoped direct cycle atomically and applies both moves', async () => {
     await db.orm.public.Enrollment.createAll([
       { userId: CREATOR_ID, classId: primaryClasses[0]!.id },

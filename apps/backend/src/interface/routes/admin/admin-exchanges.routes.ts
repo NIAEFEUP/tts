@@ -1,17 +1,23 @@
 import { Elysia, status } from 'elysia'
 
+import { createAcceptAdminExchange } from '@/application/use-cases/exchange/accept-admin-exchange'
+import type { AcceptAdminExchangeResult } from '@/application/use-cases/exchange/accept-admin-exchange'
 import { createAssignUrgentExchange } from '@/application/use-cases/exchange/assign-urgent-exchange'
 import type { AssignUrgentExchangeFailure } from '@/application/use-cases/exchange/assign-urgent-exchange'
+import { createVerifyFreshEnrollments } from '@/application/use-cases/exchange/enrollment-freshness'
 import type { AuthUser } from '@/core/auth/user'
 import { isAdmin } from '@/core/auth/user'
-import type { AdminExchangeDecision, AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
+import type { AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
+import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { UserRepository } from '@/domain/ports/user.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { toFreshnessHttpError } from '@/interface/routes/exchange-freshness.errors'
 import { exchangeCycleSchema, serializeCycle } from '@/interface/routes/exchange.schemas'
 import {
   adminExchangeDecisionQuerySchema,
@@ -36,6 +42,7 @@ type AdminExchangeDependencies = {
       exchangeRepository: ExchangeRepository
       enrollmentRepository: EnrollmentRepository
       userRepository: UserRepository
+      classRepository: ClassRepository
     }
   }
   store: {}
@@ -45,6 +52,7 @@ type AdminExchangeDependencies = {
 
 export type AdminExchangesRoutesDeps = {
   sessions: SessionRepository
+  sync: ScheduleSync
 }
 
 function requireAdmin(user: AuthUser | null | undefined): asserts user is AuthUser {
@@ -53,7 +61,7 @@ function requireAdmin(user: AuthUser | null | undefined): asserts user is AuthUs
 }
 
 /** Turns a cycle decision into its wire form, or the matching HTTP error. */
-function toDecisionResponse(result: AdminExchangeDecision, id: string) {
+function toDecisionResponse(result: AcceptAdminExchangeResult, id: string) {
   switch (result.kind) {
     case 'ok':
       return serializeCycle(result.cycle)
@@ -71,6 +79,10 @@ function toDecisionResponse(result: AdminExchangeDecision, id: string) {
       const moves = result.items.map((item) => `${item.userId}:${item.occurrenceId}/${item.occurrenceYear}`).join(', ')
       throw new HttpError('invalid-items', `Exchange ${id} has moves that are no longer valid: ${moves}`, 409)
     }
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      throw toFreshnessHttpError(result)
   }
 }
 
@@ -100,10 +112,14 @@ function toAssignmentHttpError(failure: AssignUrgentExchangeFailure, id: string)
       return new HttpError('not-enrolled', 'The assigned student is not enrolled in the class the offer asks for', 400)
     case 'invalid-permutation':
       return new HttpError('invalid-permutation', 'The assignment is not a valid exchange', 400)
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      return toFreshnessHttpError(failure)
   }
 }
 
-export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
+export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDeps) =>
   new Elysia<'/v1/admin', AdminExchangeDependencies>({ prefix: '/v1/admin' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     // Refuse signed-in non-admins before Elysia validates query/body/params.
@@ -192,7 +208,14 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
       async ({ repositories, user, params, query }) => {
         requireAdmin(user)
 
-        const result = await repositories.adminExchangeRepository.acceptForAdmin(user.id, params.id, query.cycleId)
+        const acceptAdminExchange = createAcceptAdminExchange({
+          adminExchanges: repositories.adminExchangeRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
+        })
+        const result = await acceptAdminExchange(user.id, params.id, query.cycleId)
         return toDecisionResponse(result, params.id)
       },
       {
@@ -204,6 +227,7 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
           403: 'ApiError',
           404: 'ApiError',
           409: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['admin'], summary: 'Approve an exchange cycle after revalidating every move' },
       },
@@ -264,6 +288,10 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
           exchanges: repositories.exchangeRepository,
           enrollments: repositories.enrollmentRepository,
           users: repositories.userRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
         })
 
         const result = await assignUrgentExchange(user.id, params.id, body.studentId)
@@ -282,6 +310,7 @@ export const adminExchangesRoutes = ({ sessions }: AdminExchangesRoutesDeps) =>
           404: 'ApiError',
           409: 'ApiError',
           422: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['admin'], summary: 'Assign an urgent offer to a student' },
       },

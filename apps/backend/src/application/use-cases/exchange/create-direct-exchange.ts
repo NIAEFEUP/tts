@@ -10,6 +10,7 @@ import type { HeldLessonOrigin } from '@/domain/services/timetable-conflicts'
 import { findTimetableConflicts } from '@/domain/services/timetable-conflicts'
 
 import { isPeriodOpen } from './create-exchange'
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
 
 /** One move of a direct exchange, as `POST /exchanges` receives it. */
 export type DirectExchangeMove = {
@@ -43,6 +44,7 @@ export type CreateDirectExchangeFailure =
   | ({ kind: 'exchange-period-closed' } & OccurrenceRef)
   | { kind: 'not-enrolled'; userId: string; classId: number }
   | { kind: 'classes-overlap'; userId: string }
+  | EnrollmentFreshnessFailure
   | { kind: 'duplicate' }
 
 export type CreateDirectExchangeResult = { kind: 'ok'; offer: ExchangeRequest } | CreateDirectExchangeFailure
@@ -85,6 +87,7 @@ export function createCreateDirectExchange(deps: {
   periods: ExchangePeriodsRepository
   classes: ClassRepository
   users: UserRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   return async function createDirectExchange(input: CreateDirectExchangeInput): Promise<CreateDirectExchangeResult> {
     const items: NewDirectExchangeItem[] = input.items.map((item) => ({
@@ -152,6 +155,11 @@ export function createCreateDirectExchange(deps: {
     for (const userId of participants) {
       if (await createsOverlap(deps, userId, items, classes)) return { kind: 'classes-overlap', userId }
     }
+
+    const fresh = await deps.verifyFreshEnrollments(
+      items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
+    )
+    if (fresh.kind !== 'ok') return fresh
 
     // The creator's moves come first so the offer flattens one of theirs.
     const ordered = [

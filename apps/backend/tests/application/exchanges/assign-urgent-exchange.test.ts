@@ -72,6 +72,7 @@ function createDeps({
     findMarketplace: fail,
     findRelated: fail,
     verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: async () => makeOffer(),
     createOffer: fail,
     createDirectExchange: fail,
@@ -102,7 +103,13 @@ function createDeps({
 
   return {
     calls,
-    assign: createAssignUrgentExchange({ adminExchanges, exchanges, enrollments, users }),
+    assign: createAssignUrgentExchange({
+      adminExchanges,
+      exchanges,
+      enrollments,
+      users,
+      verifyFreshEnrollments: async () => ({ kind: 'ok' }),
+    }),
   }
 }
 

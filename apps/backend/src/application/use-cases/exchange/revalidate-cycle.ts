@@ -9,6 +9,8 @@ import type {
 import type { HeldLessonOrigin, TimetableConflict } from '@/domain/services/timetable-conflicts'
 import { findTimetableConflicts } from '@/domain/services/timetable-conflicts'
 
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
+
 /** `statusReason` stored on the move a revalidation found unexecutable. */
 export const REVALIDATION_INVALID_REASON = 'Participant is no longer enrolled in the class they give up'
 
@@ -26,6 +28,7 @@ export type RevalidateExchangeFailure =
   /** The caller named a cycle that another claim has since replaced. */
   | { kind: 'claim-changed' }
   | { kind: 'cycle-accepted' }
+  | EnrollmentFreshnessFailure
 
 export type RevalidateExchangeResult =
   /** Every move still holds; only `lastValidatedAt` moved. */
@@ -130,6 +133,7 @@ export function createRevalidateExchange(deps: {
   exchanges: ExchangeRepository
   enrollments: EnrollmentRepository
   classes: ClassRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   return async function revalidateExchange(
     offerId: string,
@@ -146,6 +150,29 @@ export function createRevalidateExchange(deps: {
     if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
     if (cycleId !== undefined && offer.cycle.id !== cycleId) return { kind: 'claim-changed' }
     if (offer.cycle.status === 'ACCEPTED' || offer.cycle.adminState === 'TREATED') return { kind: 'cycle-accepted' }
+
+    // A confirmed stale move is exactly the verdict this endpoint exists to
+    // record, so it feeds the invalidation path below. Only checks that could
+    // not complete (Sigarra unavailable, catalog mismatch) fail closed.
+    const fresh = await deps.verifyFreshEnrollments(
+      offer.cycle.items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
+    )
+    let staleInvalidItems: RevalidatedInvalidItem[] = []
+    if (fresh.kind === 'exchange-enrollment-stale') {
+      staleInvalidItems = offer.cycle.items
+        .filter((item) =>
+          fresh.stale.some((missing) => missing.userId === item.userId && missing.classId === item.fromClassId),
+        )
+        .map((item) => ({
+          userId: item.userId,
+          occurrenceId: item.occurrenceId,
+          occurrenceYear: item.occurrenceYear,
+          reason: REVALIDATION_INVALID_REASON,
+        }))
+      if (staleInvalidItems.length === 0) return fresh
+    } else if (fresh.kind !== 'ok') {
+      return fresh
+    }
 
     // Read the whole snapshot before the write: the verdict and the reported
     // clashes must describe the same timetable. Re-reading after the write
@@ -165,14 +192,24 @@ export function createRevalidateExchange(deps: {
       })
     }
 
-    const invalidItems: RevalidatedInvalidItem[] = moves
-      .filter(({ item, enrolled }) => !enrolled.some((enrollment) => enrollment.class.id === item.fromClassId))
-      .map(({ item }) => ({
+    const invalidItems: RevalidatedInvalidItem[] = []
+    const seenInvalid = new Set<string>()
+    const addInvalid = (invalid: RevalidatedInvalidItem) => {
+      const key = `${invalid.userId}:${invalid.occurrenceId}:${invalid.occurrenceYear}`
+      if (seenInvalid.has(key)) return
+      seenInvalid.add(key)
+      invalidItems.push(invalid)
+    }
+    for (const invalid of staleInvalidItems) addInvalid(invalid)
+    for (const { item, enrolled } of moves) {
+      if (enrolled.some((enrollment) => enrollment.class.id === item.fromClassId)) continue
+      addInvalid({
         userId: item.userId,
         occurrenceId: item.occurrenceId,
         occurrenceYear: item.occurrenceYear,
         reason: REVALIDATION_INVALID_REASON,
-      }))
+      })
+    }
 
     // The cycle state and the failing items are applied by the repository,
     // under the offer lock: a claim or an accept that landed since the read

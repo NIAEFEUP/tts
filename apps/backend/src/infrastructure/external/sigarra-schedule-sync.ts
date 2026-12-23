@@ -172,7 +172,7 @@ export function createSigarraScheduleSync({
         const occurrenceId = Number(item.ocorrencia_id)
         const turmaSigla = typeof item.turma_sigla === 'string' ? item.turma_sigla : ''
         const className = turmaSigla.split('+')[0]?.trim()
-        if (!Number.isFinite(occurrenceId) || !className) {
+        if (!Number.isInteger(occurrenceId) || occurrenceId <= 0 || !className) {
           throw new Error(`Sigarra ${lessonType} assignment has no usable occurrence id or class name`)
         }
 

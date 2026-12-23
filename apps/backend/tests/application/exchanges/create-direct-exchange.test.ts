@@ -4,6 +4,10 @@ import {
   createCreateDirectExchange,
   type DirectExchangeMove,
 } from '@/application/use-cases/exchange/create-direct-exchange'
+import type {
+  FreshEnrollmentCheck,
+  VerifyFreshEnrollments,
+} from '@/application/use-cases/exchange/enrollment-freshness'
 import type { ClassRepository, ClassSlot, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod, ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
@@ -62,19 +66,23 @@ function setup({
   periods = [period(A, true), period(B, true)],
   enrolled = ENROLLED,
   knownUsers = [CREATOR_ID, OTHER_ID],
+  verifyFreshEnrollments = async () => ({ kind: 'ok' as const }),
 }: {
   classes?: ClassWithSlots[]
   periods?: ExchangePeriod[]
   enrolled?: Record<string, number[]>
   knownUsers?: string[]
+  verifyFreshEnrollments?: VerifyFreshEnrollments
 } = {}) {
   const writes: NewDirectExchange[] = []
+  const freshnessChecks: Array<readonly FreshEnrollmentCheck[]> = []
 
   const exchanges: ExchangeRepository = {
     findForUser: fail,
     findMarketplace: fail,
     findRelated: fail,
     verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: fail,
     createOffer: fail,
     createDirectExchange: async (input) => {
@@ -128,6 +136,7 @@ function setup({
 
   return {
     writes,
+    freshnessChecks,
     createDirectExchange: createCreateDirectExchange({
       exchanges,
       enrollments,
@@ -135,6 +144,10 @@ function setup({
       periods: periodRepository,
       classes: classRepository,
       users,
+      verifyFreshEnrollments: async (checks) => {
+        freshnessChecks.push(checks)
+        return verifyFreshEnrollments(checks)
+      },
     }),
   }
 }
@@ -170,6 +183,55 @@ describe('create direct exchange use case', () => {
       },
     ])
   })
+
+  it('checks every participant outgoing class in Sigarra before writing', async () => {
+    const { createDirectExchange, freshnessChecks } = setup()
+
+    await createDirectExchange({
+      creatorId: CREATOR_ID,
+      items: [mine(A, 11, 12), theirs(A, 12, 11), mine(B, 21, 22), theirs(B, 22, 21)],
+      replace: false,
+    })
+
+    expect(freshnessChecks).toEqual([
+      [
+        { userId: CREATOR_ID, classIds: [11] },
+        { userId: OTHER_ID, classIds: [12] },
+        { userId: CREATOR_ID, classIds: [21] },
+        { userId: OTHER_ID, classIds: [22] },
+      ],
+    ])
+  })
+
+  const freshnessFailures = [
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: OTHER_ID,
+      classId: 12,
+      stale: [{ userId: OTHER_ID, classId: 12 }],
+    },
+    { kind: 'sigarra-unavailable' as const, userId: CREATOR_ID },
+    {
+      kind: 'schedule-classes-not-found' as const,
+      userId: OTHER_ID,
+      missing: [{ occurrenceId: 999999, occurrenceYear: 2025, className: 'C99' }],
+    },
+  ]
+
+  for (const failure of freshnessFailures) {
+    it(`rejects creation with ${failure.kind} and writes nothing`, async () => {
+      const { createDirectExchange, writes } = setup({ verifyFreshEnrollments: async () => failure })
+
+      const result = await createDirectExchange({
+        creatorId: CREATOR_ID,
+        items: [mine(A, 11, 12), theirs(A, 12, 11)],
+        replace: false,
+      })
+
+      expect(result).toEqual(failure)
+      expect(writes).toEqual([])
+    })
+  }
 
   it('names the occurrence whose period is closed and writes nothing', async () => {
     const { createDirectExchange, writes } = setup({ periods: [period(A, true), period(B, false)] })

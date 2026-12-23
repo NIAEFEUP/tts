@@ -186,7 +186,8 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
     return { verified: false, expired: true, exchange_id: exchangeId, cycle_id: cycleId }
   }
 
-  switch (readEdenError(error)?.code) {
+  const code = readEdenError(error)?.code
+  switch (code) {
     // The recipient had already confirmed, e.g. by opening the link twice.
     case 'verification-token-used':
       return { verified: true, expired: false }
@@ -194,7 +195,7 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
     case 'verification-cycle-unavailable':
       return { verified: false, expired: false }
     default:
-      throw new Error('Não foi possível verificar a troca.')
+      throw new Error((code && exchangeErrorToText[code]) ?? 'Não foi possível verificar a troca.')
   }
 }
 

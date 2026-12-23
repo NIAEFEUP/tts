@@ -8,6 +8,8 @@ import type {
 import type { ExchangePeriod, ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
 import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
+
 /** The single move a marketplace or urgent offer proposes. */
 export type CreateExchangeMove = {
   /** Optional in the body; when present it must be the session user. */
@@ -35,6 +37,7 @@ export type CreateExchangeFailure =
   | { kind: 'occurrence-not-found' }
   | { kind: 'exchange-period-closed' }
   | { kind: 'not-enrolled' }
+  | EnrollmentFreshnessFailure
   | { kind: 'duplicate' }
 
 export type CreateExchangeResult = { kind: 'ok'; offer: ExchangeRequest } | CreateExchangeFailure
@@ -62,6 +65,7 @@ export function createCreateExchange(deps: {
   enrollments: EnrollmentRepository
   occurrences: OccurrenceRepository
   periods: ExchangePeriodsRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   return async function createExchange(input: CreateExchangeInput): Promise<CreateExchangeResult> {
     if (input.type === 'DIRECT') return { kind: 'type-not-supported' }
@@ -79,6 +83,9 @@ export function createCreateExchange(deps: {
     if (!(await deps.enrollments.isEnrolledInClass(input.creatorId, move.fromClassId))) {
       return { kind: 'not-enrolled' }
     }
+
+    const fresh = await deps.verifyFreshEnrollments([{ userId: input.creatorId, classIds: [move.fromClassId] }])
+    if (fresh.kind !== 'ok') return fresh
 
     const offer: NewExchangeOffer = {
       creatorId: input.creatorId,

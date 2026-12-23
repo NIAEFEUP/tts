@@ -295,6 +295,17 @@ export type VerifyExchangeOutcome =
   | { kind: 'token-expired'; exchangeId: string; cycleId: string }
   | { kind: 'token-used' }
   | { kind: 'cycle-unavailable' }
+
+/** One move of the cycle an email link is about to confirm. */
+export type ExchangeVerificationMove = Pick<
+  ExchangeItem,
+  'userId' | 'occurrenceId' | 'occurrenceYear' | 'fromClassId' | 'toClassId'
+>
+
+/** The live cycle a verification link resolves to before any acceptance is written. */
+export type ExchangeVerificationTarget =
+  | { kind: 'ok'; cycleId: string; items: ExchangeVerificationMove[] }
+  | Exclude<VerifyExchangeOutcome, { kind: 'verified' }>
 /**
  * One move a revalidation found unexecutable, with the sentence to store. The
  * composite key is the item's primary key: the same student can move twice in a
@@ -401,6 +412,11 @@ export type ExchangeRepository = {
    * is. A repeat accept writes nothing.
    */
   acceptCycle(input: AcceptCycleRequest): Promise<AcceptCycleOutcome>
+  /**
+   * Resolves a verification credential to its live cycle and moves without
+   * writing, so callers can verify fresh enrollments before confirming.
+   */
+  resolveVerificationTarget(credential: ExchangeVerificationCredential): Promise<ExchangeVerificationTarget>
   /** Confirms the credential's participant under the cycle lock. */
   verifyCycleParticipant(credential: ExchangeVerificationCredential): Promise<VerifyExchangeOutcome>
   /**

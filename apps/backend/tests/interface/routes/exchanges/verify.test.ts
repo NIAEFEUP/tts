@@ -4,7 +4,14 @@ import { createHash } from 'node:crypto'
 import { createExchangeVerificationToken } from '@/application/use-cases/exchange/verify-exchange'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 
-import { CLAIMER, createExchangesApp } from '../support/exchange-test-utils'
+import { TEST_USER } from '../support/auth-test-utils'
+import {
+  CLAIMER,
+  FROM_CLASS_ID,
+  FROM_CLASS_NAME,
+  TO_CLASS_ID,
+  createExchangesApp,
+} from '../support/exchange-test-utils'
 
 const expiresAt = new Date('2100-01-01T00:00:00.000Z')
 const { token, hash } = createExchangeVerificationToken(CLAIMER.id, expiresAt)
@@ -59,6 +66,90 @@ describe('exchange verification routes', () => {
     const { post } = createExchangesApp({ verifyCycleParticipant: async () => ({ kind }) })
 
     expect(await post(path, { body: { token } })).toMatchObject({ status, body: { code } })
+  })
+
+  const verificationTarget = {
+    kind: 'ok' as const,
+    cycleId: 'cycle-offer-1',
+    items: [
+      {
+        userId: TEST_USER.id,
+        occurrenceId: 587177,
+        occurrenceYear: 2025,
+        fromClassId: FROM_CLASS_ID,
+        toClassId: TO_CLASS_ID,
+      },
+      {
+        userId: CLAIMER.id,
+        occurrenceId: 587177,
+        occurrenceYear: 2025,
+        fromClassId: TO_CLASS_ID,
+        toClassId: FROM_CLASS_ID,
+      },
+    ],
+  }
+
+  it('rejects confirmation when the recipient no longer holds their class in Sigarra with no writes', async () => {
+    let writes = 0
+    const { post } = createExchangesApp({
+      resolveVerificationTarget: async () => verificationTarget,
+      verifyCycleParticipant: async () => {
+        writes++
+        return { kind: 'verified' }
+      },
+      scheduleSync: {
+        fetchEnrollments: async (userId) =>
+          userId === TEST_USER.id ? [{ occurrenceId: 587177, occurrenceYear: 2025, className: FROM_CLASS_NAME }] : [],
+      },
+    })
+
+    const { status, body } = await post(path, { authenticated: false, body: { token } })
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(writes).toBe(0)
+  })
+
+  it('rejects confirmation when Sigarra is unavailable with no writes', async () => {
+    let writes = 0
+    const { post } = createExchangesApp({
+      resolveVerificationTarget: async () => verificationTarget,
+      verifyCycleParticipant: async () => {
+        writes++
+        return { kind: 'verified' }
+      },
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    const { status, body } = await post(path, { authenticated: false, body: { token } })
+
+    expect(status).toBe(503)
+    expect(body).toMatchObject({ code: 'sigarra-unavailable' })
+    expect(writes).toBe(0)
+  })
+
+  it('rejects confirmation when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    let writes = 0
+    const { post } = createExchangesApp({
+      resolveVerificationTarget: async () => verificationTarget,
+      verifyCycleParticipant: async () => {
+        writes++
+        return { kind: 'verified' }
+      },
+      scheduleSync: {
+        fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+      },
+    })
+
+    const { status, body } = await post(path, { authenticated: false, body: { token } })
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
+    expect(writes).toBe(0)
   })
 
   it('names the exchange behind an expired link so it can be revalidated', async () => {

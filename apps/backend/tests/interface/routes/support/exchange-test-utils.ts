@@ -2,6 +2,7 @@ import type { AuthUser, UserRole } from '@/core/auth/user'
 import type {
   AdminExchangeCycleSummary,
   AdminExchangeDecision,
+  AdminExchangeDecisionTarget,
   AdminExchangeFilters,
   AdminExchangeListItem,
   AdminExchangePage,
@@ -23,6 +24,7 @@ import type {
   RelatedOfferFilters,
   NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import { createApp } from '@/main'
 
 import { ADMIN, TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
@@ -37,11 +39,32 @@ import { createRequester } from './http-test-utils'
 /** Classes the fake write validates against — two classes of occurrence 587177/2025. */
 export const FROM_CLASS_ID = 501
 export const TO_CLASS_ID = 504
+export const FROM_CLASS_NAME = '1LEIC01'
+export const TO_CLASS_NAME = '1LEIC06'
 
 const CLASS_OCCURRENCES: Record<number, { occurrenceId: number; occurrenceYear: number }> = {
   [FROM_CLASS_ID]: { occurrenceId: 587177, occurrenceYear: 2025 },
   [TO_CLASS_ID]: { occurrenceId: 587177, occurrenceYear: 2025 },
 }
+
+const DEFAULT_CLASSES: ClassWithSlots[] = [
+  {
+    id: FROM_CLASS_ID,
+    ...CLASS_OCCURRENCES[FROM_CLASS_ID]!,
+    name: FROM_CLASS_NAME,
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [],
+  },
+  {
+    id: TO_CLASS_ID,
+    ...CLASS_OCCURRENCES[TO_CLASS_ID]!,
+    name: TO_CLASS_NAME,
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [],
+  },
+]
 
 /** Every occurrence is open by default, so a creation test only opts into a closed period. */
 export const OPEN_PERIODS: ExchangePeriod[] = OCCURRENCES.map((occurrence) => ({
@@ -183,12 +206,15 @@ export type ExchangesAppOptions = {
   offers?: ExchangeRequest[]
   exchangePeriods?: ExchangePeriod[]
   verifyCycleParticipant?: ExchangeRepository['verifyCycleParticipant']
+  resolveVerificationTarget?: ExchangeRepository['resolveVerificationTarget']
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
   /** Full enrollments per user, with slots, for the revalidation timetable check. */
   enrollments?: Record<string, StudentEnrollment[]>
   /** Classes the revalidation and direct creation read, with their slots. */
   classes?: ClassWithSlots[]
+  /** Fresh Sigarra assignments; defaults to each user's locally enrolled classes. */
+  scheduleSync?: ScheduleSync
   /** Users the fake user repository knows besides the session user. */
   knownUsers?: AuthUser[]
   /** Injected by `createAdminExchangesApp`; the exchange routes do not need it. */
@@ -200,12 +226,25 @@ export function createExchangesApp({
   offers = [],
   exchangePeriods = OPEN_PERIODS,
   verifyCycleParticipant = async () => ({ kind: 'token-not-found' }),
+  resolveVerificationTarget = async () => ({ kind: 'ok', cycleId: 'cycle-offer-1', items: [] }),
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
+  scheduleSync: providedScheduleSync,
   knownUsers = [],
   adminExchangeRepository,
 }: ExchangesAppOptions = {}) {
+  const classRows = classes.length > 0 ? classes : DEFAULT_CLASSES
+  const defaultScheduleSync: ScheduleSync = {
+    fetchEnrollments: async (userId) =>
+      (enrolledClassIds[userId] ?? []).flatMap((classId) => {
+        const classRow = classRows.find((row) => row.id === classId)
+        return classRow
+          ? [{ occurrenceId: classRow.occurrenceId, occurrenceYear: classRow.occurrenceYear, className: classRow.name }]
+          : []
+      }),
+  }
+  const scheduleSync = providedScheduleSync ?? defaultScheduleSync
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   const relatedCalls: RelatedOfferFilters[] = []
   let nextId = store.size + 1
@@ -215,6 +254,7 @@ export function createExchangesApp({
 
   const exchangeRepository: ExchangeRepository = {
     verifyCycleParticipant,
+    resolveVerificationTarget,
     async findForUser(userId) {
       const data = [...store.values()].filter((offer) => offer.creatorId === userId || offer.targetUserId === userId)
       return { current: 1, hasNext: false, hasPrevious: false, data }
@@ -449,7 +489,7 @@ export function createExchangesApp({
   const classRepository: ClassRepository = {
     findById: async (id) => classes.find((classRow) => classRow.id === id) ?? null,
     findByOccurrence: async (occurrenceId, occurrenceYear) =>
-      classes.filter(
+      classRows.filter(
         (classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear,
       ),
     findStudentsByClassId: async () => [],
@@ -457,6 +497,7 @@ export function createExchangesApp({
   }
 
   const app = createApp({
+    scheduleSync,
     repositories: {
       exchangeRepository,
       enrollmentRepository,
@@ -557,6 +598,7 @@ export type AdminExchangeAppOptions = ExchangesAppOptions & {
   /** Fallback decision for any offer id not named in `decisions`. */
   decision?: AdminExchangeDecision
   decisions?: Record<string, AdminExchangeDecision>
+  decisionTarget?: AdminExchangeDecisionTarget
   assignmentTarget?: AdminUrgentAssignmentTarget
 }
 
@@ -567,6 +609,7 @@ export function createAdminExchangesApp({
   marketplacePage = ADMIN_MARKETPLACE_PAGE,
   decision = { kind: 'not-found' },
   decisions = {},
+  decisionTarget = { kind: 'ok', cycleId: 'cycle-reviewed', items: [] },
   assignmentTarget = { kind: 'ok' },
   sessionUser = { ...ADMIN, role },
   ...options
@@ -581,8 +624,16 @@ export function createAdminExchangesApp({
       offerId: string
       expectedCycleId?: string
     }>
+    decisionTargets: Array<{ adminUserId: string; offerId: string }>
     assignmentTargets: Array<{ adminUserId: string; offerId: string }>
-  } = { list: [], statistics: [], marketplace: [], decisions: [], assignmentTargets: [] }
+  } = {
+    list: [],
+    statistics: [],
+    marketplace: [],
+    decisions: [],
+    decisionTargets: [],
+    assignmentTargets: [],
+  }
 
   const decide = (action: AdminDecisionAction, adminUserId: string, offerId: string, expectedCycleId?: string) => {
     calls.decisions.push({ action, adminUserId, offerId, expectedCycleId })
@@ -601,6 +652,10 @@ export function createAdminExchangesApp({
     async findMarketplaceForAdmin(adminUserId, filters) {
       calls.marketplace.push({ adminUserId, filters })
       return structuredClone(marketplacePage)
+    },
+    async resolveDecisionTarget(adminUserId, offerId) {
+      calls.decisionTargets.push({ adminUserId, offerId })
+      return structuredClone(decisionTarget)
     },
     async acceptForAdmin(adminUserId, offerId, expectedCycleId) {
       return decide('accept', adminUserId, offerId, expectedCycleId)

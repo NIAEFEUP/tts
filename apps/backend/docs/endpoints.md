@@ -801,6 +801,12 @@ catalog can be synced and the refresh retried. A Sigarra failure (network, login
 or an out-of-contract response) returns `500 internal-error` and leaves the
 enrollments untouched.
 
+The refresh is a convenience snapshot, not a guarantee: exchange actions re-read
+Sigarra at action time (see
+[enrollment freshness](#enrollment-freshness-at-action-time)). If an action
+answers `409 exchange-enrollment-stale`, call this refresh and retry the action;
+the server does not refresh or retry automatically.
+
 When either `SIGARRA_USERNAME` or `SIGARRA_PASSWORD` is missing the sync is
 not configured: the route fails instead of replacing rows with a mock or an
 empty set. Tests inject a fake `ScheduleSync`.
@@ -1007,6 +1013,37 @@ mounted under `/api` (`PUBLIC_API_PREFIX`), so the public path is
 | `GET`    | `/exchanges/:id/related`    | session | Related conflicts or compatible offers         |
 | `POST`   | `/exchanges/verify`         | public  | Confirm participation from an email link       |
 
+### Enrollment freshness at action time
+
+Before any action that moves an exchange toward accepted, the server re-reads
+the participants' class assignments from Sigarra using the service account and
+confirms they still hold the classes they give up. This check is the authority;
+the stored `Enrollment` rows and the manual schedule refresh are conveniences,
+not a guarantee.
+
+The check runs before the write, in the same protected flow, and reads Sigarra
+once per participant per action. It applies to:
+
+- creating a `MARKETPLACE` or `URGENT` offer (the creator's `fromClassId`);
+- creating a `DIRECT` exchange (both participants' outgoing classes);
+- claiming or assigning an offer / materialising a cycle (both participants);
+- accepting a cycle or confirming participation from an email link (every
+  participant's outgoing classes);
+- revalidating a cycle (every participant's outgoing classes);
+- approving a cycle as an admin (every move).
+
+If the check cannot confirm the classes, the action is refused and nothing is
+written. The server never auto-retries or auto-refreshes; the client should show
+the message and let the user refresh and retry. Error messages are
+participant-neutral and never expose another participant's class names or
+occurrence ids.
+
+| Status | Code                         | Meaning                                                                                                                               |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `409`  | `exchange-enrollment-stale`  | A participant no longer holds a class the swap expects in Sigarra. Refresh the schedule (`PUT /users/me/schedule/refresh`) and retry. |
+| `409`  | `schedule-classes-not-found` | Sigarra returned a class missing from the local catalog; sync the catalog and retry.                                                  |
+| `503`  | `sigarra-unavailable`        | Sigarra could not be reached or returned an unusable response; retry once it is available.                                            |
+
 ### `GET /exchanges` — query params
 
 Browses other students' marketplace offers. Only `MARKETPLACE` is listable:
@@ -1115,7 +1152,9 @@ Urgent request, with its justification:
   creating the new one. Without it, a duplicate is `409 duplicate-request`.
 
 Creation also requires the occurrence to exist, an `ExchangePeriod` covering
-`now`, and the creator to be enrolled in `fromClassId`. The new offer has
+`now`, the creator to be enrolled in `fromClassId`, and a fresh Sigarra read
+confirming the creator still holds that class (see
+[enrollment freshness](#enrollment-freshness-at-action-time)). The new offer has
 `status = OPEN`.
 
 ### `POST /exchanges` — response
@@ -1139,14 +1178,15 @@ array, no cycle, and no `adminState`:
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                    |
-| ------ | -------------------------------------------------------------------------- |
-| `400`  | `invalid-class`, `exchange-period-closed`, `not-enrolled`                  |
-| `401`  | `unauthorized`                                                             |
-| `403`  | `forbidden` (a body `userId` other than the session user)                  |
-| `404`  | `not-found` (unknown occurrence)                                           |
-| `409`  | `duplicate-request`                                                        |
-| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules) |
+| Status | Code(s)                                                                        |
+| ------ | ------------------------------------------------------------------------------ |
+| `400`  | `invalid-class`, `exchange-period-closed`, `not-enrolled`                      |
+| `401`  | `unauthorized`                                                                 |
+| `403`  | `forbidden` (a body `userId` other than the session user)                      |
+| `404`  | `not-found` (unknown occurrence)                                               |
+| `409`  | `duplicate-request`, `exchange-enrollment-stale`, `schedule-classes-not-found` |
+| `422`  | `validation-error` (bad type/body shape, zero or two items, message rules)     |
+| `503`  | `sigarra-unavailable`                                                          |
 
 ### `POST /exchanges` with `type: DIRECT` — body
 
@@ -1198,6 +1238,10 @@ not applied either. The checks, in order:
 9. Basic overlap check: no student ends up with two lessons of different course
    units at the same time. Lectures (`T`) and optional lessons (`O`) are
    ignored, as in the legacy backend (`400 classes-overlap`).
+10. Every participant still holds every class they give up in Sigarra
+    (`409 exchange-enrollment-stale`, `409 schedule-classes-not-found`,
+    `503 sigarra-unavailable`; see
+    [enrollment freshness](#enrollment-freshness-at-action-time)).
 
 A pending direct exchange involving the session user with exactly the same
 moves (in any order, whoever created it) is a duplicate:
@@ -1267,8 +1311,9 @@ to withdraw.
 | `400`  | `invalid-participants`, `invalid-class`, `invalid-permutation`, `exchange-period-closed`, `not-enrolled`, `classes-overlap` |
 | `401`  | `unauthorized`                                                                                                              |
 | `404`  | `not-found` (unknown occurrence or student)                                                                                 |
-| `409`  | `duplicate-request`                                                                                                         |
+| `409`  | `duplicate-request`, `exchange-enrollment-stale`, `schedule-classes-not-found`                                              |
 | `422`  | `validation-error` (fewer than 2 or more than 32 items, a message, bad shape)                                               |
+| `503`  | `sigarra-unavailable`                                                                                                       |
 
 ### `GET /exchanges/:id`
 
@@ -1330,8 +1375,11 @@ and a `PENDING` exchange cycle is created for an admin to review. It holds both
 participants and both moves, and its `items` start as `PENDING`. Claiming
 requires an `ExchangePeriod` covering `now` for the offer's occurrence, the
 creator to still be enrolled in `fromClassId` and the claimer to be enrolled
-in `toClassId`. The period is checked first: once it closes, every claim on a
-marketplace offer answers `exchange-period-closed`.
+in `toClassId`. Both participants' classes are also confirmed against a fresh
+Sigarra read before the cycle is written (see
+[enrollment freshness](#enrollment-freshness-at-action-time)). The period is
+checked first: once it closes, every claim on a marketplace offer answers
+`exchange-period-closed`.
 
 ### `POST /exchanges/:id/claim` — response
 
@@ -1379,12 +1427,13 @@ it was cancelled or invalidated.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                       |
-| ------ | ------------------------------------------------------------------------------------------------------------- |
-| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`)                            |
-| `401`  | `unauthorized`                                                                                                |
-| `404`  | `not-found` (unknown offer, one that is not a marketplace offer, or a claimer whose account no longer exists) |
-| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`                                                   |
+| Status | Code(s)                                                                                                                |
+| ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `exchange-period-closed`, `own-offer`, `not-enrolled` (claimer not in `toClassId`)                                     |
+| `401`  | `unauthorized`                                                                                                         |
+| `404`  | `not-found` (unknown offer, one that is not a marketplace offer, or a claimer whose account no longer exists)          |
+| `409`  | `already-claimed`, `offer-not-open`, `creator-not-enrolled`, `exchange-enrollment-stale`, `schedule-classes-not-found` |
+| `503`  | `sigarra-unavailable`                                                                                                  |
 
 ### `DELETE /exchanges/:id`
 
@@ -1471,16 +1520,24 @@ replaced cannot cancel the new claimer's swap.
 
 Accepts the caller's side of the swap the offer produced. There is no body. The
 optional `cycleId` query parameter names the swap to accept; if another claim has
-replaced it, the route answers `409 claim-changed` and changes nothing.
-Only the creator or the claimer/assignee may accept; admins cannot accept on a
-student's behalf. This is checked against the current swap before `cycleId`, so a
-claimer who was replaced by another student gets `403`.
+replaced it, the route answers `409 claim-changed` and changes nothing. The
+acceptance is always bound to the cycle whose enrollments were checked, so a
+replacement during the check answers `409 claim-changed` even without a
+`cycleId`. Only the creator or the claimer/assignee may accept; admins cannot
+accept on a student's behalf. This is checked against the current swap before
+`cycleId`, so a claimer who was replaced by another student gets `403`.
 
 One acceptance covers all of the caller's moves: it sets `acceptedAt` on their
 `ExchangeParticipant` row and sets their items to `ACCEPTED` with the same
 timestamp. The cycle's status is then derived from its items: it becomes
 `ACCEPTED` only once every item is `ACCEPTED` and stays `PENDING` until then.
-Accepting again answers `200` with the cycle unchanged.
+Accepting again answers `200` with the cycle unchanged. Before writing a pending
+acceptance, the server confirms every participant still holds the class they
+give up in a fresh Sigarra read (see
+[enrollment freshness](#enrollment-freshness-at-action-time)); a failure leaves
+the cycle untouched. A retry after the caller already accepted, or a cycle that
+is already `ACCEPTED` or `TREATED`, skips the Sigarra check so the unchanged
+cycle is still returned when Sigarra is unavailable.
 
 ### `POST /exchanges/:id/accept` — response
 
@@ -1521,12 +1578,13 @@ of two participants accepts:
 }
 ```
 
-| Status | Code(s)                                                                                                                         |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                                  |
-| `403`  | `forbidden` (not a participant)                                                                                                 |
-| `404`  | `not-found`                                                                                                                     |
-| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled), `claim-changed` (another claim replaced `cycleId`) |
+| Status | Code(s)                                                                                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                                                                                                                                                                             |
+| `403`  | `forbidden` (not a participant)                                                                                                                                                            |
+| `404`  | `not-found`                                                                                                                                                                                |
+| `409`  | `no-pending-cycle` (the offer was never claimed, or its swap was cancelled), `claim-changed` (another claim replaced `cycleId`), `exchange-enrollment-stale`, `schedule-classes-not-found` |
+| `503`  | `sigarra-unavailable`                                                                                                                                                                      |
 
 ### `GET /exchanges/:id/related`
 
@@ -1571,6 +1629,11 @@ A current link returns `409 verification-token-used` if its recipient already
 accepted, including through their session, even after expiry or cancellation.
 A replay leaves timestamps and statuses unchanged.
 
+Before confirming a current link, the server checks that every participant still
+holds the class they give up in a fresh Sigarra read (see
+[enrollment freshness](#enrollment-freshness-at-action-time)). A freshness
+failure leaves the link unused and writes nothing.
+
 An expired link also returns `exchangeId`, the offer behind the cycle, and
 `cycleId`, the swap the link was sent for. Pass both to
 [`POST /exchanges/:id/revalidate`](#post-exchangesidrevalidate) and then
@@ -1592,8 +1655,11 @@ error includes these ids:
 | `404`  | `verification-token-not-found`   |
 | `409`  | `verification-token-used`        |
 | `409`  | `verification-cycle-unavailable` |
+| `409`  | `exchange-enrollment-stale`      |
+| `409`  | `schedule-classes-not-found`     |
 | `410`  | `verification-token-expired`     |
 | `422`  | `validation-error`               |
+| `503`  | `sigarra-unavailable`            |
 
 ### `POST /exchanges/:id/revalidate`
 
@@ -1607,6 +1673,16 @@ was never claimed has no swap to validate. The participants (creator and
 claimer/assignee) and admins (`ADMIN`/`SUPERUSER`) may call it; anyone else gets
 `403`. The verdict serves both audiences: the student UI warns before an admin
 reviews the swap, and the admin panel re-checks before approving it.
+
+Before reading the stored enrollments, revalidation confirms every participant
+still holds their outgoing class in a fresh Sigarra read (see
+[enrollment freshness](#enrollment-freshness-at-action-time)). A confirmed stale
+move is fed into the invalidation path below: every confirmed stale move becomes
+`INVALID`, the cycle and offer are cancelled, and the response is `200` with
+`valid: false`. If
+the freshness check cannot complete (`409 schedule-classes-not-found` or
+`503 sigarra-unavailable`), nothing is written and the cycle and offer stay as
+they were.
 
 The check runs per item: is the item's user still enrolled in the class the move
 gives up (`fromClassId`)? The class the move takes (`toClassId`) is not
@@ -1766,12 +1842,13 @@ The student UI and the admin panel each decide what to show and what to block.
 
 Errors use the standard `{ error, code }` body:
 
-| Status | Code(s)                                                                                                                                                                                      |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                                                                                                                                                                               |
-| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                                       |
-| `404`  | `not-found`                                                                                                                                                                                  |
-| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted or an admin approved) |
+| Status | Code(s)                                                                                                                                                                                                                    |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                                                                                                                                                                                                             |
+| `403`  | `forbidden` (not a participant; admins may revalidate)                                                                                                                                                                     |
+| `404`  | `not-found`                                                                                                                                                                                                                |
+| `409`  | `no-pending-cycle` (never claimed, or the swap was already cancelled), `claim-changed` (another claim replaced `cycleId`), `cycle-accepted` (everyone already accepted or an admin approved), `schedule-classes-not-found` |
+| `503`  | `sigarra-unavailable`                                                                                                                                                                                                      |
 
 Revalidating again after a cancellation answers `no-pending-cycle`; an accepted
 or admin-approved swap can no longer be invalidated and answers `cycle-accepted`.
@@ -1941,8 +2018,10 @@ parameter (`?cycleId=<cycle id>`); a different live cycle answers
 that offer's cycle. All three answer `200` with the full cycle in the
 [`POST /exchanges/:id/claim` response shape](#post-exchangesidclaim--response).
 
-- `accept` revalidates every move against the participants' current
-  `fromClass` enrollments. It is all-or-nothing: if any move no longer holds,
+- `accept` first confirms every move against a fresh Sigarra read (see
+  [enrollment freshness](#enrollment-freshness-at-action-time)), then revalidates
+  every move against the participants' current `fromClass` enrollments. It is
+  all-or-nothing: if any move no longer holds or freshness cannot be confirmed,
   nothing is written. On success it moves every participant's `Enrollment` rows
   and sets the cycle's `adminState` to `TREATED`.
 - `reject` sets `adminState` to `REJECTED`; `awaiting-information` sets it to
@@ -1951,23 +2030,28 @@ that offer's cycle. All three answer `200` with the full cycle in the
 - `TREATED` and `REJECTED` are final. `AWAITING_INFORMATION` can be decided
   again. An offer with no live cycle is not decidable.
 
-| Status | Code                | Meaning                                                              |
-| ------ | ------------------- | -------------------------------------------------------------------- |
-| `401`  | `unauthorized`      | No valid session                                                     |
-| `403`  | `forbidden`         | Signed-in non-admin, or offer outside the admin's scope              |
-| `404`  | `not-found`         | No such offer                                                        |
-| `409`  | `admin-state-final` | The cycle is already `TREATED` or `REJECTED`                         |
-| `409`  | `no-pending-cycle`  | The offer has no live cycle (unclaimed or cancelled)                 |
-| `409`  | `claim-changed`     | The live cycle differs from the reviewed `cycleId` (claim replaced)  |
-| `409`  | `invalid-items`     | Revalidation failed; the message names the moves that no longer hold |
-| `422`  | `validation-error`  | Malformed `:id` or missing/empty `cycleId`                           |
+| Status | Code                         | Meaning                                                                    |
+| ------ | ---------------------------- | -------------------------------------------------------------------------- |
+| `401`  | `unauthorized`               | No valid session                                                           |
+| `403`  | `forbidden`                  | Signed-in non-admin, or offer outside the admin's scope                    |
+| `404`  | `not-found`                  | No such offer                                                              |
+| `409`  | `admin-state-final`          | The cycle is already `TREATED` or `REJECTED`                               |
+| `409`  | `no-pending-cycle`           | The offer has no live cycle (unclaimed or cancelled)                       |
+| `409`  | `claim-changed`              | The live cycle differs from the reviewed `cycleId` (claim replaced)        |
+| `409`  | `invalid-items`              | Revalidation failed; the message names the moves that no longer hold       |
+| `409`  | `exchange-enrollment-stale`  | Accept only: a participant no longer holds their class in Sigarra          |
+| `409`  | `schedule-classes-not-found` | Accept only: a fresh Sigarra class is missing from the local catalog       |
+| `422`  | `validation-error`           | Malformed `:id` or missing/empty `cycleId`                                 |
+| `503`  | `sigarra-unavailable`        | Accept only: Sigarra could not be reached or returned an unusable response |
 
 ### `POST /admin/exchanges/:id/assign` — body and response
 
 Assigns an in-scope `URGENT` offer to a student. The offer must still be `OPEN`;
 the student must exist, must not be the offer's creator, and must be enrolled in
 the class the offer asks for. The creator must still hold the class they offer
-to leave.
+to leave. Both participants' classes are confirmed against a fresh Sigarra read
+before the cycle is created (see
+[enrollment freshness](#enrollment-freshness-at-action-time)).
 
 ```json
 { "studentId": "202304123" }
@@ -1980,19 +2064,22 @@ the assigned student, and the new `PENDING` cycle is returned as `201` in the
 [claim response shape](#post-exchangesidclaim--response). No cycle or enrollment
 is written on any failure.
 
-| Status | Code                   | Meaning                                                     |
-| ------ | ---------------------- | ----------------------------------------------------------- |
-| `401`  | `unauthorized`         | No valid session                                            |
-| `403`  | `forbidden`            | Signed-in non-admin, or offer outside the admin's scope     |
-| `404`  | `not-found`            | No such offer, or no such student                           |
-| `409`  | `not-urgent`           | The offer is not of type `URGENT`                           |
-| `409`  | `already-claimed`      | The offer has already been claimed or assigned              |
-| `409`  | `offer-not-open`       | The offer is no longer `OPEN`                               |
-| `409`  | `creator-not-enrolled` | The creator no longer holds the class they offered          |
-| `400`  | `own-offer`            | `studentId` is the offer's creator                          |
-| `400`  | `not-enrolled`         | The student is not enrolled in the class the offer asks for |
-| `400`  | `invalid-permutation`  | The two moves are not a valid exchange                      |
-| `422`  | `validation-error`     | Missing `studentId`, or malformed `:id`                     |
+| Status | Code                         | Meaning                                                       |
+| ------ | ---------------------------- | ------------------------------------------------------------- |
+| `401`  | `unauthorized`               | No valid session                                              |
+| `403`  | `forbidden`                  | Signed-in non-admin, or offer outside the admin's scope       |
+| `404`  | `not-found`                  | No such offer, or no such student                             |
+| `409`  | `not-urgent`                 | The offer is not of type `URGENT`                             |
+| `409`  | `already-claimed`            | The offer has already been claimed or assigned                |
+| `409`  | `offer-not-open`             | The offer is no longer `OPEN`                                 |
+| `409`  | `creator-not-enrolled`       | The creator no longer holds the class they offered            |
+| `409`  | `exchange-enrollment-stale`  | A participant no longer holds their class in Sigarra          |
+| `409`  | `schedule-classes-not-found` | A fresh Sigarra class is missing from the local catalog       |
+| `400`  | `own-offer`                  | `studentId` is the offer's creator                            |
+| `400`  | `not-enrolled`               | The student is not enrolled in the class the offer asks for   |
+| `400`  | `invalid-permutation`        | The two moves are not a valid exchange                        |
+| `422`  | `validation-error`           | Missing `studentId`, or malformed `:id`                       |
+| `503`  | `sigarra-unavailable`        | Sigarra could not be reached or returned an unusable response |
 
 Legacy mapping:
 
