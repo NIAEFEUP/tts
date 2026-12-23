@@ -336,7 +336,8 @@ The path is non-destructive: it touches only that student's pure `StudentCourseM
 never deletes users, enrollments, exchanges, classes or planner state. A failed or malformed profile
 fetch is logged and leaves the existing cache untouched; it never fails the schedule refresh. The
 metadata step is bounded by a 15 s deadline so a slow profile lookup cannot reset a response after
-enrollments were saved. `db:seed:demo` inserts synthetic `festId` values for its demo students;
+enrollments were saved; a timed-out lookup keeps running in the background and may still update the
+cache once it finishes. `db:seed:demo` inserts synthetic `festId` values for its demo students;
 schedule refresh is the real-data producer, and `catalog:ingest` does not touch this table. Without
 `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` metadata sync is disabled, and the default schedule refresh
 also fails before replacing enrollments because it cannot sign in to Sigarra; only an explicitly

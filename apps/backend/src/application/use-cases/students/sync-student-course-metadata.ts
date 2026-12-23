@@ -13,6 +13,8 @@ export type SyncStudentCourseMetadataResult =
   | { kind: 'synced'; written: number; unmatched: StudentCourseEnrollment[] }
   | { kind: 'unavailable' }
 
+export type SyncStudentCourseMetadata = (userId: string) => Promise<SyncStudentCourseMetadataResult>
+
 export type SyncStudentCourseMetadataDeps = {
   source: StudentCourseMetadataSource
   courses: Pick<CourseRepository, 'findAll'>
@@ -38,7 +40,11 @@ function normalizeKey(value: string): string {
  * per student from fetch to commit, so an earlier slow refresh cannot overwrite
  * a newer one.
  */
-export function createSyncStudentCourseMetadata({ source, courses, metadata }: SyncStudentCourseMetadataDeps) {
+export function createSyncStudentCourseMetadata({
+  source,
+  courses,
+  metadata,
+}: SyncStudentCourseMetadataDeps): SyncStudentCourseMetadata {
   const queues = new Map<string, Promise<unknown>>()
 
   async function syncOnce(userId: string): Promise<SyncStudentCourseMetadataResult> {

@@ -9,6 +9,11 @@ type Fetch = typeof fetch
 
 export const SIGARRA_STUDENT_PROFILE_ENDPOINT = 'https://sigarra.up.pt/feup/pt/mob_fest_geral.perfil'
 
+function parseFestId(value: unknown): number | null {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+}
+
 /**
  * Reads the `cursos` array from a Sigarra profile payload. Every entry must
  * carry a usable `fest_id`, `inst_sigla` and `cur_nome`: a malformed entry is
@@ -26,7 +31,7 @@ export function parseStudentProfileCourses(body: unknown): StudentCourseEnrollme
     }
 
     const {
-      fest_id: festId,
+      fest_id: rawFestId,
       inst_sigla: faculty,
       cur_nome: courseName,
     } = raw as {
@@ -35,8 +40,9 @@ export function parseStudentProfileCourses(body: unknown): StudentCourseEnrollme
       cur_nome?: unknown
     }
 
-    if (typeof festId !== 'number' || !Number.isSafeInteger(festId)) {
-      throw new Error('Sigarra profile course has no integer fest_id')
+    const festId = parseFestId(rawFestId)
+    if (festId === null) {
+      throw new Error('Sigarra profile course has no positive integer fest_id')
     }
     if (typeof faculty !== 'string' || faculty.trim() === '') {
       throw new Error('Sigarra profile course has no faculty acronym')

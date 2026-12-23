@@ -44,7 +44,7 @@ export function createRefreshSchedule(deps: RefreshScheduleDeps) {
         })
         const metadata = await Promise.race([deps.metadata(userId), timeout])
         if (metadata === 'timeout') {
-          log.warn(`Course metadata refresh for user ${userId} timed out; existing cache kept`)
+          log.warn(`Course metadata refresh for user ${userId} timed out; it may still finish and update the cache`)
         } else if (metadata.kind === 'unavailable') {
           log.warn(`Course metadata refresh for user ${userId} was unavailable; existing cache kept`)
         } else if (metadata.unmatched.length > 0) {

@@ -91,6 +91,53 @@ describe('schedule refresh route', () => {
     expect(await metadata.find(TEST_USER.id, 99999)).toBeNull()
   })
 
+  it('serializes overlapping refreshes for the same student across requests', async () => {
+    const fetched: number[] = []
+    let releaseFirst = () => {}
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const metadata = createFakeStudentCourseMetadata([])
+    const { put } = createScheduleRefreshApp({
+      sync: { fetchEnrollments: async () => latest },
+      enrollments: createFakeEnrollmentReplacer({ kind: 'replaced', written: 1 }).repository,
+      metadataSource: {
+        fetchCourses: async () => {
+          const call = fetched.length + 1
+          fetched.push(call)
+          if (call === 1) await firstGate
+          return {
+            kind: 'ok',
+            courses: [
+              {
+                festId: call,
+                faculty: 'FEUP',
+                courseName: 'Licenciatura em Engenharia Informática e Computação',
+              },
+            ],
+          }
+        },
+      },
+      metadataRepository: metadata,
+      courses: createFakeCourseRepository({ courses: COURSES.filter((course) => course.id === 22841) }),
+    })
+
+    const first = put('/v1/users/me/schedule/refresh')
+    while (fetched.length < 1) await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const second = put('/v1/users/me/schedule/refresh')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(fetched).toEqual([1])
+
+    releaseFirst()
+    const [firstResponse, secondResponse] = await Promise.all([first, second])
+
+    expect(firstResponse.status).toBe(200)
+    expect(secondResponse.status).toBe(200)
+    expect(fetched).toEqual([1, 2])
+    expect(await metadata.find(TEST_USER.id, 22841)).toEqual({ courseId: 22841, festId: 2 })
+  })
+
   it('answers 409 with the missing class when Sigarra returns one the catalog does not know', async () => {
     const { repository, replacements } = createFakeEnrollmentReplacer({
       kind: 'missing-classes',

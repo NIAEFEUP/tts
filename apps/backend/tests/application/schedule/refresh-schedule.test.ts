@@ -125,6 +125,6 @@ describe('refresh schedule use case', () => {
 
     expect(await refresh('202012345')).toEqual({ kind: 'ok', enrollmentCount: 1 })
     expect(warnings).toHaveLength(1)
-    expect(warnings[0]!.map(String).join(' ')).toContain('timed out')
+    expect(warnings[0]!.map(String).join(' ')).toContain('may still finish and update the cache')
   })
 })

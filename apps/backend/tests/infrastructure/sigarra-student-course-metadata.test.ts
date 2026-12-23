@@ -105,7 +105,10 @@ describe('sigarra student course metadata source', () => {
     const payloads: Array<Response> = [
       new Response('<html>login</html>', { status: 200 }),
       Response.json({}),
-      Response.json({ cursos: [{ fest_id: '123', inst_sigla: 'FEUP', cur_nome: 'L.EIC' }] }),
+      Response.json({ cursos: [{ fest_id: 'abc', inst_sigla: 'FEUP', cur_nome: 'L.EIC' }] }),
+      Response.json({ cursos: [{ fest_id: 0, inst_sigla: 'FEUP', cur_nome: 'L.EIC' }] }),
+      Response.json({ cursos: [{ fest_id: -1, inst_sigla: 'FEUP', cur_nome: 'L.EIC' }] }),
+      Response.json({ cursos: [{ fest_id: null, inst_sigla: 'FEUP', cur_nome: 'L.EIC' }] }),
       Response.json({ cursos: [{ fest_id: 123, inst_sigla: '', cur_nome: 'L.EIC' }] }),
       Response.json({ cursos: [{ fest_id: 123, inst_sigla: 'FEUP', cur_nome: '   ' }] }),
     ]
@@ -123,10 +126,10 @@ describe('sigarra student course metadata source', () => {
     }
   })
 
-  it('trims parsed course fields', () => {
+  it('accepts numeric text for fest_id and trims parsed course fields', () => {
     expect(
       parseStudentProfileCourses({
-        cursos: [{ fest_id: 42, inst_sigla: ' FEUP ', cur_nome: ' Mestrado em Engenharia de Software ' }],
+        cursos: [{ fest_id: ' 42 ', inst_sigla: ' FEUP ', cur_nome: ' Mestrado em Engenharia de Software ' }],
       }),
     ).toEqual([{ festId: 42, faculty: 'FEUP', courseName: 'Mestrado em Engenharia de Software' }])
   })
