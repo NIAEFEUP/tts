@@ -89,10 +89,10 @@ bun run migrate:show                                      # full ordered plan (n
 ## Migrations on deploy
 
 The `backend-prod` image ships `migrations/` and `scripts/migrate.ts`. Automatic migrations begin
-after the [separate Niployments deployment change](https://github.com/NIAEFEUP/niployments/pull/179)
-installs the `migrate` init container and the target image contains `db:deploy`. Staging uses
-`tts-be:develop` and production uses `tts-be:main`. Publishing `tts-be:beta` alone does not update
-either environment.
+after the [separate Niployments deployment change](https://github.com/NIAEFEUP/niployments/pull/181)
+installs the `migrate` init container in the beta environment, which uses `tts-be:beta`. From then
+on, publishing that tag applies its pending migrations. Staging (`tts-be:develop`) and production
+(`tts-be:main`) need the same init container once their images contain `db:deploy`.
 
 Until the init container is deployed, use the backend checkout for the release you are deploying.
 Generate the release contract and use the existing manual migration commands from the repository

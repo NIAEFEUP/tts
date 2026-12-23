@@ -207,9 +207,9 @@ skips `--reseed`.
 
 ### Migrations on deploy
 
-Staging and production apply migrations automatically once the
-[`migrate` init container](https://github.com/NIAEFEUP/niployments/pull/179) is deployed and the
-environment's `tts-be` image contains `db:deploy`. Until then, apply pending migrations manually
+The beta environment applies migrations automatically once the
+[`migrate` init container](https://github.com/NIAEFEUP/niployments/pull/181) is deployed.
+Production and staging do not have it yet. Until then, apply pending migrations manually
 using the [database guide](./apps/backend/docs/database.md#migrations-on-deploy).
 
 - **Keep migrations compatible with the serving and rollback images.** Review the pending
