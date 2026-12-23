@@ -3,6 +3,7 @@ import { describe, expect, it } from 'bun:test'
 import { createRefreshSchedule } from '@/application/use-cases/schedule/refresh-schedule'
 import type { ReplaceEnrollmentsResult } from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { SyncStudentCourseMetadataResult } from '@/application/use-cases/students/sync-student-course-metadata'
 
 import { expectRejects } from '../../support/promise-assertions'
 
@@ -57,5 +58,58 @@ describe('refresh schedule use case', () => {
 
     await expectRejects(refresh('202012345'), 'Sigarra is down')
     expect(replaceCalls).toBe(0)
+  })
+
+  it('refreshes course metadata after a successful enrollment replacement', async () => {
+    const calls: string[] = []
+    const refresh = createRefreshSchedule({
+      sync: { fetchEnrollments: async () => latest },
+      enrollments: {
+        replaceForUser: async () => {
+          calls.push('enrollments')
+          return { kind: 'replaced', written: 1 }
+        },
+      },
+      metadata: async (userId) => {
+        calls.push(`metadata:${userId}`)
+        return { kind: 'synced', written: 1, unmatched: [] }
+      },
+    })
+
+    expect(await refresh('202012345')).toEqual({ kind: 'ok', enrollmentCount: 1 })
+    expect(calls).toEqual(['enrollments', 'metadata:202012345'])
+  })
+
+  it('keeps the refresh successful and logs when the metadata refresh fails', async () => {
+    const warnings: unknown[][] = []
+    const refresh = createRefreshSchedule({
+      sync: { fetchEnrollments: async () => latest },
+      enrollments: { replaceForUser: async () => ({ kind: 'replaced', written: 1 }) },
+      metadata: async (): Promise<SyncStudentCourseMetadataResult> => {
+        throw new Error('profile is down')
+      },
+      log: { warn: (...args: unknown[]) => warnings.push(args) },
+    })
+
+    expect(await refresh('202012345')).toEqual({ kind: 'ok', enrollmentCount: 1 })
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.map(String).join(' ')).toContain('profile is down')
+  })
+
+  it('does not refresh course metadata when the enrollment replacement is rejected', async () => {
+    let metadataCalls = 0
+    const refresh = createRefreshSchedule({
+      sync: { fetchEnrollments: async () => latest },
+      enrollments: {
+        replaceForUser: async () => ({ kind: 'missing-classes', missing: latest }),
+      },
+      metadata: async () => {
+        metadataCalls++
+        return { kind: 'synced', written: 0, unmatched: [] }
+      },
+    })
+
+    expect(await refresh('202012345')).toEqual({ kind: 'missing-classes', missing: latest })
+    expect(metadataCalls).toBe(0)
   })
 })

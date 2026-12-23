@@ -17,6 +17,7 @@ import {
 } from '@/infrastructure/external/sigarra-schedule-sync'
 import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
 import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
+import { createSigarraStudentCourseMetadataSource } from '@/infrastructure/external/sigarra-student-course-metadata'
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { createCatalogClassStore } from '@/infrastructure/database/repositories/prisma-catalog-class.store'
 import { createEnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
@@ -25,6 +26,7 @@ import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
+import type { StudentCourseMetadataSource } from '@/domain/ports/student-course-metadata.source'
 
 /**
  * Dependencies the interface layer receives from the composition root. Every
@@ -40,6 +42,7 @@ export type AppDependencies = {
   classesRefresh?: EnsureOccurrenceClasses
   classesRefreshWaitMs?: number
   studentPhotos?: StudentPhotoSource
+  studentCourseMetadataSync?: StudentCourseMetadataSource
 }
 
 /**
@@ -59,6 +62,25 @@ export function createScheduleSync(
   if (override) return override
 
   return credentials.username && credentials.password ? createReal(credentials) : createUnconfigured()
+}
+
+/**
+ * Builds the student course-metadata source when a Sigarra service account is
+ * configured. Without credentials the schedule refresh still works and simply
+ * leaves the `StudentCourseMetadata` cache untouched. Extracted like
+ * `createScheduleSync` so credential selection is testable without Sigarra.
+ */
+export function createStudentCourseMetadataSync(
+  credentials: { username: string; password: string },
+  override?: StudentCourseMetadataSource,
+  createReal: (credentials: {
+    username: string
+    password: string
+  }) => StudentCourseMetadataSource = createSigarraStudentCourseMetadataSource,
+): StudentCourseMetadataSource | undefined {
+  if (override) return override
+  if (!credentials.username || !credentials.password) return undefined
+  return createReal(credentials)
 }
 
 /**
@@ -107,6 +129,10 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
   const sigarraDirect = createSigarraDirectAuth()
   // The same Sigarra account backs the dev login, schedule refresh, lazy class refresh and photos.
   const scheduleSync = createScheduleSync(config.devAccount, dependencies.scheduleSync)
+  const studentCourseMetadataSync = createStudentCourseMetadataSync(
+    config.devAccount,
+    dependencies.studentCourseMetadataSync,
+  )
   const ensureEnrollments = createEnsureEnrollments({
     sync: scheduleSync,
     enrollments: repositories.enrollmentRepository,
@@ -148,6 +174,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
         studentPhotos,
+        studentCourseMetadataSync,
       }),
     )
     .get('/', () => ({ message: 'Hello from tts-be!' }))

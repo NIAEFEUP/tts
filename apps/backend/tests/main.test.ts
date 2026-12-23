@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test'
 
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
-import { createScheduleSync } from '@/main'
+import type { StudentCourseMetadataSource } from '@/domain/ports/student-course-metadata.source'
+import { createScheduleSync, createStudentCourseMetadataSync } from '@/main'
 
 const fakeSync = (): ScheduleSync => ({ fetchEnrollments: async () => [] })
 
@@ -32,6 +33,46 @@ describe('createScheduleSync', () => {
       const selected = createScheduleSync(credentials, undefined, fakeSync, () => stub)
 
       expect(selected).toBe(stub)
+    }
+  })
+})
+
+const fakeCourseMetadataSync = (): StudentCourseMetadataSource => ({
+  fetchCourses: async () => ({ kind: 'ok', courses: [] }),
+})
+
+describe('createStudentCourseMetadataSync', () => {
+  it('prefers an explicitly injected source', () => {
+    const injected = fakeCourseMetadataSync()
+    const selected = createStudentCourseMetadataSync(
+      { username: '202207150', password: 'secret' },
+      injected,
+      fakeCourseMetadataSync,
+    )
+
+    expect(selected).toBe(injected)
+  })
+
+  it('uses the real source when both credentials are set', () => {
+    const real = fakeCourseMetadataSync()
+    const selected = createStudentCourseMetadataSync(
+      { username: '202207150', password: 'secret' },
+      undefined,
+      () => real,
+    )
+
+    expect(selected).toBe(real)
+  })
+
+  it('leaves the cache untouched when either credential is missing', () => {
+    const missing = [
+      { username: '', password: 'secret' },
+      { username: '202207150', password: '' },
+      { username: '', password: '' },
+    ]
+
+    for (const credentials of missing) {
+      expect(createStudentCourseMetadataSync(credentials, undefined, fakeCourseMetadataSync)).toBeUndefined()
     }
   })
 })

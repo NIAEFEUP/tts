@@ -27,6 +27,7 @@ import { adminExchangesRoutes } from './admin/admin-exchanges.routes'
 import { adminUsersRoutes } from './admin/admin-users.routes'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
+import type { StudentCourseMetadataSource } from '@/domain/ports/student-course-metadata.source'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 
@@ -37,6 +38,7 @@ export const createApiRoutes = (
     classesRefresh?: EnsureOccurrenceClasses
     classesRefreshWaitMs?: number
     studentPhotos: StudentPhotoSource
+    studentCourseMetadataSync?: StudentCourseMetadataSource
   },
 ) => {
   return new Elysia()
@@ -58,7 +60,13 @@ export const createApiRoutes = (
     .use(eligibleOccurrencesRoutes(deps.sessions, deps.ensureEnrollments))
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
     .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
-    .use(scheduleRefreshRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
+    .use(
+      scheduleRefreshRoutes({
+        sessions: deps.sessions,
+        sync: deps.scheduleSync,
+        studentCourseMetadataSync: deps.studentCourseMetadataSync,
+      }),
+    )
     .use(studentRoutes({ sessions: deps.sessions, photos: deps.studentPhotos }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))

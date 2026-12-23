@@ -1,3 +1,4 @@
+import type { CourseRepository } from '@/domain/ports/course.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { EligibleOccurrenceRepository } from '@/domain/ports/eligible-occurrence.repository'
 import type {
@@ -7,12 +8,15 @@ import type {
   StudentEnrollment,
 } from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { StudentCourseMetadataRepository } from '@/domain/ports/student-course-metadata.repository'
+import type { StudentCourseMetadataSource } from '@/domain/ports/student-course-metadata.source'
 import { createApp } from '@/main'
 import type { App } from '@/main'
 
 import type { AuthUser } from '@/core/auth/user'
 
 import { TEST_USER, createFakeSessions } from './auth-test-utils'
+import { createFakeCourseRepository } from './catalog-test-utils'
 import { request } from './http-test-utils'
 import type { ApiResponse, RequestOptions } from './http-test-utils'
 
@@ -166,15 +170,27 @@ export function createFakeEnrollmentSync({
 export function createScheduleRefreshApp({
   sync,
   enrollments = createFakeEnrollmentReplacer().repository,
+  metadataSource = { fetchCourses: async () => ({ kind: 'ok', courses: [] }) },
+  metadataRepository = {
+    find: async () => null,
+    replaceForStudent: async () => ({ written: 0 }),
+  },
+  courses = createFakeCourseRepository({ courses: [] }),
 }: {
   sync: ScheduleSync
   enrollments?: EnrollmentRepository
+  metadataSource?: StudentCourseMetadataSource
+  metadataRepository?: StudentCourseMetadataRepository
+  courses?: CourseRepository
 }) {
   const app = createApp({
     scheduleSync: sync,
+    studentCourseMetadataSync: metadataSource,
     repositories: {
       sessionRepository: createFakeSessions(),
       enrollmentRepository: enrollments,
+      courseRepository: courses,
+      studentCourseMetadataRepository: metadataRepository,
     },
   })
 
