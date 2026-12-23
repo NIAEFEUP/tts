@@ -807,6 +807,13 @@ Sigarra at action time (see
 answers `409 exchange-enrollment-stale`, call this refresh and retry the action;
 the server does not refresh or retry automatically.
 
+After a successful enrollment replacement the refresh also refreshes the
+authenticated student's `StudentCourseMetadata` cache from their Sigarra
+profile, so `GET /v1/students/:nmec/courses/:courseId/metadata` serves fresh
+`fest_id` values. The profile fetch is best-effort: a failure keeps the
+previous cache and never fails the refresh. See
+[database.md](database.md#student-course-metadata-festid-from-sigarra).
+
 When either `SIGARRA_USERNAME` or `SIGARRA_PASSWORD` is missing the sync is
 not configured: the route fails instead of replacing rows with a mock or an
 empty set. Tests inject a fake `ScheduleSync`.
@@ -876,10 +883,12 @@ with the same `id` **and** `year` (Sigarra reuses ids across years). Otherwise
 { "courseId": 22841, "festId": 123456 }
 ```
 
-`courseId` must be an integer (`422 validation-error` otherwise). `404
-student-course-metadata-not-found` when no `fest_id` was scraped for that student
-and course (including an unknown course). Legacy returned a list of at most one
-item; this returns the item itself.
+`courseId` must be an integer (`422 validation-error` otherwise). Rows are
+populated by the student's schedule refresh (`PUT /users/me/schedule/refresh`,
+see [database.md](database.md#student-course-metadata-festid-from-sigarra)).
+`404 student-course-metadata-not-found` when no `fest_id` was scraped for that
+student and course (including an unknown course). Legacy returned a list of at
+most one item; this returns the item itself.
 
 ### `GET /users/me/exchanges` — query params
 
