@@ -106,5 +106,15 @@ export function createOccurrenceRepository({ db }: { db: Db }): OccurrenceReposi
         .orderBy([(occurrence) => occurrence.id.asc(), (occurrence) => occurrence.year.desc()])
         .all()
     },
+
+    async countForTerm(year, semester) {
+      const rows = await db.orm.public.Occurrence.where((occurrence) =>
+        and(occurrence.year.eq(year), occurrence.semester.eq(semester)),
+      )
+        .select('courseId')
+        .all()
+
+      return { courses: new Set(rows.map((row) => row.courseId)).size, occurrences: rows.length }
+    },
   }
 }

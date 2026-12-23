@@ -519,6 +519,11 @@ export function createFakeOccurrenceRepository({
         .sort((a, b) => a.id - b.id || b.year - a.year)
         .map(({ id, year, hash }) => ({ id, year, hash }))
     },
+
+    async countForTerm(year, semester) {
+      const matching = occurrences.filter((occurrence) => occurrence.year === year && occurrence.semester === semester)
+      return { courses: new Set(matching.map((occurrence) => occurrence.courseId)).size, occurrences: matching.length }
+    },
   }
 }
 

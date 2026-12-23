@@ -105,6 +105,7 @@ function setup({
         ? ({ id, year } as OccurrenceWithUnit)
         : null,
     findHashesByIds: fail,
+    countForTerm: fail,
   }
   const periodRepository: ExchangePeriodsRepository = {
     findById: fail,

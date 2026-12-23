@@ -105,7 +105,7 @@ async function reset(tx: Tx): Promise<void> {
       "ExchangeCycle", "ExchangeCycleAdminAction", "ExchangeCycleSource",
       "ExchangeItem", "ExchangeParticipant", "ExchangePeriod",
       "ExchangeRequest", "Faculty", "FacultyCourse", "Occurrence",
-      "PlannerState", "Professor", "ScheduleSlot", "Session", "SlotClass",
+      "PlannerState", "Professor", "ScheduleSlot", "Session", "Setting", "SlotClass",
       "SlotProfessor", "StudentCourseMetadata", "User", "UserAdminChange"
     RESTART IDENTITY CASCADE
   `
@@ -174,6 +174,14 @@ async function seedCatalog(tx: Tx): Promise<void> {
       }
     }),
   )
+
+  // The active term is manual (no clock derivation). The demo catalog is
+  // 2026/27, so seed that as the term the app serves.
+  await tx.orm.public.Setting.create({
+    key: 'activeTerm',
+    value: JSON.stringify({ year: 2026, semester: 1 }),
+    updatedBy: null,
+  })
 }
 
 // --- Demo exchange data -----------------------------------------------------
