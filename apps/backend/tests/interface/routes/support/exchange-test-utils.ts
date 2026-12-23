@@ -23,6 +23,7 @@ import type {
   RelatedOfferFilters,
   NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import { createApp } from '@/main'
 
 import { ADMIN, TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
@@ -42,6 +43,25 @@ const CLASS_OCCURRENCES: Record<number, { occurrenceId: number; occurrenceYear: 
   [FROM_CLASS_ID]: { occurrenceId: 587177, occurrenceYear: 2025 },
   [TO_CLASS_ID]: { occurrenceId: 587177, occurrenceYear: 2025 },
 }
+
+const DEFAULT_CLASSES: ClassWithSlots[] = [
+  {
+    id: FROM_CLASS_ID,
+    ...CLASS_OCCURRENCES[FROM_CLASS_ID]!,
+    name: '1LEIC01',
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [],
+  },
+  {
+    id: TO_CLASS_ID,
+    ...CLASS_OCCURRENCES[TO_CLASS_ID]!,
+    name: '1LEIC06',
+    vacancies: null,
+    filteredTeachers: [],
+    slots: [],
+  },
+]
 
 /** Every occurrence is open by default, so a creation test only opts into a closed period. */
 export const OPEN_PERIODS: ExchangePeriod[] = OCCURRENCES.map((occurrence) => ({
@@ -189,6 +209,8 @@ export type ExchangesAppOptions = {
   enrollments?: Record<string, StudentEnrollment[]>
   /** Classes the revalidation and direct creation read, with their slots. */
   classes?: ClassWithSlots[]
+  /** Fresh Sigarra assignments; defaults to each user's locally enrolled classes. */
+  scheduleSync?: ScheduleSync
   /** Users the fake user repository knows besides the session user. */
   knownUsers?: AuthUser[]
   /** Injected by `createAdminExchangesApp`; the exchange routes do not need it. */
@@ -203,9 +225,21 @@ export function createExchangesApp({
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
+  scheduleSync: providedScheduleSync,
   knownUsers = [],
   adminExchangeRepository,
 }: ExchangesAppOptions = {}) {
+  const classRows = classes.length > 0 ? classes : DEFAULT_CLASSES
+  const defaultScheduleSync: ScheduleSync = {
+    fetchEnrollments: async (userId) =>
+      (enrolledClassIds[userId] ?? []).flatMap((classId) => {
+        const classRow = classRows.find((row) => row.id === classId)
+        return classRow
+          ? [{ occurrenceId: classRow.occurrenceId, occurrenceYear: classRow.occurrenceYear, className: classRow.name }]
+          : []
+      }),
+  }
+  const scheduleSync = providedScheduleSync ?? defaultScheduleSync
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   const relatedCalls: RelatedOfferFilters[] = []
   let nextId = store.size + 1
@@ -449,7 +483,7 @@ export function createExchangesApp({
   const classRepository: ClassRepository = {
     findById: async (id) => classes.find((classRow) => classRow.id === id) ?? null,
     findByOccurrence: async (occurrenceId, occurrenceYear) =>
-      classes.filter(
+      classRows.filter(
         (classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear,
       ),
     findStudentsByClassId: async () => [],
@@ -457,6 +491,7 @@ export function createExchangesApp({
   }
 
   const app = createApp({
+    scheduleSync,
     repositories: {
       exchangeRepository,
       enrollmentRepository,

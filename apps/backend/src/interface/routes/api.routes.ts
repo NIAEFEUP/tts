@@ -63,7 +63,7 @@ export const createApiRoutes = (
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))
     .use(myExchangesRoutes(deps.sessions))
-    .use(exchangesRoutes(deps.sessions))
+    .use(exchangesRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
     .use(exchangeVerificationRoutes)
     .use(adminScopeRoutes({ sessions: deps.sessions }))
     .use(adminExchangesRoutes({ sessions: deps.sessions }))

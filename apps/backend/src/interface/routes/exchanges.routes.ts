@@ -2,6 +2,7 @@ import { Elysia, status, t } from 'elysia'
 
 import { createCreateExchange } from '@/application/use-cases/exchange/create-exchange'
 import type { CreateExchangeFailure } from '@/application/use-cases/exchange/create-exchange'
+import { createVerifyFreshEnrollments } from '@/application/use-cases/exchange/enrollment-freshness'
 import { createCreateDirectExchange } from '@/application/use-cases/exchange/create-direct-exchange'
 import type { CreateDirectExchangeFailure } from '@/application/use-cases/exchange/create-direct-exchange'
 import { createGetRelatedExchanges } from '@/application/use-cases/exchange/get-related-exchanges'
@@ -24,11 +25,13 @@ import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
 import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchange.repository'
 import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import type { UserRepository } from '@/domain/ports/user.repository'
 import { ErrorCode, HttpError, VALIDATION_ERROR_MESSAGE, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { toFreshnessHttpError } from './exchange-freshness.errors'
 import { MAX_INT4, MIN_INT4, occurrenceIdsSchema } from '@/interface/validators/occurrence-ids.validator'
 import {
   createExchangeBodySchema,
@@ -156,6 +159,10 @@ function toCreateHttpError(failure: CreateExchangeFailure): HttpError {
       return new HttpError('exchange-period-closed', 'The exchange period is closed for this occurrence', 400)
     case 'not-enrolled':
       return new HttpError('not-enrolled', 'You are not enrolled in the class you propose to leave', 400)
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      return toFreshnessHttpError(failure)
     case 'duplicate':
       return new HttpError('duplicate-request', 'An identical exchange offer is already open', 409)
   }
@@ -331,7 +338,7 @@ function toRevalidateHttpError(failure: RevalidateExchangeFailure, id: string): 
   }
 }
 
-export const exchangesRoutes = (sessions: SessionRepository) =>
+export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepository; sync: ScheduleSync }) =>
   new Elysia<'/v1/exchanges', ExchangesRoutesDeps>({ prefix: '/v1/exchanges' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     .model({ ApiError: apiError })
@@ -396,6 +403,10 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           enrollments: repositories.enrollmentRepository,
           occurrences: repositories.occurrenceRepository,
           periods: repositories.exchangePeriodsRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
         })
 
         const result = await createExchange({
@@ -420,6 +431,7 @@ export const exchangesRoutes = (sessions: SessionRepository) =>
           404: 'ApiError',
           409: 'ApiError',
           422: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Create a direct exchange, or a marketplace or urgent offer' },
       },
