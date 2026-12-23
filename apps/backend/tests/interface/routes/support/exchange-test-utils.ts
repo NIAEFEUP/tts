@@ -38,6 +38,8 @@ import { createRequester } from './http-test-utils'
 /** Classes the fake write validates against — two classes of occurrence 587177/2025. */
 export const FROM_CLASS_ID = 501
 export const TO_CLASS_ID = 504
+export const FROM_CLASS_NAME = '1LEIC01'
+export const TO_CLASS_NAME = '1LEIC06'
 
 const CLASS_OCCURRENCES: Record<number, { occurrenceId: number; occurrenceYear: number }> = {
   [FROM_CLASS_ID]: { occurrenceId: 587177, occurrenceYear: 2025 },
@@ -48,7 +50,7 @@ const DEFAULT_CLASSES: ClassWithSlots[] = [
   {
     id: FROM_CLASS_ID,
     ...CLASS_OCCURRENCES[FROM_CLASS_ID]!,
-    name: '1LEIC01',
+    name: FROM_CLASS_NAME,
     vacancies: null,
     filteredTeachers: [],
     slots: [],
@@ -56,7 +58,7 @@ const DEFAULT_CLASSES: ClassWithSlots[] = [
   {
     id: TO_CLASS_ID,
     ...CLASS_OCCURRENCES[TO_CLASS_ID]!,
-    name: '1LEIC06',
+    name: TO_CLASS_NAME,
     vacancies: null,
     filteredTeachers: [],
     slots: [],

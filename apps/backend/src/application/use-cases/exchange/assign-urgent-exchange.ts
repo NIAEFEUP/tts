@@ -3,6 +3,7 @@ import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { UserRepository } from '@/domain/ports/user.repository'
 
+import type { VerifyFreshEnrollments } from './enrollment-freshness'
 import { createMaterialiseCycle } from './materialise-cycle'
 import type { MaterialiseCycleFailure, MaterialiseCycleResult } from './materialise-cycle'
 
@@ -20,6 +21,7 @@ export function createAssignUrgentExchange(deps: {
   exchanges: ExchangeRepository
   enrollments: EnrollmentRepository
   users: UserRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   const materialiseCycle = createMaterialiseCycle(deps)
 

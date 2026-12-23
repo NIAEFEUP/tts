@@ -102,7 +102,13 @@ function createDeps({
 
   return {
     calls,
-    assign: createAssignUrgentExchange({ adminExchanges, exchanges, enrollments, users }),
+    assign: createAssignUrgentExchange({
+      adminExchanges,
+      exchanges,
+      enrollments,
+      users,
+      verifyFreshEnrollments: async () => ({ kind: 'ok' }),
+    }),
   }
 }
 

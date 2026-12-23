@@ -253,6 +253,10 @@ function toClaimHttpError(failure: ClaimOfferFailure): HttpError {
       return new HttpError('not-enrolled', 'You are not enrolled in the class the offer asks for', 400)
     case 'invalid-permutation':
       return new HttpError('invalid-permutation', 'The claimed swap is not a valid exchange', 400)
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      return toFreshnessHttpError(failure)
   }
 }
 
@@ -544,6 +548,10 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           enrollments: repositories.enrollmentRepository,
           users: repositories.userRepository,
           periods: repositories.exchangePeriodsRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
         })
 
         const result = await claimOffer(params.id, user.id)
@@ -560,6 +568,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           404: 'ApiError',
           409: 'ApiError',
           422: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Claim a marketplace offer' },
       },

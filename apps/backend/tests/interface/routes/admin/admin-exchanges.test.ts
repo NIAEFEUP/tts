@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
 import type { AdminExchangeDecision, AdminUrgentAssignmentTarget } from '@/domain/ports/admin-exchange.repository'
+import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 
 import { ADMIN } from '../support/auth-test-utils'
 import {
@@ -14,6 +15,7 @@ import {
   ADMIN_MARKETPLACE_PAGE,
   CLAIMER,
   FROM_CLASS_ID,
+  FROM_CLASS_NAME,
   TO_CLASS_ID,
   buildClaimedOffer,
   buildOffer,
@@ -235,6 +237,12 @@ describe('admin exchanges routes', () => {
       [CLAIMER.id]: [TO_CLASS_ID],
     }
 
+    const FRESH_CREATOR: ScheduleEnrollment = {
+      occurrenceId: 587177,
+      occurrenceYear: 2025,
+      className: FROM_CLASS_NAME,
+    }
+
     it('materialises the urgent offer through the shared use case with URGENT origin', async () => {
       const app = createAdminExchangesApp({
         offers: [urgentOffer()],
@@ -252,6 +260,62 @@ describe('admin exchanges routes', () => {
         targetUserId: CLAIMER.id,
         cycle: { origin: 'URGENT' },
       })
+    })
+
+    it('rejects assignment when the assigned student no longer holds their class in Sigarra with no writes', async () => {
+      const app = createAdminExchangesApp({
+        offers: [urgentOffer()],
+        knownUsers: [CLAIMER],
+        enrolledClassIds: enrolled,
+        scheduleSync: {
+          fetchEnrollments: async (userId) => (userId === ADMIN.id ? [FRESH_CREATOR] : []),
+        },
+      })
+
+      const { status, body } = await app.post(assignPath('urgent-1'), { body: { studentId: CLAIMER.id } })
+
+      expect(status).toBe(409)
+      expect(errorCode(body)).toBe('exchange-enrollment-stale')
+      expect(app.store.get('urgent-1')).toMatchObject({ status: 'OPEN', cycle: null })
+    })
+
+    it('rejects assignment when Sigarra is unavailable with no writes', async () => {
+      const app = createAdminExchangesApp({
+        offers: [urgentOffer()],
+        knownUsers: [CLAIMER],
+        enrolledClassIds: enrolled,
+        scheduleSync: {
+          fetchEnrollments: async () => {
+            throw new Error('Sigarra is down')
+          },
+        },
+      })
+
+      const { status, body } = await app.post(assignPath('urgent-1'), { body: { studentId: CLAIMER.id } })
+
+      expect(status).toBe(503)
+      expect(errorCode(body)).toBe('sigarra-unavailable')
+      expect(app.store.get('urgent-1')).toMatchObject({ status: 'OPEN', cycle: null })
+    })
+
+    it('rejects assignment when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+      const app = createAdminExchangesApp({
+        offers: [urgentOffer()],
+        knownUsers: [CLAIMER],
+        enrolledClassIds: enrolled,
+        scheduleSync: {
+          fetchEnrollments: async (userId) =>
+            userId === ADMIN.id
+              ? [FRESH_CREATOR]
+              : [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+        },
+      })
+
+      const { status, body } = await app.post(assignPath('urgent-1'), { body: { studentId: CLAIMER.id } })
+
+      expect(status).toBe(409)
+      expect(errorCode(body)).toBe('schedule-classes-not-found')
+      expect(app.store.get('urgent-1')).toMatchObject({ status: 'OPEN', cycle: null })
     })
 
     it('does not materialise when the admin target is refused', async () => {
