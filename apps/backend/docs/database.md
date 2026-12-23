@@ -262,7 +262,7 @@ SELECT count(*) FROM "SlotClass";
 The `Setting` table is a key/value store for configuration an admin changes at
 runtime, so it does not live in the environment (which needs a redeploy, and for
 `VITE_*` a frontend rebuild). Columns: `key` (PK), `value` (JSON text, validated
-by the application layer), `updatedAt` (database timestamp of the last write)
+by the application layer), `updatedAt` (time of the last write)
 and `updatedBy` (`User.id` of the admin who wrote it, or `NULL` for seeded
 writes).
 
