@@ -31,30 +31,40 @@ export const invalidateAdminActivity = async () => {
 export default ({ page, pageSize, userId, changedById, kind, action }: AdminChangesOptions) => {
   const kindKey = kind?.join(',') ?? ''
   const key = ['v1/admin/changes', page, pageSize, userId ?? '', changedById ?? '', kindKey, action ?? ''] as const
+  const queryKey = key.join('\u0000')
 
-  const { data, error, mutate, isValidating } = useSWR<AdminChangePage, Error>(
+  const { data, error, mutate, isValidating } = useSWR<AdminChangePage & { __queryKey: string }, Error>(
     key,
-    () =>
-      adminService.listAllChanges({
+    async () => ({
+      ...(await adminService.listAllChanges({
         page,
         pageSize,
         userId,
         changedById,
         kind,
         action,
-      }),
+      })),
+      __queryKey: queryKey,
+    }),
     { shouldRetryOnError: false, keepPreviousData: true },
   )
 
+  // `keepPreviousData` keeps the last response visible while the next key loads.
+  // Once that request fails, only keep data that actually belongs to the failed
+  // key; otherwise the list would show the previous filter/page as if it were
+  // the current one.
+  const matchesQuery = data?.__queryKey === queryKey
+  const currentData = error && !matchesQuery ? undefined : data
+
   return {
-    changes: data?.changes ?? [],
-    page: data?.page ?? page,
-    pageSize: data?.pageSize ?? pageSize,
-    total: data?.total ?? 0,
-    totalPages: data?.totalPages ?? 1,
-    hasData: data !== undefined,
+    changes: currentData?.changes ?? [],
+    page: currentData?.page ?? page,
+    pageSize: currentData?.pageSize ?? pageSize,
+    total: currentData?.total ?? 0,
+    totalPages: currentData?.totalPages ?? 1,
+    hasData: currentData !== undefined,
     error: error ?? null,
-    loading: !data && !error,
+    loading: !currentData && !error,
     isValidating,
     mutate,
   }

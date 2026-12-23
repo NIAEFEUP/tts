@@ -1,6 +1,6 @@
 const changeTimestampFormatter = new Intl.DateTimeFormat('pt-PT', {
   dateStyle: 'medium',
-  timeStyle: 'short',
+  timeStyle: 'medium',
 })
 
 /** Formats an audit entry's ISO timestamp for display in pt-PT. */

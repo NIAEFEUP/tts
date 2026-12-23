@@ -52,6 +52,8 @@ const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
   'validation-error': 'Os filtros de atividade não são válidos.',
 }
 
+export const ACTIVITY_LOAD_ERROR_MESSAGE = 'Erro ao carregar a atividade.'
+
 const ADMIN_EXCHANGE_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
   forbidden: 'Não tem permissão para gerir este pedido.',
@@ -234,7 +236,7 @@ const listAllChanges = async ({
     },
   })
 
-  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar a atividade.', ACTIVITY_ERROR_MESSAGES))
+  if (error) throw new Error(edenErrorMessage(error, ACTIVITY_LOAD_ERROR_MESSAGE, ACTIVITY_ERROR_MESSAGES))
   return data
 }
 
