@@ -189,7 +189,7 @@ export const AdminActivityView = () => {
         </div>
       )}
 
-      {!loading && !error && changes.length === 0 && (
+      {!loading && !error && !isValidating && changes.length === 0 && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-border px-4 py-6 text-center text-sm text-muted-foreground">
           <p role="status" aria-live="polite">
             {hasActiveFilters ? 'Nenhuma alteração encontrada com estes filtros.' : 'Ainda não há atividade registada.'}
