@@ -206,6 +206,7 @@ export type ExchangesAppOptions = {
   offers?: ExchangeRequest[]
   exchangePeriods?: ExchangePeriod[]
   verifyCycleParticipant?: ExchangeRepository['verifyCycleParticipant']
+  resolveVerificationTarget?: ExchangeRepository['resolveVerificationTarget']
   /** Class ids enrolled per user; defaults to the test user's `fromClass`. */
   enrolledClassIds?: Record<string, number[]>
   /** Full enrollments per user, with slots, for the revalidation timetable check. */
@@ -225,6 +226,7 @@ export function createExchangesApp({
   offers = [],
   exchangePeriods = OPEN_PERIODS,
   verifyCycleParticipant = async () => ({ kind: 'token-not-found' }),
+  resolveVerificationTarget = async () => ({ kind: 'token-not-found' }),
   enrolledClassIds = { [TEST_USER.id]: [FROM_CLASS_ID] },
   enrollments = {},
   classes = [],
@@ -252,6 +254,7 @@ export function createExchangesApp({
 
   const exchangeRepository: ExchangeRepository = {
     verifyCycleParticipant,
+    resolveVerificationTarget,
     async findForUser(userId) {
       const data = [...store.values()].filter((offer) => offer.creatorId === userId || offer.targetUserId === userId)
       return { current: 1, hasNext: false, hasPrevious: false, data }

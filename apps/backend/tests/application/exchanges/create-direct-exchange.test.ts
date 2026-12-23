@@ -82,6 +82,7 @@ function setup({
     findMarketplace: fail,
     findRelated: fail,
     verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: fail,
     createOffer: fail,
     createDirectExchange: async (input) => {

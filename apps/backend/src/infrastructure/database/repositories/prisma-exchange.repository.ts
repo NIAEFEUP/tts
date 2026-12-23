@@ -13,6 +13,8 @@ import type {
   ExchangeRepository,
   ExchangeRequest,
   ExchangeRequestFilters,
+  ExchangeVerificationCredential,
+  ExchangeVerificationTarget,
   MarketplaceOffer,
   MaterialiseCycleOutcome,
   MaterialiseCycleRequest,
@@ -249,6 +251,53 @@ function mapMarketplaceOffer(
     toClassId: row.toClassId,
     createdAt: toDate(row.createdAt),
   }
+}
+
+async function loadVerificationTarget(
+  client: OrmClient,
+  credential: ExchangeVerificationCredential,
+): Promise<ExchangeVerificationTarget> {
+  const registration = {
+    verificationTokenHash: credential.hash,
+    userId: credential.userId,
+  }
+  const recipient = await client.orm.public.ExchangeParticipant.where(registration).select('cycleId').first()
+  if (!recipient) return { kind: 'token-not-found' }
+
+  const cycle = await client.orm.public.ExchangeCycle.where({ id: recipient.cycleId }).select('id', 'status').first()
+  if (!cycle) return { kind: 'token-not-found' }
+
+  const participant = await client.orm.public.ExchangeParticipant.where({
+    ...registration,
+    cycleId: cycle.id,
+  })
+    .select('acceptedAt')
+    .first()
+  if (!participant) return { kind: 'token-not-found' }
+  if (participant.acceptedAt !== null) return { kind: 'token-used' }
+  if (cycle.status === 'CANCELLED') return { kind: 'cycle-unavailable' }
+
+  if (Temporal.Now.instant().epochMilliseconds >= credential.expiresAt) {
+    const source = await client.orm.public.ExchangeCycleSource.where({ cycleId: cycle.id }).select('requestId').first()
+    if (!source) throw new Error(`Exchange cycle ${cycle.id} has no source offer`)
+    return { kind: 'token-expired', exchangeId: source.requestId, cycleId: cycle.id }
+  }
+
+  const recipientItems = await client.orm.public.ExchangeItem.where({ cycleId: cycle.id, userId: credential.userId })
+    .select('status')
+    .all()
+  if (
+    recipientItems.length === 0 ||
+    recipientItems.some((item) => item.status === 'INVALID' || item.status === 'CANCELLED')
+  ) {
+    return { kind: 'cycle-unavailable' }
+  }
+  if (recipientItems.every((item) => item.status === 'ACCEPTED')) return { kind: 'token-used' }
+
+  const items = await client.orm.public.ExchangeItem.where({ cycleId: cycle.id })
+    .select('userId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
+    .all()
+  return { kind: 'ok', cycleId: cycle.id, items }
 }
 
 export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository {
@@ -563,6 +612,10 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
 
         return { kind: 'accepted', cycle }
       })
+    },
+
+    async resolveVerificationTarget(credential) {
+      return loadVerificationTarget(db, credential)
     },
 
     async verifyCycleParticipant(credential): Promise<VerifyExchangeOutcome> {

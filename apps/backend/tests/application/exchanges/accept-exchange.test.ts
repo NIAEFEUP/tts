@@ -91,6 +91,7 @@ function createDeps({
     findMarketplace: fail,
     findRelated: fail,
     verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: async () => offer,
     createOffer: fail,
     createDirectExchange: fail,

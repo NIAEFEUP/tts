@@ -92,6 +92,7 @@ function createDeps({
     findMarketplace: fail,
     findRelated: fail,
     verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: fail,
     createOffer: async (input) => {
       writes.push(input)
