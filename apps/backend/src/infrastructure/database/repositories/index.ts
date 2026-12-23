@@ -17,6 +17,7 @@ import type { AdminUserRepository } from '@/domain/ports/admin-user.repository'
 import type { EnrollmentRequestRepository } from '@/domain/ports/enrollment-request.repository'
 import type { AdminEnrollmentRequestRepository } from '@/domain/ports/admin-enrollment-request.repository'
 import type { AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
+import type { PlannerStateRepository } from '@/domain/ports/planner-state.repository'
 
 import { createExchangePeriodsRepository } from './prisma-exchange-periods.repository'
 import { createCourseRepository } from './prisma-course.repository'
@@ -36,6 +37,7 @@ import { createPrismaAdminUserRepository } from './prisma-admin-user.repository'
 import { createEnrollmentRequestRepository } from './prisma-enrollment-request.repository'
 import { createPrismaAdminEnrollmentRequestRepository } from './prisma-admin-enrollment-request.repository'
 import { createPrismaAdminExchangeRepository } from './prisma-admin-exchange.repository'
+import { createPlannerStateRepository } from './prisma-planner-state.repository'
 
 export type Repositories = {
   courseRepository: CourseRepository
@@ -66,6 +68,7 @@ export type Repositories = {
     | 'markAwaitingInformationForAdmin'
     | 'resolveUrgentAssignmentTarget'
   >
+  plannerStateRepository: PlannerStateRepository
 }
 
 export function createRepositories(db: Db): Repositories {
@@ -88,5 +91,6 @@ export function createRepositories(db: Db): Repositories {
     enrollmentRequestRepository: createEnrollmentRequestRepository({ db }),
     adminEnrollmentRequestRepository: createPrismaAdminEnrollmentRequestRepository({ db }),
     adminExchangeRepository: createPrismaAdminExchangeRepository({ db }),
+    plannerStateRepository: createPlannerStateRepository({ db }),
   }
 }

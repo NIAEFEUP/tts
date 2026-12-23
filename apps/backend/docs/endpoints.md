@@ -954,23 +954,56 @@ Legacy mapping:
 
 Cross-device persistence for the planner. Per-device settings stay in `localStorage`.
 
-| Method   | Path                            | Auth | Purpose                                           |
-| -------- | ------------------------------- | ---- | ------------------------------------------------- |
-| `GET`    | `/users/me/planner-state`       | `?`  | Get my planner state for the current/default year |
-| `GET`    | `/users/me/planner-state/:year` | `?`  | Get planner state for a specific academic year    |
-| `PUT`    | `/users/me/planner-state/:year` | `?`  | Save planner state                                |
-| `DELETE` | `/users/me/planner-state/:year` | `?`  | Clear planner state                               |
+The planner state is a string the frontend owns, stored in `PlannerState.state`,
+one row per student and academic year. It holds the schedule titles, the options
+and the classes picked in each, in a format the frontend chooses. The backend
+stores it as sent and never reads it, so there is no schema version. Avatars are
+not stored: the frontend generates them from the schedule titles (Blobatar).
+
+| Method   | Path                            | Auth | Purpose                                            |
+| -------- | ------------------------------- | ---- | -------------------------------------------------- |
+| `GET`    | `/users/me/planner-state`       | yes  | Get my planner state for the current academic year |
+| `GET`    | `/users/me/planner-state/:year` | yes  | Get my planner state for an academic year          |
+| `PUT`    | `/users/me/planner-state/:year` | yes  | Save my planner state for an academic year         |
+| `DELETE` | `/users/me/planner-state/:year` | yes  | Clear my planner state for an academic year        |
+
+`:year` is the calendar year the academic year starts in (`2026` = 2026/27), an
+integer between 2000 and 9999; anything else is a `422 validation-error`. The
+current academic year starts in August, the same rule as the frontend's
+`getAcademicYear`.
+
+### Planner state — response
+
+`GET` and `PUT` answer `200` with:
+
+```json
+{
+  "year": 2026,
+  "state": "{\"selectedOption\":0,\"options\":[{\"name\":\"Horário 1\",…}]}",
+  "updatedAt": "2026-12-11T15:00:00.000Z"
+}
+```
+
+`updatedAt` moves forward on every save. The frontend compares it with its local
+last-write timestamp to decide which state is newer.
+
+`GET` answers `404` with `code: "planner-state-not-found"` when nothing was
+saved for that year.
 
 ### `PUT /users/me/planner-state/:year` — body
 
 ```json
 {
-  "state": {/* frontend-owned shape */},
-  "schemaVersion": 1
+  "state": "{\"selectedOption\":0,\"options\":[{\"name\":\"Horário 1\",…}]}"
 }
 ```
 
-The backend stores the blob as JSON and updates `updatedAt`. The frontend compares `updatedAt` with its local last-write timestamp to resolve conflicts.
+`state` is a string of 1 to 65 536 characters (64 KiB), room for every option
+of a planner. A second save for the same year replaces the first. Any other field is ignored and never stored.
+
+### `DELETE /users/me/planner-state/:year`
+
+Answers `204` with no body, also when nothing was saved for that year.
 
 ---
 
