@@ -11,6 +11,7 @@ import { Spinner } from '../../ui/new/spinner'
 import { AdminPagination } from '../AdminPagination'
 import { ChangeSummary } from '../changes/ChangeSummary'
 import { formatAdminChangeTimestamp } from '../changes/formatAdminChangeTimestamp'
+import { cn } from '../../../lib/utils'
 
 const PAGE_SIZE = 20
 
@@ -23,9 +24,27 @@ const KIND_FILTERS = [
 type ActivityFilter = (typeof KIND_FILTERS)[number]['value']
 
 const FILTER_TRIGGER_LABELS: Record<ActivityFilter, string> = {
-  all: 'Todas as alterações',
+  all: 'Todas',
   role: 'Funções',
   scopes: 'Escopos',
+}
+
+const REFRESH_INDICATOR_DELAY_MS = 200
+
+function useDelayedFlag(active: boolean, delayMs: number) {
+  const [shown, setShown] = useState(false)
+
+  useEffect(() => {
+    if (!active) {
+      setShown(false)
+      return
+    }
+
+    const timer = setTimeout(() => setShown(true), delayMs)
+    return () => clearTimeout(timer)
+  }, [active, delayMs])
+
+  return active && shown
 }
 
 export const AdminActivityView = () => {
@@ -41,6 +60,7 @@ export const AdminActivityView = () => {
     pageSize: PAGE_SIZE,
     kind: selectedKinds,
   })
+  const showRefreshing = useDelayedFlag(isValidating && hasData, REFRESH_INDICATOR_DELAY_MS)
 
   const handleFilterChange = (nextFilter: ActivityFilter) => {
     if (nextFilter === filter) return
@@ -61,38 +81,38 @@ export const AdminActivityView = () => {
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <p className="flex items-center gap-2 text-xs font-medium tracking-wider text-foreground-secondary uppercase">
-          {isValidating && hasData && <Spinner size="sm" />}
-          {hasActiveFilters ? 'Resultados' : 'Atividade recente'}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
+          <p className="text-xs font-medium tracking-wider text-foreground-secondary uppercase">Alterações</p>
           {!loading && total > 0 && (
             <span aria-live="polite" className="text-xs tabular-nums text-foreground-secondary">
               {total}
             </span>
           )}
-          <Menu>
-            <Menu.Trigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5">
-                <SlidersHorizontal size={14} className="text-foreground-secondary" />
-                <span>{FILTER_TRIGGER_LABELS[filter]}</span>
-                <ChevronDown size={14} className="text-foreground-secondary" />
-              </Button>
-            </Menu.Trigger>
-            <Menu.Items className="p-1">
-              <Menu.Section>
-                <Menu.Heading>Tipo</Menu.Heading>
-                {KIND_FILTERS.map((option) => (
-                  <Menu.Item key={option.value} onSelect={() => handleFilterChange(option.value)}>
-                    {option.label}
-                    {filter === option.value && <Check className="ml-auto size-4" />}
-                  </Menu.Item>
-                ))}
-              </Menu.Section>
-            </Menu.Items>
-          </Menu>
+          <span className="flex size-3 shrink-0 items-center justify-center" aria-hidden="true">
+            {showRefreshing && <Spinner size="sm" />}
+          </span>
         </div>
+        <Menu>
+          <Menu.Trigger asChild>
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <SlidersHorizontal size={14} className="text-foreground-secondary" />
+              <span>{FILTER_TRIGGER_LABELS[filter]}</span>
+              <ChevronDown size={14} className="text-foreground-secondary" />
+            </Button>
+          </Menu.Trigger>
+          <Menu.Items className="p-1">
+            <Menu.Section>
+              <Menu.Heading>Tipo</Menu.Heading>
+              {KIND_FILTERS.map((option) => (
+                <Menu.Item key={option.value} onSelect={() => handleFilterChange(option.value)}>
+                  {option.label}
+                  {filter === option.value && <Check className="ml-auto size-4" />}
+                </Menu.Item>
+              ))}
+            </Menu.Section>
+          </Menu.Items>
+        </Menu>
       </div>
 
       {loading && changes.length === 0 && (
@@ -141,8 +161,11 @@ export const AdminActivityView = () => {
           )}
 
           <ul
-            aria-busy={isValidating && hasData}
-            className="divide-y divide-border overflow-hidden rounded-xl border border-border"
+            aria-busy={showRefreshing}
+            className={cn(
+              'divide-y divide-border overflow-hidden rounded-xl border border-border transition-opacity duration-150 ease-out',
+              showRefreshing && 'opacity-60',
+            )}
           >
             {changes.map((change) => {
               const formattedTimestamp = formatAdminChangeTimestamp(change.createdAt)

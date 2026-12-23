@@ -47,7 +47,7 @@ export const ChangeSummary = ({ change }: Props) => {
   if (change.kind === 'COURSE_SCOPE') {
     const { course } = change
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
         <Badge size="xs" variant={SCOPE_ACTION_BADGE_VARIANTS[change.action]}>
           {SCOPE_ACTION_LABELS[change.action]}
         </Badge>
@@ -67,7 +67,7 @@ export const ChangeSummary = ({ change }: Props) => {
   }
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
       <Badge size="xs" variant={SCOPE_ACTION_BADGE_VARIANTS[change.action]}>
         {SCOPE_ACTION_LABELS[change.action]}
       </Badge>
