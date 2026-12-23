@@ -770,7 +770,28 @@ model StudentCourseMetadata {
 }
 
 // ===========================================================================
-// 8. PLANNER STATE — UI choice, kept as a free-form blob
+// 8. RUNTIME SETTINGS (editable without a deploy)
+// ===========================================================================
+
+// Small key/value store for configuration an admin changes at runtime, so it
+// does not live in the environment (which would require a redeploy, and for
+// `VITE_*` a frontend rebuild). `value` is JSON validated by the application
+// layer. Current key:
+//
+//   activeTerm -> {"year":2026,"semester":1}
+//
+// Year and semester live in one value so they can never disagree. `updatedAt`
+// is the database timestamp of the last write; `updatedBy` is the User.id of
+// the admin who made it, or null for seeded/system writes.
+model Setting {
+  key       String @id
+  value     String
+  updatedAt temporal.updatedAt()
+  updatedBy String?
+}
+
+// ===========================================================================
+// 9. PLANNER STATE (UI choice, kept as a free-form blob)
 // ===========================================================================
 
 // The student's cross-device planner: which course units they've picked,
