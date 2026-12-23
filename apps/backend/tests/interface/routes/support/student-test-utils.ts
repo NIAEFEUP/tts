@@ -72,10 +72,20 @@ export function createFakeEnrollments(byUser: Record<string, StudentEnrollment[]
 export function createFakeStudentCourseMetadata(
   rows: Array<StudentCourseMetadata & { nmec: string }>,
 ): StudentCourseMetadataRepository {
+  const state = rows.map((row) => ({ ...row }))
+
   return {
     find: async (nmec, courseId) => {
-      const row = rows.find((candidate) => candidate.nmec === nmec && candidate.courseId === courseId)
+      const row = state.find((candidate) => candidate.nmec === nmec && candidate.courseId === courseId)
       return row ? { courseId: row.courseId, festId: row.festId } : null
+    },
+    replaceForStudent: async (nmec, next) => {
+      for (let index = state.length - 1; index >= 0; index--) {
+        if (state[index]!.nmec === nmec) state.splice(index, 1)
+      }
+      const unique = new Map(next.map((row) => [row.courseId, row] as const))
+      for (const row of unique.values()) state.push({ nmec, courseId: row.courseId, festId: row.festId })
+      return { written: unique.size }
     },
   }
 }

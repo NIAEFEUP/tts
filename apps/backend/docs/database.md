@@ -313,6 +313,36 @@ SELECT count(*) FROM "ScheduleSlot";
 SELECT count(*) FROM "SlotClass";
 ```
 
+## Student course metadata (`festId`) from Sigarra
+
+`StudentCourseMetadata.festId` backs
+`GET /v1/students/:nmec/courses/:courseId/metadata`. The scraper stays catalog-only, so the tts
+backend owns this external-source sync just like classes/slots and vacancies. `festId` is scraped
+from the student's Sigarra profile (`mob_fest_geral.perfil?pv_codigo=<nmec>`, `cursos[].fest_id`)
+using the same `SIGARRA_USERNAME` / `SIGARRA_PASSWORD` service-account session as the schedule
+refresh and photo proxy.
+
+`PUT /v1/users/me/schedule/refresh` refreshes it as part of a student's real schedule refresh:
+after the enrollments are replaced, the profile fetch returns the student's courses by
+`inst_sigla` + `cur_nome` (Sigarra's profile has no yearly course id), the backend matches them
+case-insensitively against local `Faculty` + `Course` rows (every matching annual course row is
+populated), and replaces that student's `StudentCourseMetadata` rows in one transaction. The
+replacement only happens for a non-empty profile whose every course matches the local catalog, so
+an empty profile or a partial catalog mismatch leaves the existing cache untouched. Per-student
+refreshes are serialized from fetch to commit, so an earlier slow refresh cannot overwrite a newer
+snapshot. The table is a pure cache — a refresh may replace one student's rows at a time.
+
+The path is non-destructive: it touches only that student's pure `StudentCourseMetadata` cache and
+never deletes users, enrollments, exchanges, classes or planner state. A failed or malformed profile
+fetch is logged and leaves the existing cache untouched; it never fails the schedule refresh. The
+metadata step is bounded by a 15 s deadline so a slow profile lookup cannot reset a response after
+enrollments were saved; a timed-out lookup keeps running in the background and may still update the
+cache once it finishes. `db:seed:demo` inserts synthetic `festId` values for its demo students;
+schedule refresh is the real-data producer, and `catalog:ingest` does not touch this table. Without
+`SIGARRA_USERNAME` / `SIGARRA_PASSWORD` metadata sync is disabled, and the default schedule refresh
+also fails before replacing enrollments because it cannot sign in to Sigarra; only an explicitly
+injected schedule source can refresh enrollments without credentials.
+
 ## Runtime settings (`Setting`)
 
 The `Setting` table is a key/value store for configuration an admin changes at

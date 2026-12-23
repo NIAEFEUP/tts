@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia'
 
 import { createRefreshSchedule } from '@/application/use-cases/schedule/refresh-schedule'
+import type { SyncStudentCourseMetadata } from '@/application/use-cases/students/sync-student-course-metadata'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { SessionRepository } from '@/domain/ports/session.repository'
@@ -12,16 +13,22 @@ import { apiDetail } from '@/interface/openapi/operation'
 export type ScheduleRefreshRoutesDeps = {
   sessions: SessionRepository
   sync: ScheduleSync
+  /** Built once at app start so its per-student queue spans requests. */
+  refreshStudentCourseMetadata?: SyncStudentCourseMetadata
 }
 
 type ScheduleRefreshContext = {
-  decorator: { repositories: { enrollmentRepository: EnrollmentRepository } }
+  decorator: {
+    repositories: {
+      enrollmentRepository: EnrollmentRepository
+    }
+  }
   store: {}
   derive: {}
   resolve: {}
 }
 
-export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesDeps) =>
+export const scheduleRefreshRoutes = ({ sessions, sync, refreshStudentCourseMetadata }: ScheduleRefreshRoutesDeps) =>
   new Elysia<'/v1/users/me', ScheduleRefreshContext>({ prefix: '/v1/users/me' })
     .model(openApiModels)
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
@@ -32,6 +39,7 @@ export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesD
         const refresh = createRefreshSchedule({
           sync,
           enrollments: repositories.enrollmentRepository,
+          metadata: refreshStudentCourseMetadata,
         })
         const result = await refresh(user.id)
 

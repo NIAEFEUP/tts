@@ -18,7 +18,9 @@ import {
 } from '@/infrastructure/external/sigarra-schedule-sync'
 import { createSigarraCalendarClassSync } from '@/infrastructure/external/sigarra-calendar-class-sync'
 import { createSigarraStudentPhotoSource } from '@/infrastructure/external/sigarra-student-photo'
+import { createSigarraStudentCourseMetadataSource } from '@/infrastructure/external/sigarra-student-course-metadata'
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import { createSyncStudentCourseMetadata } from '@/application/use-cases/students/sync-student-course-metadata'
 import { createGetActiveTerm } from '@/application/use-cases/config/active-term'
 import { createCheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
 import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
@@ -29,6 +31,7 @@ import type { Repositories } from '@/infrastructure/database/repositories'
 import type { AuthConfig } from '@/core/config/auth'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
+import type { StudentCourseMetadataSource } from '@/domain/ports/student-course-metadata.source'
 import type { ActiveTerm } from '@/domain/value-objects/active-term'
 
 /**
@@ -45,6 +48,7 @@ export type AppDependencies = {
   classesRefresh?: EnsureOccurrenceClasses
   classesRefreshWaitMs?: number
   studentPhotos?: StudentPhotoSource
+  studentCourseMetadataSync?: StudentCourseMetadataSource
   /** `null` explicitly disables the schedule check (tests); omit to build it from credentials. */
   checkTermSchedules?: CheckTermSchedules | null
 }
@@ -72,6 +76,26 @@ export function createScheduleSync(
   if (override) return override
 
   return credentials.username && credentials.password ? createReal(credentials, activeTerm) : createUnconfigured()
+}
+
+/**
+ * Builds the student course-metadata source when a Sigarra service account is
+ * configured. Without credentials it returns `undefined`, disabling the
+ * metadata step; the default schedule refresh also cannot sign in to Sigarra
+ * and fails before replacing enrollments. Extracted like `createScheduleSync`
+ * so credential selection is testable without Sigarra.
+ */
+export function createStudentCourseMetadataSync(
+  credentials: { username: string; password: string },
+  override?: StudentCourseMetadataSource,
+  createReal: (credentials: {
+    username: string
+    password: string
+  }) => StudentCourseMetadataSource = createSigarraStudentCourseMetadataSource,
+): StudentCourseMetadataSource | undefined {
+  if (override) return override
+  if (!credentials.username || !credentials.password) return undefined
+  return createReal(credentials)
 }
 
 /**
@@ -143,6 +167,18 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
   const getActiveTerm = createGetActiveTerm({ settings: repositories.settingsRepository })
   // The same Sigarra account backs the dev login, schedule refresh, lazy class refresh and photos.
   const scheduleSync = createScheduleSync(config.devAccount, getActiveTerm, dependencies.scheduleSync)
+  const studentCourseMetadataSync = createStudentCourseMetadataSync(
+    config.devAccount,
+    dependencies.studentCourseMetadataSync,
+  )
+  // Created once so the per-student refresh queue spans concurrent requests.
+  const refreshStudentCourseMetadata = studentCourseMetadataSync
+    ? createSyncStudentCourseMetadata({
+        source: studentCourseMetadataSync,
+        courses: repositories.courseRepository,
+        metadata: repositories.studentCourseMetadataRepository,
+      })
+    : undefined
   const ensureEnrollments = createEnsureEnrollments({
     sync: scheduleSync,
     enrollments: repositories.enrollmentRepository,
@@ -185,6 +221,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
         studentPhotos,
+        refreshStudentCourseMetadata,
         checkTermSchedules,
       }),
     )

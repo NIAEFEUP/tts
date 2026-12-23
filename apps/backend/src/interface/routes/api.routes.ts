@@ -31,6 +31,7 @@ import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { StudentPhotoSource } from '@/domain/ports/student-photo.source'
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import type { SyncStudentCourseMetadata } from '@/application/use-cases/students/sync-student-course-metadata'
 import type { CheckTermSchedules } from '@/application/use-cases/config/check-term-schedules'
 
 export const createApiRoutes = (
@@ -40,6 +41,7 @@ export const createApiRoutes = (
     classesRefresh?: EnsureOccurrenceClasses
     classesRefreshWaitMs?: number
     studentPhotos: StudentPhotoSource
+    refreshStudentCourseMetadata?: SyncStudentCourseMetadata
     checkTermSchedules?: CheckTermSchedules
   },
 ) => {
@@ -63,7 +65,13 @@ export const createApiRoutes = (
     .use(eligibleOccurrencesRoutes(deps.sessions, deps.ensureEnrollments))
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
     .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
-    .use(scheduleRefreshRoutes({ sessions: deps.sessions, sync: deps.scheduleSync }))
+    .use(
+      scheduleRefreshRoutes({
+        sessions: deps.sessions,
+        sync: deps.scheduleSync,
+        refreshStudentCourseMetadata: deps.refreshStudentCourseMetadata,
+      }),
+    )
     .use(studentRoutes({ sessions: deps.sessions, photos: deps.studentPhotos }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))
