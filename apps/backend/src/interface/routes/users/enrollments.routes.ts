@@ -3,6 +3,7 @@ import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { occurrenceSchema, slotSchema } from './schemas'
 import { createAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { apiDetail } from '@/interface/openapi/operation'
 import { httpError } from '@/interface/errors/errors'
 
 const enrollment = t.Object({
@@ -34,6 +35,6 @@ export const enrollmentRoutes = (sessions: SessionRepository) =>
       },
       {
         response: { 200: t.Array(enrollment), 401: 'ApiError' },
-        detail: { tags: ['users'], summary: 'List my class enrollments' },
+        detail: apiDetail({ tag: 'users', summary: 'List my class enrollments', operationId: 'listMyEnrollments' }),
       },
     )

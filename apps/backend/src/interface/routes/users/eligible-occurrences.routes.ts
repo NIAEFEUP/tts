@@ -6,6 +6,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { occurrenceWithUnitSchema } from '../catalog.schemas'
 import { allowsAutoSync } from '@/interface/middleware/auto-sync-guard'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { apiDetail } from '@/interface/openapi/operation'
 import { httpError } from '@/interface/errors/errors'
 
 type EligibleOccurrenceRoutesDeps = {
@@ -31,6 +32,10 @@ export const eligibleOccurrencesRoutes = (sessions: SessionRepository, ensureEnr
       },
       {
         response: { 200: t.Array(occurrenceWithUnitSchema), 401: 'ApiError' },
-        detail: { tags: ['users'], summary: 'List occurrences I can exchange into' },
+        detail: apiDetail({
+          tag: 'users',
+          summary: 'List occurrences I can exchange into',
+          operationId: 'listEligibleOccurrences',
+        }),
       },
     )

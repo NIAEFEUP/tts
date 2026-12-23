@@ -3,6 +3,7 @@ import { Elysia, t } from 'elysia'
 import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchange.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { apiDetail } from '@/interface/openapi/operation'
 import { apiError } from '@/interface/middleware/error-handler'
 import { httpError } from '@/interface/errors/errors'
 import {
@@ -76,6 +77,10 @@ export const myExchangesRoutes = (sessions: SessionRepository) =>
           ...pageQuerySchema,
         }),
         response: { 200: pageSchema(exchangeRequestSchema), 401: 'ApiError' },
-        detail: { tags: ['users'], summary: 'List my exchange requests' },
+        detail: apiDetail({
+          tag: 'users',
+          summary: 'List my exchange requests',
+          operationId: 'listMyExchangeRequests',
+        }),
       },
     )

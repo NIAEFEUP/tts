@@ -6,6 +6,7 @@ import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { apiDetail } from '@/interface/openapi/operation'
 
 export type ScheduleRefreshRoutesDeps = {
   sessions: SessionRepository
@@ -53,6 +54,6 @@ export const scheduleRefreshRoutes = ({ sessions, sync }: ScheduleRefreshRoutesD
           409: 'ApiError',
           500: 'ApiError',
         },
-        detail: { tags: ['users'], summary: 'Refresh my Sigarra enrollments' },
+        detail: apiDetail({ tag: 'users', summary: 'Refresh my Sigarra enrollments', operationId: 'refreshSchedule' }),
       },
     )

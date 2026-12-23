@@ -8,6 +8,7 @@ import { scheduleEntrySchema } from './schemas'
 import { httpError } from '@/interface/errors/errors'
 import { allowsAutoSync } from '@/interface/middleware/auto-sync-guard'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
+import { apiDetail } from '@/interface/openapi/operation'
 
 export type ScheduleRoutesDeps = {
   sessions: SessionRepository
@@ -37,6 +38,6 @@ export const scheduleRoutes = ({ sessions, ensureEnrollments }: ScheduleRoutesDe
       },
       {
         response: { 200: t.Array(scheduleEntrySchema), 401: 'ApiError' },
-        detail: { tags: ['users'], summary: 'Get my class schedule' },
+        detail: apiDetail({ tag: 'users', summary: 'Get my class schedule', operationId: 'getMySchedule' }),
       },
     )
