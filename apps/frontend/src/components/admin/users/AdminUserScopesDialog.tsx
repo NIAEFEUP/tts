@@ -344,11 +344,9 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
 
     setSaving(true)
 
-    let mutated = false
     try {
       for (const operation of operations) {
         await operation()
-        mutated = true
       }
       await invalidateAdminActivity()
       toast({ title: 'Alterações guardadas.', variant: 'positive' })
@@ -363,9 +361,9 @@ export const AdminUserScopesDialog = ({ user, onClose, onChanged }: Props) => {
         await mutateScopes(freshScopes, { revalidate: false }).catch(() => undefined)
       }
     } catch (caughtError) {
-      // Earlier operations may have been committed, and their audit rows are
-      // already written, so the global activity cache must still be cleared.
-      if (mutated) await invalidateAdminActivity()
+      // An operation may have committed server-side before the request failed,
+      // so clear the global activity cache best-effort even without a resolved await.
+      await invalidateAdminActivity()
       // Earlier operations may already be committed, so reload the stored
       // scopes and refresh the list before letting the admin carry on.
       const reloaded = await reconcileAfterFailure()

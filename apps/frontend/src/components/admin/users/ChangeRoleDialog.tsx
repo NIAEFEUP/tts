@@ -53,6 +53,9 @@ export const ChangeRoleDialog = ({ pending, onClose, onChanged }: Props) => {
       })
       onClose()
     } catch (caughtError) {
+      // The change may have committed server-side before the request failed,
+      // so invalidate the global activity cache best-effort as well.
+      await invalidateAdminActivity()
       setError(caughtError instanceof Error ? caughtError.message : 'Erro de rede ao alterar a função.')
     } finally {
       setChanging(false)
