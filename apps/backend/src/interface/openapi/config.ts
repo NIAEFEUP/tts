@@ -1,3 +1,5 @@
+import { ENV } from 'varlock/env'
+
 import { openApiTagGroups, openApiTags } from './tags'
 
 export const openApiDocumentation = {
@@ -6,7 +8,7 @@ export const openApiDocumentation = {
     version: '1.0.0',
     description: 'Course exchange platform API',
   },
-  servers: [{ url: 'http://localhost:3000', description: 'Development' }],
+  servers: [{ url: `http://localhost:${ENV.PORT}`, description: 'Development' }],
   tags: openApiTags,
   'x-tagGroups': openApiTagGroups,
   components: {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { ENV } from 'varlock/env'
 
 import { createApp } from '@/main'
 import { API_TAGS, type ApiTag } from '@/interface/openapi/tags'
@@ -46,6 +47,7 @@ type ListedOperation = {
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'])
 
 const app = createApp()
+const configuredPort = (ENV as unknown as { PORT: number }).PORT
 
 async function readSpec(): Promise<Spec> {
   const response = await app.handle(new Request('http://localhost/openapi/json'))
@@ -197,10 +199,10 @@ describe('OpenAPI documentation', () => {
     }
   })
 
-  it('declares only the local development server', async () => {
+  it('declares only the local development server on the configured port', async () => {
     const spec = await readSpec()
 
-    expect(spec.servers).toEqual([{ url: 'http://localhost:3000', description: 'Development' }])
+    expect(spec.servers).toEqual([{ url: `http://localhost:${configuredPort}`, description: 'Development' }])
   })
 
   it('documents the root route', async () => {
