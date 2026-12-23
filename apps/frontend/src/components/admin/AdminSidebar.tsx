@@ -39,9 +39,13 @@ export const AdminSidebar = () => {
   const menuItems = [
     { to: '/admin', label: 'Pedidos', icon: SendHorizontal },
     { to: '/admin/settings', label: 'Definições', icon: SlidersHorizontal },
-    { to: '/admin/config', label: 'Semestre', icon: CalendarIcon },
     { to: '/admin/statistics', label: 'Estatísticas', icon: PieChartIcon },
-    ...(user?.role === 'SUPERUSER' ? [{ to: '/admin/users', label: 'Utilizadores', icon: Users }] : []),
+    ...(user?.role === 'SUPERUSER'
+      ? [
+          { to: '/admin/users', label: 'Utilizadores', icon: Users },
+          { to: '/admin/config', label: 'Semestre', icon: CalendarIcon },
+        ]
+      : []),
   ]
 
   const isActive = (path: string) => location.pathname === path

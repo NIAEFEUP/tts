@@ -19,7 +19,7 @@ const AdminPage = ({ page }: Props) => {
   const { signedIn, user, isSessionLoading } = useContext(SessionContext)
 
   const isAuthorized = signedIn && user?.is_admin
-  const requiresSuperuser = page === 'users'
+  const requiresSuperuser = page === 'users' || page === 'config'
   const isAllowed = isAuthorized && (!requiresSuperuser || user?.role === 'SUPERUSER')
 
   useEffect(() => {
