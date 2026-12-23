@@ -58,17 +58,7 @@ export type Repositories = {
   enrollmentRequestRepository: EnrollmentRequestRepository
   adminEnrollmentRequestRepository: AdminEnrollmentRequestRepository
   settingsRepository: SettingsRepository
-  // Grows to the full port as the admin exchange commits add methods.
-  adminExchangeRepository: Pick<
-    AdminExchangeRepository,
-    | 'findForAdmin'
-    | 'getStatisticsForAdmin'
-    | 'findMarketplaceForAdmin'
-    | 'acceptForAdmin'
-    | 'rejectForAdmin'
-    | 'markAwaitingInformationForAdmin'
-    | 'resolveUrgentAssignmentTarget'
-  >
+  adminExchangeRepository: AdminExchangeRepository
 }
 
 export function createRepositories(db: Db): Repositories {

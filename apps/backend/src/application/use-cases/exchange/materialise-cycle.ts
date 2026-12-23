@@ -10,6 +10,8 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import type { ExchangePermutationViolation } from '@/domain/services/exchange-permutation'
 import { findExchangePermutationViolation } from '@/domain/services/exchange-permutation'
 
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
+
 /**
  * Why an offer could not be turned into a cycle. Consumers map
  * `offer-not-found` and `second-participant-not-found` to `404`,
@@ -27,6 +29,7 @@ export type MaterialiseCycleFailure =
   | { kind: 'second-participant-not-found' }
   | { kind: 'second-participant-not-enrolled' }
   | { kind: 'invalid-permutation'; violation: ExchangePermutationViolation }
+  | EnrollmentFreshnessFailure
 
 /** The cycle a claim or assignment produced, still awaiting admin review. */
 export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | MaterialiseCycleFailure
@@ -69,6 +72,7 @@ export function createMaterialiseCycle(deps: {
   exchanges: ExchangeRepository
   enrollments: EnrollmentRepository
   users: UserRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   return async function materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleResult> {
     const offer = await deps.exchanges.findById(input.offerId)
@@ -121,6 +125,12 @@ export function createMaterialiseCycle(deps: {
       },
     ])
     if (violation) return { kind: 'invalid-permutation', violation }
+
+    const fresh = await deps.verifyFreshEnrollments([
+      { userId: offer.creatorId, classIds: [offer.fromClassId] },
+      { userId: input.secondParticipantId, classIds: [offer.toClassId] },
+    ])
+    if (fresh.kind !== 'ok') return fresh
 
     const outcome = await deps.exchanges.materialiseCycle({
       offerId: input.offerId,

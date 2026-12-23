@@ -354,6 +354,23 @@ describe('sigarra schedule sync', () => {
     await expectRejects(sync.fetchEnrollments('202012345'), 'PL assignment')
   })
 
+  it('fails instead of coercing a null occurrence id to zero', async () => {
+    const { stub } = createSigarraFetch({
+      schedule: () => ({ horario: [{ ocorrencia_id: null, turma_sigla: '1LEIC01', tipo: 'TP' }] }),
+    })
+
+    const sync = createSigarraScheduleSync({
+      username: 'up202000001',
+      password: 'secret',
+      fetch: stub,
+      concurrency: 1,
+      source: 'weekly',
+      activeTerm: () => ({ year: 2025, semester: 2 }),
+    })
+
+    await expectRejects(sync.fetchEnrollments('202012345'), 'TP assignment')
+  })
+
   it('fails when an item has no lesson type', async () => {
     const { stub } = createSigarraFetch({
       schedule: () => ({ horario: [{ ocorrencia_id: 111, turma_sigla: '1LEIC01' }] }),

@@ -86,6 +86,63 @@ bun run migration:show -- 20261001T1200_add_users_table   # one package
 bun run migrate:show                                      # full ordered plan (no writes)
 ```
 
+## Migrations on deploy
+
+The `backend-prod` image ships `migrations/` and `scripts/migrate.ts`. Automatic migrations begin
+after the [separate Niployments deployment change](https://github.com/NIAEFEUP/niployments/pull/181)
+installs the `migrate` init container in the beta environment, which uses `tts-be:beta`. From then
+on, publishing that tag applies its pending migrations. Staging (`tts-be:develop`) and production
+(`tts-be:main`) need the same init container once their images contain `db:deploy`.
+
+Until the init container is deployed, use the backend checkout for the release you are deploying.
+Generate the release contract and use the existing manual migration commands from the repository
+root. Set `DATABASE_URL` for the target database in the backend environment before running the
+database commands. Run the compatibility check below on the `migrate:show` output before you run
+`migrate`:
+
+```bash
+bun install --frozen-lockfile
+bun run --cwd apps/backend contract:emit
+bun run --cwd apps/backend migrate:show
+# Stop here: review the pending packages (see "Check compatibility" below)
+bun run --cwd apps/backend migrate
+bun run --cwd apps/backend db:verify -- --strict
+```
+
+After the handoff, the init container runs `bun run db:deploy` from the backend image using
+`DATABASE_URL` from the deployment secret. The script applies pending migrations from the
+contract bundled in the image. All pending migrations run in one transaction: a failure rolls
+back the whole run, so the database keeps its previous schema and a re-run starts again from there.
+It then runs the same check as `db:verify -- --strict` against the live schema, also when nothing
+was pending, so a drifted schema stops the pod even if the migration marker is current.
+The script uses `@prisma/orm-postgres/control`. The Prisma CLI stays a
+devDependency.
+
+**Check compatibility before every manual `migrate` and before enabling the init container.**
+Use `migrate:show` on each target
+database and review the pending packages against the serving image and the image you would roll
+back to. For example, the committed chain drops `CourseUnit.semester` and `ExchangeCycle.hash`.
+If either drop is pending and an image still relies on the column, schedule it separately after
+deploying compatible code. Rolling back the image alone cannot restore a dropped column. A
+failed init container prevents the new pod from starting while the previous pod keeps serving.
+Do not infer the database state from the failure alone (the process can die after the commit):
+run `migrate:show` and `db:verify -- --strict` against the database to see which migrations are
+applied and whether the live schema drifted, then fix that before retrying.
+
+**Repair curricular years only after the relevant backfill.** If
+`20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the
+intended values before running `bun run --cwd apps/backend catalog:sync-years` against the target
+database. The command repairs only units in the committed fixture (MESW, L.EIC and M.EIC). Units of
+other courses keep their placeholder years and are not reported as unmatched. Repair those with
+`catalog:ingest` from a scraper dump that covers them. See
+[Backfills whose source is outside Postgres](#backfills-whose-source-is-outside-postgres).
+Seeding stays manual because the seed commands truncate every table.
+
+CI (the `Database` job in `.github/workflows/codeanalysis.yaml`) replays the whole committed
+chain with `db:deploy` on an empty Postgres, runs `db:verify -- --strict`, and fails when the emitted contract's
+storage hash is not the `to` of any `migrations/app/*/migration.json`, that is, when
+`contract.prisma` changed but no migration was planned for it.
+
 ## Data transforms (backfills)
 
 When you add a `NOT NULL` column with no default, the planner cannot know how to backfill existing
@@ -120,7 +177,7 @@ scraper dump (or another external source), the migration seeds a placeholder and
 catalog command replaces it in place:
 
 ```bash
-bun run catalog:sync-years   # rewrite CourseUnit.courseUnitYear from the fixture
+bun run --cwd apps/backend catalog:sync-years   # from the repository root
 ```
 
 `catalog:sync-years` updates only `CourseUnit.courseUnitYear` and leaves every dependent row
@@ -134,12 +191,11 @@ every table and refuse non-loopback hosts, so neither can repair a shared databa
 existing units to year `1`, and a database brought forward with `db:update` instead keeps the
 column's temporary default of `0`. In both cases the placeholder is not the real curricular year.
 `bun run db:sync` runs `catalog:sync-years` automatically whenever that migration is in the
-database's history; if you applied the migration some other way, run the command yourself to copy
-the real years from the fixture. The same command also repairs any `0` rows left by an earlier
-`db:update` without a reset. A fixture unit the database does not have at all (it predates a
-fixture regeneration) is only a warning — run `catalog:ingest` to add the missing units — while a
-fixture unit that cannot be resolved unambiguously is reported and its candidate rows are left
-untouched, without dropping unrelated unambiguous year repairs.
+database's history. On a shared database, run the repair manually only if that migration or an
+earlier `db:update` left placeholders. Check that the committed fixture has the intended years
+first. The repair updates every matched row whose year differs from the fixture, including rows
+already populated by a later ingest. A missing fixture unit is reported as a warning and can be
+added with `catalog:ingest`. Ambiguous matches are reported and left untouched.
 
 ### Refreshing the whole catalog — `catalog:ingest`
 

@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test'
 
 import type { AuthUser } from '@/core/auth/user'
-import type { AdminRepository } from '@/domain/ports/admin.repository'
+import type { AdminOccurrence, AdminRepository } from '@/domain/ports/admin.repository'
 import type { Course, CourseRepository } from '@/domain/ports/course.repository'
 import type { ClassRepository, EnrolledStudent, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { CourseUnit, CourseUnitRepository } from '@/domain/ports/course-unit.repository'
@@ -705,15 +705,16 @@ export function createFakeAdminRepository({
 
     async findOccurrencesByAdmin(userId) {
       const scope = occurrenceScopes[userId] ?? []
-      const result: OccurrenceWithUnit[] = []
+      const result: AdminOccurrence[] = []
 
       for (const occurrence of occurrences) {
         if (!scope.some((key) => key.id === occurrence.id && key.year === occurrence.year)) continue
 
         const unit = courseUnits.find((u) => u.id === occurrence.courseUnitId)
-        if (!unit) continue
+        const course = courses.find((c) => c.id === occurrence.courseId)
+        if (!unit || !course) continue
 
-        result.push({ ...occurrence, acronym: unit.acronym, name: unit.name, courseUnitYear: unit.courseUnitYear })
+        result.push({ ...withCourseUnit(occurrence, unit), courseAcronym: course.acronym })
       }
 
       return result.sort((a, b) => b.year - a.year || a.id - b.id)

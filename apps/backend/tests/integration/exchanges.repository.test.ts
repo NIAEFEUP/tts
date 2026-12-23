@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it, spyOn } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
 import { createExchangeVerificationToken, createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
@@ -469,6 +469,31 @@ describeDb('exchange repository against the database', () => {
     })
   })
 
+  describe('regression #1006', () => {
+    it('refuses to materialise a cycle for an already matched offer without a cycle', async () => {
+      // A matched offer with no cycle or source link must still be refused by
+      // the status check alone; otherwise a loose materialisation could mint a
+      // second active cycle for it.
+      const offer = await createTestOffer('MARKETPLACE')
+      await db.orm.public.ExchangeRequest.where({ id: offer.id }).update({ status: 'MATCHED' })
+      const before = await exchangeTableCounts()
+
+      const outcome = await exchanges.materialiseCycle({
+        offerId: offer.id,
+        secondParticipantId: SECOND_USER_ID,
+        origin: 'MARKETPLACE',
+      })
+
+      expect(outcome).toEqual({ kind: 'offer-not-open', status: 'MATCHED' })
+      expect(await exchangeTableCounts()).toEqual(before)
+      expect(await exchanges.findById(offer.id)).toMatchObject({
+        status: 'MATCHED',
+        targetUserId: null,
+        cycle: null,
+      })
+    })
+  })
+
   it('lets only one of two concurrent materialisations create a cycle', async () => {
     const offer = await createTestOffer('MARKETPLACE')
     const before = await exchangeTableCounts()
@@ -763,7 +788,43 @@ describeDb('exchange repository against the database', () => {
     return token
   }
 
-  const verify = createVerifyExchange({ exchanges })
+  const verify = createVerifyExchange({
+    exchanges,
+    verifyFreshEnrollments: async () => ({ kind: 'ok' }),
+  })
+
+  it('resolves a verification target with its cycle moves without writing', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const expiresAt = new Date('2100-01-01')
+    const { hash } = createExchangeVerificationToken(SECOND_USER_ID, expiresAt)
+    await db.orm.public.ExchangeParticipant.where({ cycleId: cycle.id, userId: SECOND_USER_ID }).update({
+      verificationTokenHash: hash,
+    })
+
+    const target = await exchanges.resolveVerificationTarget({
+      hash,
+      userId: SECOND_USER_ID,
+      expiresAt: expiresAt.getTime(),
+    })
+
+    expect(target.kind).toBe('ok')
+    if (target.kind !== 'ok') return
+    expect(target.cycleId).toBe(cycle.id)
+    expect(target.items).toHaveLength(2)
+    expect(target.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ userId: TEST_USER_ID, fromClassId }),
+        expect.objectContaining({ userId: SECOND_USER_ID, fromClassId: toClassId }),
+      ]),
+    )
+    expect(await itemRows(cycle.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ userId: TEST_USER_ID, status: 'PENDING' }),
+        expect.objectContaining({ userId: SECOND_USER_ID, status: 'PENDING' }),
+      ]),
+    )
+    expect(await exchanges.findById(offer.id)).toMatchObject({ cycle: { status: 'PENDING' } })
+  })
 
   it('registers links independently and replaces only the recipient’s link on resend', async () => {
     const { offer, cycle } = await createClaimedOffer()

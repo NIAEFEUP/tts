@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'bun:test'
 
+import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 import { TEST_USER } from '../support/auth-test-utils'
 import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
 import {
   CLAIMER,
   CLOSED_PERIODS,
   FROM_CLASS_ID,
+  FROM_CLASS_NAME,
   TO_CLASS_ID,
+  TO_CLASS_NAME,
   buildOffer,
   createExchangesApp,
 } from '../support/exchange-test-utils'
@@ -17,6 +20,17 @@ const CLAIM_PATH = '/v1/exchanges/offer-1/claim'
 // The creator holds the class they offer to leave; the claimer holds the class
 // the offer wants. Every test starts from this valid pair and breaks one thing.
 const BOTH_ENROLLED = { [TEST_USER.id]: [FROM_CLASS_ID], [CLAIMER.id]: [TO_CLASS_ID] }
+
+const FRESH_CREATOR: ScheduleEnrollment = {
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  className: FROM_CLASS_NAME,
+}
+const FRESH_CLAIMER: ScheduleEnrollment = {
+  occurrenceId: 587177,
+  occurrenceYear: 2025,
+  className: TO_CLASS_NAME,
+}
 
 function claimApp(options: ExchangesAppOptions = {}) {
   return createExchangesApp({
@@ -117,6 +131,64 @@ describe('exchange claim routes', () => {
     expect(status).toBe(404)
     expect(body).toMatchObject({ code: 'not-found' })
     expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', cycle: null })
+  })
+
+  it('rejects a claim when the creator no longer holds their class in Sigarra with no writes', async () => {
+    const { post, store } = claimApp({
+      scheduleSync: {
+        fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [] : [FRESH_CLAIMER]),
+      },
+    })
+
+    const { status, body } = await post(CLAIM_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
+  })
+
+  it('rejects a claim when the claimer no longer holds their class in Sigarra with no writes', async () => {
+    const { post, store } = claimApp({
+      scheduleSync: {
+        fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [FRESH_CREATOR] : []),
+      },
+    })
+
+    const { status, body } = await post(CLAIM_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
+  })
+
+  it('rejects a claim when Sigarra is unavailable with no writes', async () => {
+    const { post, store } = claimApp({
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    const { status, body } = await post(CLAIM_PATH)
+
+    expect(status).toBe(503)
+    expect(body).toMatchObject({ code: 'sigarra-unavailable' })
+    expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
+  })
+
+  it('rejects a claim when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    const { post, store } = claimApp({
+      scheduleSync: {
+        fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+      },
+    })
+
+    const { status, body } = await post(CLAIM_PATH)
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
+    expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
   })
 
   it('rejects a claim once the exchange period has closed', async () => {

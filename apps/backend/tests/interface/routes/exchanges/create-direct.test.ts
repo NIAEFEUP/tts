@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 
-import type { ClassSlot } from '@/domain/ports/class.repository'
+import type { ClassSlot, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { StudentEnrollment } from '@/domain/ports/enrollment.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
 import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
+import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
 
 import { TEST_USER } from '../support/auth-test-utils'
 import { makeClass, registerCatalogAuthGuard } from '../support/catalog-test-utils'
@@ -32,6 +33,12 @@ const OTHER_2 = makeClass({ ...OTHER, id: 602, name: '2LEIC02', slots: [slot(4, 
 const CLASSES = [BD_1, BD_2, OTHER_1, OTHER_2]
 
 const ENROLLED = { [TEST_USER.id]: [BD_1.id, OTHER_1.id], [CLAIMER.id]: [BD_2.id, OTHER_2.id] }
+
+const freshOf = (classRow: ClassWithSlots): ScheduleEnrollment => ({
+  occurrenceId: classRow.occurrenceId,
+  occurrenceYear: classRow.occurrenceYear,
+  className: classRow.name,
+})
 
 const mine = (occurrence: typeof BD, fromClassId: number, toClassId: number) => ({
   ...occurrence,
@@ -223,6 +230,65 @@ describe('create direct exchange route', () => {
       expect(store.size).toBe(0)
     })
   }
+
+  it('rejects a creator whose Sigarra class changed with no writes', async () => {
+    const { post, store } = createApp({
+      scheduleSync: {
+        fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [] : [freshOf(BD_2), freshOf(OTHER_2)]),
+      },
+    })
+
+    const { status, body } = await postDirect(post, directBody())
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(store.size).toBe(0)
+  })
+
+  it('rejects when the other participant no longer holds their class in Sigarra', async () => {
+    const { post, store } = createApp({
+      scheduleSync: {
+        fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [freshOf(BD_1), freshOf(OTHER_1)] : []),
+      },
+    })
+
+    const { status, body } = await postDirect(post, directBody())
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(store.size).toBe(0)
+  })
+
+  it('rejects a direct exchange when Sigarra is unavailable with no writes', async () => {
+    const { post, store } = createApp({
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    const { status, body } = await postDirect(post, directBody())
+
+    expect(status).toBe(503)
+    expect(body).toMatchObject({ code: 'sigarra-unavailable' })
+    expect(store.size).toBe(0)
+  })
+
+  it('rejects a direct exchange when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    const { post, store } = createApp({
+      scheduleSync: {
+        fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+      },
+    })
+
+    const { status, body } = await postDirect(post, directBody())
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
+    expect((body as { error: string }).error).not.toContain('2LEIC99')
+    expect(store.size).toBe(0)
+  })
 
   it('rejects a swap that would overlap a class the student keeps', async () => {
     // The creator keeps a practical class on Tuesday 10:00, exactly when BD_2 meets.

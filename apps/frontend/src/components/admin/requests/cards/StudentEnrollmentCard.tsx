@@ -109,7 +109,12 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
           )}
           requestType={AdminRequestType.ENROLLMENT}
           requestId={enrollment.id}
-          setExchange={setEnrollmentState}
+          onStateChange={(update) =>
+            setEnrollmentState((prev) => ({
+              ...prev,
+              admin_state: update.adminState.toLowerCase().replace(/_/g, '-'),
+            }))
+          }
           courseId={enrollment.options.map((option) => option.course_unit.course)}
           courseInfo={enrollment.options.map((option) => ({
             id: option.course_unit.course,

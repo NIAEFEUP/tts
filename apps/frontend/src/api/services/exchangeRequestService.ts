@@ -1,4 +1,4 @@
-import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
+import { ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
@@ -144,36 +144,24 @@ const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear(
   }
 }
 
-const adminRejectExchangeRequest = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/reject/`, {
+export type LegacyAdminEnrollmentAction = 'accept' | 'reject' | 'awaiting-information'
+
+/**
+ * Legacy enrollment decisions stay with the legacy list owner until #956
+ * migrates those cards to v1 UUIDs and switches the shared footer branch.
+ */
+const adminUpdateEnrollmentRequest = async (id: string, action: LegacyAdminEnrollmentAction) => {
+  const res = await fetch(`${api.BACKEND_URL}/exchange/admin/request/enrollment/${id}/${action}/`, {
     method: 'PUT',
     credentials: 'include',
     headers: {
       'X-CSRFToken': api.getCSRFToken(),
     },
   })
+  if (!res.ok) throw new Error('Erro ao atualizar o pedido de inscrição.')
 }
 
-const adminAcceptExchangeRequest = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/accept/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
-const adminMarkRequestAsAwaitingInformation = async (requestType: AdminRequestType, id: number) => {
-  return fetch(`${api.BACKEND_URL}/exchange/admin/request/${requestType}/${id}/awaiting-information/`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: {
-      'X-CSRFToken': api.getCSRFToken(),
-    },
-  })
-}
-
+/** Also given to `.catch`, because Eden rejects instead of returning `error` when a response body is malformed. */
 const throwExchangeError = (error: unknown): never => {
   const body = readEdenError(error)
   throw new Error((body && exchangeErrorToText[body.code]) ?? 'Ocorreu um erro inesperado. Tenta novamente.')
@@ -198,7 +186,8 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
     return { verified: false, expired: true, exchange_id: exchangeId, cycle_id: cycleId }
   }
 
-  switch (readEdenError(error)?.code) {
+  const code = readEdenError(error)?.code
+  switch (code) {
     // The recipient had already confirmed, e.g. by opening the link twice.
     case 'verification-token-used':
       return { verified: true, expired: false }
@@ -206,47 +195,53 @@ const verifyToken = async (token: string): Promise<VerifyResult> => {
     case 'verification-cycle-unavailable':
       return { verified: false, expired: false }
     default:
-      throw new Error('Não foi possível verificar a troca.')
+      throw new Error((code && exchangeErrorToText[code]) ?? 'Não foi possível verificar a troca.')
   }
 }
 
 /** Cancels the whole offer (creator, admin, or the direct exchange recipient declining). Not for backing out of a claim: see `withdrawClaim`. */
 const cancelOffer = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).delete()
+  const { data, error } = await client.v1.exchanges({ id }).delete().catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Withdraws the claim on an offer, which reopens it. The claimer backs out, or the creator rejects the claim. */
 const withdrawClaim = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).claim.delete()
+  const { data, error } = await client.v1.exchanges({ id }).claim.delete().catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Accepts the session user's side of the swap the offer produced, or only of `cycleId` when given. */
 const acceptExchange = async (id: string, cycleId?: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).accept.post(undefined, { query: { cycleId } })
+  const { data, error } = await client.v1
+    .exchanges({ id })
+    .accept.post(undefined, { query: { cycleId } })
+    .catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 const updateExchangeMessage = async (id: string, message: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).message.put({ message })
+  const { data, error } = await client.v1.exchanges({ id }).message.put({ message }).catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Claims a marketplace offer for the session user. */
 const claimOffer = async (id: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).claim.post()
+  const { data, error } = await client.v1.exchanges({ id }).claim.post().catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
 
 /** Checks the swap against current enrollments. When `valid` is false, the backend has cancelled it. */
 const revalidate = async (id: string, cycleId?: string) => {
-  const { data, error } = await client.v1.exchanges({ id }).revalidate.post(undefined, { query: { cycleId } })
+  const { data, error } = await client.v1
+    .exchanges({ id })
+    .revalidate.post(undefined, { query: { cycleId } })
+    .catch(throwExchangeError)
   if (error) throwExchangeError(error)
   return data
 }
@@ -256,9 +251,7 @@ const exchangeRequestService = {
   getMarketplace,
   getReverseOffers,
   getExchangeMetadata,
-  adminRejectExchangeRequest,
-  adminAcceptExchangeRequest,
-  adminMarkRequestAsAwaitingInformation,
+  adminUpdateEnrollmentRequest,
   verifyToken,
   cancelOffer,
   withdrawClaim,

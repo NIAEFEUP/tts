@@ -479,6 +479,21 @@ describeDb('admin exchange repository against the database', () => {
       cycle: { adminState: 'UNTREATED' },
     })
     await addOffer({
+      id: 'stats-cancelled-open',
+      status: 'CANCELLED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'stats-cancelled-cycle',
+      status: 'CANCELLED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'CANCELLED', adminState: 'UNTREATED' },
+    })
+    await addOffer({
       id: 'stats-out-of-scope',
       type: 'URGENT',
       status: 'MATCHED',
@@ -489,12 +504,14 @@ describeDb('admin exchange repository against the database', () => {
     })
 
     expect(await repository.getStatisticsForAdmin(ADMIN_ID)).toEqual({
-      total: 6,
-      byType: { DIRECT: 2, MARKETPLACE: 2, URGENT: 2 },
-      byAdminState: { UNTREATED: 1, TREATED: 1, REJECTED: 0, AWAITING_INFORMATION: 1 },
+      total: 8,
+      pending: 5,
+      byType: { DIRECT: 2, MARKETPLACE: 4, URGENT: 2 },
+      byAdminState: { UNTREATED: 2, TREATED: 1, REJECTED: 0, AWAITING_INFORMATION: 1 },
     })
     expect(await repository.getStatisticsForAdmin(OTHER_STUDENT_ID)).toEqual({
       total: 0,
+      pending: 0,
       byType: { DIRECT: 0, MARKETPLACE: 0, URGENT: 0 },
       byAdminState: { UNTREATED: 0, TREATED: 0, REJECTED: 0, AWAITING_INFORMATION: 0 },
     })
@@ -625,6 +642,111 @@ describeDb('admin exchange repository against the database', () => {
     const paged = await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters({ pageSize: 2 }))
     expect(marketplaceIdsOf(paged)).toEqual(['market-treated', 'market-second-open'])
     expect(paged).toMatchObject({ total: 3, totalPages: 2 })
+  })
+
+  it('resolves a scoped decidable decision target with its cycle moves', async () => {
+    await addOffer({
+      id: 'target-awaiting',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'AWAITING_INFORMATION' },
+    })
+
+    const target = await repository.resolveDecisionTarget(ADMIN_ID, 'target-awaiting')
+
+    expect(target.kind).toBe('ok')
+    if (target.kind !== 'ok') return
+    expect(target.items).toHaveLength(2)
+    expect(target.items).toEqual(
+      expect.arrayContaining([
+        {
+          userId: CREATOR_ID,
+          occurrenceId: primaryOccurrence.id,
+          occurrenceYear: primaryOccurrence.year,
+          fromClassId: primaryClasses[0]!.id,
+          toClassId: primaryClasses[1]!.id,
+        },
+        {
+          userId: TARGET_ID,
+          occurrenceId: primaryOccurrence.id,
+          occurrenceYear: primaryOccurrence.year,
+          fromClassId: primaryClasses[1]!.id,
+          toClassId: primaryClasses[0]!.id,
+        },
+      ]),
+    )
+  })
+
+  it('refuses decision targets outside scope, missing, unclaimed, cancelled or final', async () => {
+    await addOffer({
+      id: 'target-out-of-scope',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'target-unclaimed',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+    })
+    await addOffer({
+      id: 'target-cancelled',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'CANCELLED', adminState: 'UNTREATED' },
+    })
+    await addOffer({
+      id: 'target-treated',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'TREATED' },
+    })
+    await addOffer({
+      id: 'target-bundle-out-of-scope',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    const bundleSources = await db.orm.public.ExchangeCycleSource.where({ requestId: 'target-bundle-out-of-scope' })
+      .select('cycleId')
+      .all()
+    await db.orm.public.ExchangeItem.create({
+      cycleId: bundleSources[0]!.cycleId,
+      userId: CREATOR_ID,
+      occurrenceId: outOfScopeOccurrence.id,
+      occurrenceYear: outOfScopeOccurrence.year,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+    })
+
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-out-of-scope')).toEqual({ kind: 'forbidden' })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-bundle-out-of-scope')).toEqual({
+      kind: 'forbidden',
+    })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-unclaimed')).toEqual({
+      kind: 'no-pending-cycle',
+    })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-cancelled')).toEqual({
+      kind: 'no-pending-cycle',
+    })
+    expect(await repository.resolveDecisionTarget(ADMIN_ID, 'target-treated')).toEqual({ kind: 'not-decidable' })
   })
 
   it('accepts a scoped direct cycle atomically and applies both moves', async () => {
@@ -885,10 +1007,23 @@ describeDb('admin exchange repository against the database', () => {
       cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
     })
 
+    const staleCycleSource = await db.orm.public.ExchangeCycleSource.where({ requestId: 'cycle-changed' })
+      .select('cycleId')
+      .first()
+    expect(staleCycleSource).toBeDefined()
+    expect(await repository.acceptForAdmin(ADMIN_ID, 'cycle-changed', 'already-replaced-cycle')).toEqual({
+      kind: 'cycle-changed',
+      cycleId: staleCycleSource!.cycleId,
+    })
+
     expect(await repository.acceptForAdmin(ADMIN_ID, 'out-of-scope-direct')).toEqual({ kind: 'forbidden' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'missing-offer')).toEqual({ kind: 'not-found' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'accepted-cycle')).toEqual({ kind: 'not-decidable' })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'unclaimed-offer')).toEqual({ kind: 'no-pending-cycle' })
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'cycle-changed', 'already-replaced-cycle')).toEqual({
+      kind: 'cycle-changed',
+      cycleId: staleCycleSource!.cycleId,
+    })
     expect(await repository.acceptForAdmin(ADMIN_ID, 'treated-cycle')).toEqual({ kind: 'not-decidable' })
 
     const originalTransaction = db.transaction.bind(db)

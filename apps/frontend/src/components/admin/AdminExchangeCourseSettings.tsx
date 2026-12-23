@@ -125,9 +125,9 @@ export const AdminExchangeCourseSettings = () => {
           </CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-2">
             {coursesLoading && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner size="sm" /> A carregar cursos…
-              </p>
+              <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner size="sm" aria-hidden="true" /> A carregar cursos…
+              </div>
             )}
             {coursesError && <p className="text-sm text-red-600">Erro ao carregar os cursos.</p>}
             {!coursesLoading && !coursesError && courses.length === 0 && (

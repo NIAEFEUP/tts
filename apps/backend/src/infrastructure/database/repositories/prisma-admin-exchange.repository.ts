@@ -4,6 +4,7 @@ import { Temporal } from 'temporal-polyfill'
 import type {
   AdminExchangeCycleSummary,
   AdminExchangeDecision,
+  AdminExchangeDecisionTarget,
   AdminExchangeFilters,
   AdminExchangeListItem,
   AdminExchangePage,
@@ -70,6 +71,7 @@ function emptyMarketplacePage(filters: AdminMarketplaceFilters): AdminMarketplac
 function emptyStatistics(): AdminExchangeStatistics {
   return {
     total: 0,
+    pending: 0,
     byType: { DIRECT: 0, MARKETPLACE: 0, URGENT: 0 } satisfies Record<ExchangeType, number>,
     byAdminState: {
       UNTREATED: 0,
@@ -220,9 +222,7 @@ async function loadScopedDecisionTarget(
   db: DbLike,
   adminUserId: string,
   offerId: string,
-): Promise<
-  { kind: 'not-found' | 'forbidden' | 'no-pending-cycle' | 'not-decidable' } | { kind: 'ok'; cycleId: string }
-> {
+): Promise<AdminExchangeDecisionTarget> {
   const offer = await loadOffer(db, offerId)
   if (!offer) return { kind: 'not-found' }
 
@@ -238,7 +238,17 @@ async function loadScopedDecisionTarget(
 
   if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
   if (!DECIDABLE_ADMIN_STATES.includes(offer.cycle.adminState)) return { kind: 'not-decidable' }
-  return { kind: 'ok', cycleId: offer.cycle.id }
+  return {
+    kind: 'ok',
+    cycleId: offer.cycle.id,
+    items: offer.cycle.items.map(({ userId, occurrenceId, occurrenceYear, fromClassId, toClassId }) => ({
+      userId,
+      occurrenceId,
+      occurrenceYear,
+      fromClassId,
+      toClassId,
+    })),
+  }
 }
 
 async function lockAdminUser(db: DbLike, adminUserId: string): Promise<boolean> {
@@ -309,12 +319,13 @@ async function decideCycleAdminState(
   adminUserId: string,
   offerId: string,
   adminState: AdminValidationState,
+  expectedCycleId?: string,
 ): Promise<AdminExchangeDecision> {
   const target = await loadScopedDecisionTarget(db, adminUserId, offerId)
   if (target.kind !== 'ok') return target
 
   return db.transaction(async (tx): Promise<AdminExchangeDecision> => {
-    const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, target.cycleId)
+    const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, expectedCycleId ?? target.cycleId)
     if (locked.kind !== 'ok') return locked
 
     await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({ adminState })
@@ -381,7 +392,17 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       for (const { request } of scoped) {
         stats.total++
         stats.byType[request.type]++
+
+        const liveCycle = request.cycle && request.cycle.status !== 'CANCELLED' ? request.cycle : null
         if (request.cycle) stats.byAdminState[request.cycle.adminState]++
+
+        const isPending =
+          request.status !== 'CANCELLED' &&
+          request.status !== 'EXPIRED' &&
+          (liveCycle === null
+            ? request.status === 'OPEN'
+            : liveCycle.adminState === 'UNTREATED' || liveCycle.adminState === 'AWAITING_INFORMATION')
+        if (isPending) stats.pending++
       }
       return stats
     },
@@ -422,12 +443,20 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       }
     },
 
-    async acceptForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
+    async resolveDecisionTarget(adminUserId: string, offerId: string): Promise<AdminExchangeDecisionTarget> {
+      return loadScopedDecisionTarget(db, adminUserId, offerId)
+    },
+
+    async acceptForAdmin(
+      adminUserId: string,
+      offerId: string,
+      expectedCycleId?: string,
+    ): Promise<AdminExchangeDecision> {
       const target = await loadScopedDecisionTarget(db, adminUserId, offerId)
       if (target.kind !== 'ok') return target
 
       return db.transaction(async (tx): Promise<AdminExchangeDecision> => {
-        const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, target.cycleId)
+        const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, expectedCycleId ?? target.cycleId)
         if (locked.kind !== 'ok') return locked
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: locked.cycleId })
@@ -487,12 +516,20 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       })
     },
 
-    async rejectForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
-      return decideCycleAdminState(db, adminUserId, offerId, 'REJECTED')
+    async rejectForAdmin(
+      adminUserId: string,
+      offerId: string,
+      expectedCycleId?: string,
+    ): Promise<AdminExchangeDecision> {
+      return decideCycleAdminState(db, adminUserId, offerId, 'REJECTED', expectedCycleId)
     },
 
-    async markAwaitingInformationForAdmin(adminUserId: string, offerId: string): Promise<AdminExchangeDecision> {
-      return decideCycleAdminState(db, adminUserId, offerId, 'AWAITING_INFORMATION')
+    async markAwaitingInformationForAdmin(
+      adminUserId: string,
+      offerId: string,
+      expectedCycleId?: string,
+    ): Promise<AdminExchangeDecision> {
+      return decideCycleAdminState(db, adminUserId, offerId, 'AWAITING_INFORMATION', expectedCycleId)
     },
 
     async resolveUrgentAssignmentTarget(adminUserId: string, offerId: string): Promise<AdminUrgentAssignmentTarget> {

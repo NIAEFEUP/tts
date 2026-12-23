@@ -1,5 +1,5 @@
 import { client } from '@/api/client'
-import { edenErrorMessage } from '../errors'
+import { edenErrorMessage, readEdenError } from '../errors'
 
 type AdminCourse = NonNullable<Awaited<ReturnType<typeof client.v1.admin.courses.get>>['data']>[number]
 type AdminOccurrence = NonNullable<Awaited<ReturnType<typeof client.v1.admin.occurrences.get>>['data']>[number]
@@ -10,6 +10,17 @@ type AdminRole = AdminUser['role']
 type AdminUserScopes = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.admin.users>['scopes']['get']>>['data']
 >
+type AdminChangePage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.changes.get>>['data']>
+type AdminChange = AdminChangePage['changes'][number]
+type AdminChangeKind = AdminChange['kind']
+type AdminChangeAction = Extract<AdminChange, { kind: 'COURSE_SCOPE' }>['action']
+type AdminExchangePage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.exchanges.get>>['data']>
+type AdminExchangeListItem = AdminExchangePage['requests'][number]
+type AdminExchangeCycleSummary = NonNullable<AdminExchangeListItem['cycle']>
+type AdminExchangeStatistics = NonNullable<Awaited<ReturnType<typeof client.v1.admin.exchanges.statistics.get>>['data']>
+type AdminExchangeType = AdminExchangeListItem['type']
+type AdminExchangeState = AdminExchangeCycleSummary['adminState']
+type AdminExchangeAction = 'accept' | 'reject' | 'awaiting-information'
 type CatalogCourseOccurrence = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.courses>['occurrences']['get']>>['data']
 >[number]
@@ -35,6 +46,157 @@ const SCOPE_ERROR_MESSAGES: Record<string, string> = {
   'occurrence-not-found': 'A unidade curricular selecionada já não existe.',
 }
 
+const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
+  forbidden: 'Não tem permissão para ver a atividade.',
+  'validation-error': 'Os filtros de atividade não são válidos.',
+}
+
+export const ACTIVITY_LOAD_ERROR_MESSAGE = 'Erro ao carregar a atividade.'
+
+export class ActivityAuthorizationError extends Error {
+  readonly code: 'unauthorized' | 'forbidden'
+
+  constructor(code: 'unauthorized' | 'forbidden', message: string) {
+    super(message)
+    this.name = 'ActivityAuthorizationError'
+    this.code = code
+  }
+}
+
+export const isActivityAuthorizationError = (error: unknown): error is ActivityAuthorizationError =>
+  error instanceof ActivityAuthorizationError
+
+const ADMIN_EXCHANGE_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
+  forbidden: 'Não tem permissão para gerir este pedido.',
+  'not-found': 'Este pedido já não existe.',
+  'admin-state-final': 'Este pedido já foi decidido.',
+  'no-pending-cycle': 'Este pedido não tem uma troca pendente para decidir.',
+  'claim-changed': 'A troca mudou entretanto. Atualize a página e tente novamente.',
+  'invalid-items': 'A troca já não é válida: um dos participantes deixou de estar inscrito na turma que oferece.',
+  'not-urgent': 'Só pedidos urgentes podem ser atribuídos a um estudante.',
+  'already-claimed': 'Este pedido já foi atribuído ou reclamado.',
+  'offer-not-open': 'Este pedido já não está aberto.',
+  'creator-not-enrolled': 'O criador do pedido já não está inscrito na turma que oferece.',
+  'own-offer': 'Não é possível atribuir um pedido ao próprio criador.',
+  'not-enrolled': 'O estudante não está inscrito na turma pedida.',
+  'invalid-permutation': 'A troca não é válida.',
+  'invalid-active-states': 'Os estados de filtro selecionados não são válidos.',
+  'validation-error': 'Os dados enviados não são válidos.',
+}
+
+type AdminExchangeScopeFilters = {
+  activeCourse?: number
+  activeCurricularYear?: number
+  activeStates?: Array<AdminExchangeState>
+}
+
+type AdminExchangeListFilters = AdminExchangeScopeFilters & {
+  status?: AdminExchangeListItem['status']
+  adminState?: AdminExchangeState
+}
+
+const toScopeQuery = ({ activeCourse, activeCurricularYear, activeStates }: AdminExchangeScopeFilters) => ({
+  ...(activeCourse !== undefined ? { activeCourse } : {}),
+  ...(activeCurricularYear !== undefined ? { activeCurricularYear } : {}),
+  ...(activeStates?.length ? { activeStates: activeStates.join(',') } : {}),
+})
+
+/** Scoped exchange offers — `GET /v1/admin/exchanges`. */
+const listExchanges = async ({
+  type,
+  page,
+  pageSize,
+  activeCourse,
+  activeCurricularYear,
+  activeStates,
+  status,
+  adminState,
+}: AdminExchangeListFilters & {
+  type?: AdminExchangeType
+  page: number
+  pageSize: number
+}): Promise<AdminExchangePage> => {
+  const { data, error } = await client.v1.admin.exchanges.get({
+    query: {
+      page,
+      page_size: pageSize,
+      ...toScopeQuery({ activeCourse, activeCurricularYear, activeStates }),
+      ...(type ? { type } : {}),
+      ...(status ? { status } : {}),
+      ...(adminState ? { adminState } : {}),
+    },
+  })
+
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao carregar os pedidos de troca.', ADMIN_EXCHANGE_ERROR_MESSAGES))
+  return data
+}
+
+/**
+ * Scoped marketplace offers for the admin panel. The dedicated
+ * `/admin/exchanges/marketplace` route has a thinner payload (no cycle summary
+ * or message), so this reuses the list endpoint with `type=MARKETPLACE` and
+ * keeps every admin tab on one response shape.
+ */
+const listMarketplaceExchanges = async ({
+  page,
+  pageSize,
+  activeCourse,
+  activeCurricularYear,
+  activeStates,
+  status,
+}: AdminExchangeListFilters & { page: number; pageSize: number }): Promise<AdminExchangePage> =>
+  listExchanges({
+    type: 'MARKETPLACE',
+    page,
+    pageSize,
+    activeCourse,
+    activeCurricularYear,
+    activeStates,
+    status,
+  })
+
+/** Dashboard counts — `GET /v1/admin/exchanges/statistics`. */
+const getExchangeStatistics = async (): Promise<AdminExchangeStatistics> => {
+  const { data, error } = await client.v1.admin.exchanges.statistics.get()
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao carregar as estatísticas.', ADMIN_EXCHANGE_ERROR_MESSAGES))
+  return data
+}
+
+/** One offer with its cycle items (used to expand direct exchanges) — `GET /v1/exchanges/:id`. */
+const getExchangeOffer = async (id: string) => {
+  const { data, error } = await client.v1.exchanges({ id }).get()
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao carregar o pedido de troca.', ADMIN_EXCHANGE_ERROR_MESSAGES))
+  return data
+}
+
+/** Records an admin decision on the reviewed cycle — `POST /v1/admin/exchanges/:id/:action?cycleId=`. */
+const decideExchange = async (id: string, action: AdminExchangeAction, cycleId: string) => {
+  const route = client.v1.admin.exchanges({ id })
+  const { data, error } =
+    action === 'accept'
+      ? await route.accept.post(undefined, { query: { cycleId } })
+      : action === 'reject'
+        ? await route.reject.post(undefined, { query: { cycleId } })
+        : await route['awaiting-information'].post(undefined, { query: { cycleId } })
+
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao atualizar o pedido de troca.', ADMIN_EXCHANGE_ERROR_MESSAGES))
+  return data
+}
+
+/** Assigns an URGENT offer to a student — `POST /v1/admin/exchanges/:id/assign`. */
+const assignUrgentExchange = async (id: string, studentId: string) => {
+  const { data, error } = await client.v1.admin.exchanges({ id }).assign.post({ studentId })
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao atribuir o pedido urgente.', ADMIN_EXCHANGE_ERROR_MESSAGES))
+  return data
+}
+
 /** Paginated existing users — `GET /v1/admin/users`. */
 const listUsers = async ({
   page,
@@ -57,6 +219,44 @@ const listUsers = async ({
   })
 
   if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar utilizadores.', USER_ERROR_MESSAGES))
+  return data
+}
+
+/** Global audit trail across users — `GET /v1/admin/changes`. */
+const listAllChanges = async ({
+  page,
+  pageSize,
+  userId,
+  changedById,
+  kind,
+  action,
+}: {
+  page: number
+  pageSize: number
+  userId?: string
+  changedById?: string
+  kind?: AdminChangeKind[]
+  action?: AdminChangeAction
+}): Promise<AdminChangePage> => {
+  const { data, error } = await client.v1.admin.changes.get({
+    query: {
+      page,
+      page_size: pageSize,
+      ...(userId ? { userId } : {}),
+      ...(changedById ? { changedById } : {}),
+      ...(kind?.length ? { kind: kind.join(',') } : {}),
+      ...(action ? { action } : {}),
+    },
+  })
+
+  if (error) {
+    const message = edenErrorMessage(error, ACTIVITY_LOAD_ERROR_MESSAGE, ACTIVITY_ERROR_MESSAGES)
+    const code = readEdenError(error)?.code
+    if (code === 'unauthorized' || code === 'forbidden') {
+      throw new ActivityAuthorizationError(code, message)
+    }
+    throw new Error(message)
+  }
   return data
 }
 
@@ -215,7 +415,14 @@ const adminService = {
   updatePeriod,
   deletePeriod,
   createCoursePeriod,
+  listExchanges,
+  listMarketplaceExchanges,
+  getExchangeStatistics,
+  getExchangeOffer,
+  decideExchange,
+  assignUrgentExchange,
   listUsers,
+  listAllChanges,
   changeUserRole,
   getUserScopes,
   grantCourseScope,
@@ -226,7 +433,18 @@ const adminService = {
 }
 
 export type {
+  AdminChange,
+  AdminChangeAction,
+  AdminChangeKind,
+  AdminChangePage,
   AdminCourse,
+  AdminExchangeAction,
+  AdminExchangeCycleSummary,
+  AdminExchangeListItem,
+  AdminExchangePage,
+  AdminExchangeState,
+  AdminExchangeStatistics,
+  AdminExchangeType,
   AdminOccurrence,
   AdminRole,
   AdminUser,

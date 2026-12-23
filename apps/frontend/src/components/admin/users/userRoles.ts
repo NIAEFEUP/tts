@@ -14,6 +14,12 @@ export const ROLE_BADGE_VARIANTS: Record<AdminRole, 'neutral' | 'success' | 'inf
   SUPERUSER: 'info',
 }
 
+export const ROLE_BADGE_TEXT_CLASSES: Record<AdminRole, string> = {
+  USER: 'text-xs text-foreground/80',
+  ADMIN: 'text-xs text-success-strong',
+  SUPERUSER: 'text-xs text-info-strong',
+}
+
 /** The Portuguese action label shown in the role-change confirmation dialog. */
 export const roleChangeActionLabel = (from: AdminRole, to: AdminRole): string => {
   if (to === 'USER') return 'Definir como Utilizador'

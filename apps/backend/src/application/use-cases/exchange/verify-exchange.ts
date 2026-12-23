@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto'
 
 import { randomToken } from '@/core/utils/crypto'
-import type { ExchangeRepository, VerifyExchangeOutcome } from '@/domain/ports/exchange.repository'
+import type {
+  ExchangeRepository,
+  ExchangeVerificationCredential,
+  VerifyExchangeOutcome,
+} from '@/domain/ports/exchange.repository'
+
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
 
 const TOKEN_SECRET_BYTES = 32
 const TOKEN_SECRET_LENGTH = Math.ceil((TOKEN_SECRET_BYTES * 8) / 6)
@@ -18,15 +24,33 @@ export function createExchangeVerificationToken(userId: string, expiresAt: Date)
   return { token, hash: hashToken(token) }
 }
 
-export function createVerifyExchange({ exchanges }: { exchanges: ExchangeRepository }) {
-  return async function verifyExchange(token: string): Promise<VerifyExchangeOutcome> {
+export type VerifyExchangeResult = VerifyExchangeOutcome | EnrollmentFreshnessFailure
+
+export function createVerifyExchange({
+  exchanges,
+  verifyFreshEnrollments,
+}: {
+  exchanges: ExchangeRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
+}) {
+  return async function verifyExchange(token: string): Promise<VerifyExchangeResult> {
     const match = tokenPattern.exec(token)
     if (!match) return { kind: 'token-not-found' }
 
-    return exchanges.verifyCycleParticipant({
+    const credential: ExchangeVerificationCredential = {
       hash: hashToken(token),
       userId: Buffer.from(match[1], 'base64url').toString('utf8'),
       expiresAt: Number(match[2]),
-    })
+    }
+
+    const target = await exchanges.resolveVerificationTarget(credential)
+    if (target.kind !== 'ok') return target
+
+    const fresh = await verifyFreshEnrollments(
+      target.items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
+    )
+    if (fresh.kind !== 'ok') return fresh
+
+    return exchanges.verifyCycleParticipant(credential)
   }
 }

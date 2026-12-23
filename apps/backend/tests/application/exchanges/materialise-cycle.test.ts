@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 
+import type {
+  FreshEnrollmentCheck,
+  VerifyFreshEnrollments,
+} from '@/application/use-cases/exchange/enrollment-freshness'
 import { createMaterialiseCycle } from '@/application/use-cases/exchange/materialise-cycle'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type {
@@ -67,19 +71,23 @@ function createDeps({
   materialise,
   enrolledUserIds = [CREATOR_ID, SECOND_ID],
   participantExists = true,
+  verifyFreshEnrollments = async () => ({ kind: 'ok' as const }),
 }: {
   offer?: ExchangeRequest | null
   materialise?: ExchangeRepository['materialiseCycle']
   enrolledUserIds?: string[]
   participantExists?: boolean
+  verifyFreshEnrollments?: VerifyFreshEnrollments
 } = {}) {
   const calls: MaterialiseCycleRequest[] = []
+  const freshnessChecks: Array<readonly FreshEnrollmentCheck[]> = []
 
   const exchanges: ExchangeRepository = {
     findForUser: fail,
     findMarketplace: fail,
     findRelated: fail,
     verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: async () => offer,
     createOffer: fail,
     createDirectExchange: fail,
@@ -111,7 +119,16 @@ function createDeps({
 
   return {
     calls,
-    materialiseCycle: createMaterialiseCycle({ exchanges, enrollments, users }),
+    freshnessChecks,
+    materialiseCycle: createMaterialiseCycle({
+      exchanges,
+      enrollments,
+      users,
+      verifyFreshEnrollments: async (checks) => {
+        freshnessChecks.push(checks)
+        return verifyFreshEnrollments(checks)
+      },
+    }),
   }
 }
 
@@ -142,6 +159,45 @@ describe('materialise exchange cycle use case', () => {
     expect(result).toEqual({ kind: 'ok', cycle: makeCycle({ origin: 'URGENT' }) })
     expect(calls).toEqual([{ ...INPUT, origin: 'URGENT' }])
   })
+
+  it('checks both participants classes in Sigarra immediately before writing', async () => {
+    const { materialiseCycle, freshnessChecks } = createDeps()
+
+    await materialiseCycle(INPUT)
+
+    expect(freshnessChecks).toEqual([
+      [
+        { userId: CREATOR_ID, classIds: [FROM_CLASS_ID] },
+        { userId: SECOND_ID, classIds: [TO_CLASS_ID] },
+      ],
+    ])
+  })
+
+  const freshnessFailures = [
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: CREATOR_ID,
+      classId: FROM_CLASS_ID,
+      stale: [{ userId: CREATOR_ID, classId: FROM_CLASS_ID }],
+    },
+    { kind: 'sigarra-unavailable' as const, userId: SECOND_ID },
+    {
+      kind: 'schedule-classes-not-found' as const,
+      userId: CREATOR_ID,
+      missing: [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+    },
+  ]
+
+  for (const failure of freshnessFailures) {
+    it(`rejects materialisation with ${failure.kind} and writes nothing`, async () => {
+      const { calls, materialiseCycle } = createDeps({ verifyFreshEnrollments: async () => failure })
+
+      const result = await materialiseCycle(INPUT)
+
+      expect(result).toEqual(failure)
+      expect(calls).toEqual([])
+    })
+  }
 
   it('rejects a second materialisation of an already matched offer', async () => {
     const { calls, materialiseCycle } = createDeps({
