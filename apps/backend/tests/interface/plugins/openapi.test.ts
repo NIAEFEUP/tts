@@ -27,6 +27,7 @@ type Server = {
 
 type Spec = {
   tags?: Tag[]
+  'x-tagGroups'?: Array<{ name: string; tags: string[] }>
   servers?: Server[]
   security?: unknown[]
   components: {
@@ -81,6 +82,7 @@ const DOCUMENTED: Array<[string, string, string, string]> = [
 const PUBLIC_OPERATIONS: Array<[string, string]> = [
   ['/', 'get'],
   ['/health/', 'get'],
+  ['/v1/config/', 'get'],
   ['/v1/auth/login', 'get'],
   ['/v1/auth/callback', 'get'],
   ['/v1/auth/dev-login', 'post'],
@@ -124,6 +126,16 @@ describe('OpenAPI documentation', () => {
         expect(declaredTags.has(tag as ApiTag), `${tag} on ${method} ${path}`).toBe(true)
       }
     }
+  })
+
+  it('groups every declared tag exactly once', async () => {
+    const spec = await readSpec()
+    const groups = spec['x-tagGroups'] ?? []
+    const grouped = groups.flatMap((group) => group.tags)
+
+    expect(groups.length).toBeGreaterThan(0)
+    expect(grouped.sort()).toEqual((Object.keys(API_TAGS) as ApiTag[]).sort())
+    expect(new Set(grouped).size).toBe(grouped.length)
   })
 
   it('gives every operation a summary and a unique operationId', async () => {
