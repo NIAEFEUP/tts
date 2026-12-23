@@ -184,6 +184,7 @@
 
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklab, var(--color-foreground) 30%, transparent) transparent;
@@ -195,6 +196,21 @@
     touch-action: manipulation;
     -webkit-user-select: none;
     user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  #layout {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  @media (pointer: coarse) {
+    /* iOS zooms the page when a focused input is under 16px. Scale them up on touch devices instead of disabling zoom. */
+    input:not([type='checkbox']):not([type='radio']),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 
   ::-webkit-scrollbar {
@@ -218,12 +234,12 @@
   }
 
   .min-h-adjusted {
-    min-height: calc(100vh - 3.5rem - 2rem); /* minHeight = pageHeight - headerHeight - footerHeight */
+    min-height: calc(100svh - 3.5rem - 2rem); /* minHeight = pageHeight - headerHeight - footerHeight */
   }
 
   @media (min-width: 1024px) {
     .lg\:min-h-adjusted {
-      min-height: calc(100vh - 3.5rem - 2rem); /* minHeight = pageHeight - headerHeight - footerHeight */
+      min-height: calc(100svh - 3.5rem - 2rem); /* minHeight = pageHeight - headerHeight - footerHeight */
     }
   }
 
@@ -254,8 +270,10 @@
     transform-style: preserve-3d;
   }
 
-  .stamp-card:hover .stamp-card-inner {
-    transform: rotateY(180deg);
+  @media (hover: hover) and (pointer: fine) {
+    .stamp-card:hover .stamp-card-inner {
+      transform: rotateY(180deg);
+    }
   }
 
   .stamp-card-front,
@@ -318,6 +336,7 @@
 
 body {
   @apply overflow-y-scroll;
+  overscroll-behavior: none;
 
   font-family: var(--font-ui);
 

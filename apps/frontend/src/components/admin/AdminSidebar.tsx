@@ -37,7 +37,7 @@ export const AdminSidebar = () => {
   const isActive = (path: string) => location.pathname === path
 
   return (
-    <Sidebar className="bg-white h-screen flex flex-col">
+    <Sidebar className="bg-white h-dvh flex flex-col">
       <SidebarHeader className="flex flex-row gap-2 p-4">
         <Group />
         <h1 className="font-bold">Admin</h1>
