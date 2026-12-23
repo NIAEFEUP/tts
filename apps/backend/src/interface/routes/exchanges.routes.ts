@@ -327,6 +327,10 @@ function toAcceptHttpError(failure: AcceptExchangeFailure, id: string): HttpErro
       return new HttpError('no-pending-cycle', 'The offer has no pending exchange to accept', 409)
     case 'claim-changed':
       return claimChanged()
+    case 'exchange-enrollment-stale':
+    case 'schedule-classes-not-found':
+    case 'sigarra-unavailable':
+      return toFreshnessHttpError(failure)
   }
 }
 
@@ -626,7 +630,13 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
       async ({ user, params, query, repositories }) => {
         if (!user) throw httpError.unauthorized()
 
-        const acceptExchange = createAcceptExchange({ exchanges: repositories.exchangeRepository })
+        const acceptExchange = createAcceptExchange({
+          exchanges: repositories.exchangeRepository,
+          verifyFreshEnrollments: createVerifyFreshEnrollments({
+            sync,
+            classes: repositories.classRepository,
+          }),
+        })
         const result = await acceptExchange(params.id, user.id, query.cycleId)
         if (result.kind !== 'ok') throw toAcceptHttpError(result, params.id)
 
@@ -642,6 +652,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           404: 'ApiError',
           409: 'ApiError',
           422: 'ApiError',
+          503: 'ApiError',
         },
         detail: { tags: ['exchanges'], summary: 'Accept my side of a claimed exchange' },
       },
