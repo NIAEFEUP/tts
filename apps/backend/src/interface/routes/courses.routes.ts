@@ -18,6 +18,7 @@ import { createCreateExchangeCoursePeriods } from '@/application/use-cases/excha
 import type { CoursePeriodFailure } from '@/application/use-cases/exchange/exchange-period-common'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import {
   courseSchema,
   courseUnitSchema,
@@ -102,7 +103,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       {
         response: { 200: t.Array(courseSchema) },
         query: t.Object({ year: t.Optional(t.Integer()), faculty: t.Optional(t.String()) }),
-        detail: { tags: ['courses'], summary: 'List courses' },
+        detail: apiDetail({ tag: 'courses', summary: 'List courses', operationId: 'listCourses' }),
       },
     )
     // GET /v1/courses/22841
@@ -120,7 +121,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       {
         response: { 200: courseSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['courses'], summary: 'Get one course' },
+        detail: apiDetail({ tag: 'courses', summary: 'Get one course', operationId: 'getCourse' }),
       },
     )
     // GET /v1/courses/22841/units
@@ -138,7 +139,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       {
         response: { 200: t.Array(courseUnitSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['courses'], summary: 'Course units of a course' },
+        detail: apiDetail({ tag: 'courses', summary: 'Course units of a course', operationId: 'listCourseUnits' }),
       },
     )
     // GET /v1/courses/22841/occurrences?year=2025&semester=1
@@ -164,7 +165,7 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
           year: t.Optional(t.Integer()),
           semester: t.Optional(t.Integer({ minimum: 1, maximum: 2 })),
         }),
-        detail: { tags: ['courses'], summary: 'Occurrences of a course' },
+        detail: apiDetail({ tag: 'courses', summary: 'Occurrences of a course', operationId: 'listCourseOccurrences' }),
       },
     )
     // GET /v1/courses/22841/periods
@@ -185,7 +186,11 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
       {
         response: { 200: t.Array(t.Pick(exchangePeriodSchema, ['id', 'startsAt', 'endsAt'])), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['courses'], summary: 'List exchange periods of a course' },
+        detail: apiDetail({
+          tag: 'courses',
+          summary: 'List exchange periods of a course',
+          operationId: 'listCoursePeriods',
+        }),
       },
     )
     .post(
@@ -234,6 +239,10 @@ export const courseRoutes = ({ sessions }: CourseRoutesDeps) =>
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['courses'], summary: 'Open exchange periods for every occurrence of a course' },
+        detail: apiDetail({
+          tag: 'courses',
+          summary: 'Open exchange periods for every occurrence of a course',
+          operationId: 'openCourseExchangePeriods',
+        }),
       },
     )

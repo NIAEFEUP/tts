@@ -11,6 +11,7 @@ import type { FacultyRepository } from '@/domain/ports/faculty.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { courseSchema } from './catalog.schemas'
 
 // Schema for a faculty response. Elysia uses these to validate responses,
@@ -63,7 +64,7 @@ export const facultyRoutes = ({ sessions }: FacultyRoutesDeps) =>
     // Lists all faculties, ordered by acronym. Requires a signed-in user.
     .get('/', ({ repositories }) => repositories.facultyRepository.findAll(), {
       response: { 200: t.Array(faculty) },
-      detail: { tags: ['faculties'], summary: 'List faculties' },
+      detail: apiDetail({ tag: 'faculties', summary: 'List faculties', operationId: 'listFaculties' }),
     })
     // GET /v1/faculties/FEUP
     // Returns a single faculty by acronym. The `:acronym` path param is captured
@@ -78,7 +79,7 @@ export const facultyRoutes = ({ sessions }: FacultyRoutesDeps) =>
       },
       {
         response: { 200: faculty, 404: 'ApiError' },
-        detail: { tags: ['faculties'], summary: 'Get one faculty' },
+        detail: apiDetail({ tag: 'faculties', summary: 'Get one faculty', operationId: 'getFaculty' }),
       },
     )
     // GET /v1/faculties/FEUP/courses?year=2024
@@ -97,7 +98,11 @@ export const facultyRoutes = ({ sessions }: FacultyRoutesDeps) =>
       },
       {
         response: { 200: t.Array(courseSchema), 404: 'ApiError' },
-        detail: { tags: ['faculties'], summary: 'Courses offered by a faculty' },
+        detail: apiDetail({
+          tag: 'faculties',
+          summary: 'Courses offered by a faculty',
+          operationId: 'listFacultyCourses',
+        }),
         query: t.Object({ year: t.Optional(t.Integer()) }),
       },
     )

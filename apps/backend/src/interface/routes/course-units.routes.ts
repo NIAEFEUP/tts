@@ -12,6 +12,7 @@ import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { courseUnitSchema, occurrenceSchema } from './catalog.schemas'
 
 // A course unit is the abstract, year-agnostic template ("BD" — Bases de
@@ -72,7 +73,7 @@ export const courseUnitRoutes = ({ sessions }: CourseUnitRoutesDeps) =>
       {
         response: { 200: courseUnitSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['course-units'], summary: 'Get one course unit' },
+        detail: apiDetail({ tag: 'course-units', summary: 'Get one course unit', operationId: 'getCourseUnit' }),
       },
     )
     // GET /v1/course-units/42/occurrences
@@ -90,6 +91,10 @@ export const courseUnitRoutes = ({ sessions }: CourseUnitRoutesDeps) =>
       {
         response: { 200: t.Array(occurrenceSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['course-units'], summary: 'Occurrences of a course unit' },
+        detail: apiDetail({
+          tag: 'course-units',
+          summary: 'Occurrences of a course unit',
+          operationId: 'listCourseUnitOccurrences',
+        }),
       },
     )

@@ -5,6 +5,7 @@ import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { professorSchema, slotDetailsSchema } from './users/schemas'
 
 type SlotDependencies = {
@@ -37,7 +38,7 @@ export const slotRoutes = ({ sessions }: SlotRoutesDeps) =>
       {
         response: { 200: slotDetailsSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['slots'], summary: 'Get one schedule slot' },
+        detail: apiDetail({ tag: 'slots', summary: 'Get one schedule slot', operationId: 'getSlot' }),
       },
     )
     .get(
@@ -51,6 +52,10 @@ export const slotRoutes = ({ sessions }: SlotRoutesDeps) =>
       {
         response: { 200: t.Array(professorSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['slots'], summary: 'List professors assigned to a slot' },
+        detail: apiDetail({
+          tag: 'slots',
+          summary: 'List professors assigned to a slot',
+          operationId: 'listSlotProfessors',
+        }),
       },
     )
