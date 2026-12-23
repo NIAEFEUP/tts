@@ -36,7 +36,7 @@ export const RelatedExchanges = ({ offers, setCurrentView, setUrgentMessage, onC
           O meu pedido é urgente por razões médicas ou outras
         </label>
       </div>
-      <div className="flex flex-col gap-y-3 max-h-[50vh] overflow-y-auto">
+      <div className="flex flex-col gap-y-3 max-h-[50dvh] overflow-y-auto">
         {/* The timetable already shows the draft, which is the same move these offers make, so the
             cards must not replace it or reset it when they close. */}
         <ScheduleContext.Provider value={{ ...schedule, setExchangeSchedule: keepSchedule }}>

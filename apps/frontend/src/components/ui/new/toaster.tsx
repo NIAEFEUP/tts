@@ -194,7 +194,7 @@ const Toaster = ({ className }: { className?: string }) => {
       ref={composeRefs(elementRef, topLayerRef)}
       data-toaster-provider
       className={cn(
-        'fixed flex size-full flex-col items-center justify-start bg-transparent px-4 pt-4',
+        'fixed flex size-full flex-col items-center justify-start bg-transparent pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[calc(1rem+env(safe-area-inset-top,0px))]',
         'pointer-events-none',
         className,
       )}

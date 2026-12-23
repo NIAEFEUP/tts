@@ -4,7 +4,16 @@ import { useContext, useState } from 'react'
 import SessionContext from '../../contexts/SessionContext'
 import ScheduleContext from '../../contexts/ScheduleContext'
 import authService from '../../api/services/authService'
-import { CornerDownLeftIcon, LogOut, PieChartIcon, Group, SendHorizontal, SlidersHorizontal, Users } from 'lucide-react'
+import {
+  Calendar as CalendarIcon,
+  CornerDownLeftIcon,
+  LogOut,
+  PieChartIcon,
+  Group,
+  SendHorizontal,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui/new/button'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu } from '../ui/sidebar'
@@ -31,13 +40,18 @@ export const AdminSidebar = () => {
     { to: '/admin', label: 'Pedidos', icon: SendHorizontal },
     { to: '/admin/settings', label: 'Definições', icon: SlidersHorizontal },
     { to: '/admin/statistics', label: 'Estatísticas', icon: PieChartIcon },
-    ...(user?.role === 'SUPERUSER' ? [{ to: '/admin/users', label: 'Utilizadores', icon: Users }] : []),
+    ...(user?.role === 'SUPERUSER'
+      ? [
+          { to: '/admin/users', label: 'Utilizadores', icon: Users },
+          { to: '/admin/config', label: 'Semestre', icon: CalendarIcon },
+        ]
+      : []),
   ]
 
   const isActive = (path: string) => location.pathname === path
 
   return (
-    <Sidebar className="bg-white h-screen flex flex-col">
+    <Sidebar className="bg-white h-dvh flex flex-col">
       <SidebarHeader className="flex flex-row gap-2 p-4">
         <Group />
         <h1 className="font-bold">Admin</h1>

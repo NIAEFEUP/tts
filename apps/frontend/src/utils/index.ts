@@ -37,23 +37,9 @@ const getDisplayDate = () => {
   return `${dayNames[date.getDay()]}, ${date.getDate() + 1} ${monthNames[date.getMonth()]}`
 }
 
-const getSemester = () => {
-  //jan-jul --> 2º Semestre
-  const date = new Date()
-  const month = date.getMonth()
-
-  return month >= 0 && month <= 6 ? 2 : 1
-}
-
-const getAcademicYear = () => {
-  const date = new Date()
-  return date.getMonth() + 1 < 8 ? date.getFullYear() - 1 : date.getFullYear()
-}
-
-/** The `YYYY/YY` label of the current academic year, e.g. `2025/26`. */
-const getSchoolYear = () => {
-  const year = getAcademicYear()
-  return `${year}/${year.toString().slice(2, 4)}`
+/** The `YYYY/YY` label of an academic year, e.g. `2026/27` for 2026. */
+const formatSchoolYear = (year: number) => {
+  return `${year}/${String(year + 1).slice(-2)}`
 }
 
 const convertWeekday = (dayNumber: number) => {
@@ -413,9 +399,7 @@ export {
   dayNames,
   monthNames,
   getDisplayDate,
-  getSemester,
-  getSchoolYear,
-  getAcademicYear,
+  formatSchoolYear,
   convertWeekday,
   convertWeekdayLong,
   convertHour,

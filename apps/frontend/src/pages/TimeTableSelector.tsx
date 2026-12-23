@@ -7,6 +7,7 @@ import { Tabs } from '../components/ui/new/tabs'
 import Alert, { AlertType } from '../components/planner/Alert'
 import { AlertDescription } from '../components/ui/alert'
 import SessionContext from '../contexts/SessionContext'
+import ConfigContext from '../contexts/ConfigContext'
 import StorageAPI from '../api/storage'
 import { X } from 'lucide-react'
 import { LoginButton } from '../components/auth/LoginButton'
@@ -29,16 +30,18 @@ const TimeTableSelectorPage = () => {
 const Content = () => {
   const { sidebarPosition } = useSidebarContext()
   const { signedIn } = useContext(SessionContext)
+  const { activeTerm } = useContext(ConfigContext)
   const [showExchangeAlert, setShowExchangeAlert] = useState<boolean>(true)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   useEffect(() => {
-    setShowExchangeAlert(StorageAPI.getShowExchangeAlertStorage())
-  }, [])
+    if (!activeTerm) return
+    setShowExchangeAlert(StorageAPI.getShowExchangeAlertStorage(activeTerm))
+  }, [activeTerm?.year, activeTerm?.semester])
 
   const handleCloseAlert = () => {
     setShowExchangeAlert(false)
-    StorageAPI.setShowExchangeAlertStorage()
+    if (activeTerm) StorageAPI.setShowExchangeAlertStorage(activeTerm)
   }
 
   if (!signedIn)

@@ -20,7 +20,7 @@ export const CreateRequest = ({ setExchangeSidebarStatus }: Props) => {
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col gap-y-4 max-h-screen overflow-y-auto">
+      <div className="flex flex-col gap-y-4 max-h-dvh overflow-y-auto">
         <div className="flex flex-row justify-between w-full items-center">
           <h1 className="font-bold text-xl">Criar pedido</h1>
           {!selectingCourseUnits && (

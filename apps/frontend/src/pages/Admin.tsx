@@ -4,6 +4,7 @@ import { AdminMainContent } from '../components/admin/AdminMainContent'
 import { AdminStatisticsView } from '../components/admin/AdminStatisticsView'
 import { AdminSidebar } from '../components/admin/AdminSidebar'
 import { AdminExchangeSettings } from '../components/admin/AdminExchangeSettings'
+import { AdminActiveTermSettings } from '../components/admin/AdminActiveTermSettings'
 import { AdminUsersView } from '../components/admin/users/AdminUsersView'
 import { SidebarProvider } from '../components/ui/sidebar'
 import SessionContext from '../contexts/SessionContext'
@@ -18,7 +19,7 @@ const AdminPage = ({ page }: Props) => {
   const { signedIn, user, isSessionLoading } = useContext(SessionContext)
 
   const isAuthorized = signedIn && user?.is_admin
-  const requiresSuperuser = page === 'users'
+  const requiresSuperuser = page === 'users' || page === 'config'
   const isAllowed = isAuthorized && (!requiresSuperuser || user?.role === 'SUPERUSER')
 
   useEffect(() => {
@@ -50,9 +51,10 @@ const AdminPage = ({ page }: Props) => {
   return (
     <SidebarProvider>
       <AdminSidebar />
-      <main className="min-w-0 flex-1 p-4 md:m-8 md:p-0">
+      <main className="min-w-0 flex-1 p-4 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] md:m-8 md:p-0">
         {page === 'pedidos' && <AdminMainContent />}
         {page === 'settings' && <AdminExchangeSettings />}
+        {page === 'config' && <AdminActiveTermSettings />}
         {page === 'statistics' && <AdminStatisticsView />}
         {page === 'users' && <AdminUsersView />}
       </main>

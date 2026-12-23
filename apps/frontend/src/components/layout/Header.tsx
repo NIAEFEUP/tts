@@ -57,7 +57,7 @@ const Header = ({ siteTitle, location }: Props) => {
   return (
     <Popover
       as="nav"
-      className="max-sm:flex max-sm:flex-col sticky top-0 z-40 space-x-4 bg-light px-3 py-2 text-gray-800 dark:bg-darkest dark:text-white md:py-0 md:px-3"
+      className="max-sm:flex max-sm:flex-col sticky top-0 z-40 space-x-4 bg-light px-3 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-2 text-gray-800 dark:bg-darkest dark:text-white md:py-0 md:px-3"
     >
       {({ open }) => {
         return (
