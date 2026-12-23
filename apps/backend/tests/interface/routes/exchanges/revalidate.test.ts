@@ -406,7 +406,7 @@ describe('exchange revalidate routes', () => {
     expect(body).toMatchObject({ code: 'not-found' })
   })
 
-  it('rejects revalidation when the creator no longer holds their class in Sigarra with no writes', async () => {
+  it('invalidates the move when Sigarra confirms the creator no longer holds their class', async () => {
     const { post, store } = revalidateApp({
       sessionUser: CLAIMER,
       scheduleSync: {
@@ -416,15 +416,27 @@ describe('exchange revalidate routes', () => {
 
     const { status, body } = await post(REVALIDATE_PATH)
 
-    expect(status).toBe(409)
-    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
-    expect(store.get('offer-1')).toMatchObject({
-      status: 'MATCHED',
-      cycle: { status: 'PENDING', lastValidatedAt: null, items: [{ status: 'PENDING' }, { status: 'PENDING' }] },
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      valid: false,
+      conflicts: [],
+      cycle: {
+        status: 'CANCELLED',
+        items: [
+          {
+            userId: TEST_USER.id,
+            fromClassId: FROM_CLASS_ID,
+            status: 'INVALID',
+            statusReason: REVALIDATION_INVALID_REASON,
+          },
+          { userId: CLAIMER.id, status: 'CANCELLED', statusReason: REVALIDATION_CANCELLED_REASON },
+        ],
+      },
     })
+    expect(store.get('offer-1')).toMatchObject({ status: 'CANCELLED' })
   })
 
-  it('rejects revalidation when the other participant no longer holds their class in Sigarra with no writes', async () => {
+  it('invalidates the move when Sigarra confirms the other participant no longer holds their class', async () => {
     const { post, store } = revalidateApp({
       scheduleSync: {
         fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [FRESH_CREATOR] : []),
@@ -433,12 +445,24 @@ describe('exchange revalidate routes', () => {
 
     const { status, body } = await post(REVALIDATE_PATH)
 
-    expect(status).toBe(409)
-    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
-    expect(store.get('offer-1')).toMatchObject({
-      status: 'MATCHED',
-      cycle: { status: 'PENDING', lastValidatedAt: null, items: [{ status: 'PENDING' }, { status: 'PENDING' }] },
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      valid: false,
+      conflicts: [],
+      cycle: {
+        status: 'CANCELLED',
+        items: [
+          { userId: TEST_USER.id, status: 'CANCELLED', statusReason: REVALIDATION_CANCELLED_REASON },
+          {
+            userId: CLAIMER.id,
+            fromClassId: TO_CLASS_ID,
+            status: 'INVALID',
+            statusReason: REVALIDATION_INVALID_REASON,
+          },
+        ],
+      },
     })
+    expect(store.get('offer-1')).toMatchObject({ status: 'CANCELLED' })
   })
 
   it('rejects revalidation when Sigarra is unavailable with no writes', async () => {
