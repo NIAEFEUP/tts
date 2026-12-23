@@ -1,10 +1,11 @@
 import { node } from '@elysiajs/node'
-import { Elysia } from 'elysia'
+import { Elysia, t } from 'elysia'
 import { cors } from '@elysiajs/cors'
 import { pathToFileURL } from 'node:url'
 import { ENV } from 'varlock/env'
 import { errorHandler } from '@/interface/middleware/error-handler'
 import { loadAuthConfig } from '@/core/config/auth'
+import { apiDetail } from '@/interface/openapi/operation'
 import { openapiPlugin } from '@/interface/openapi/plugin'
 import { createApiRoutes } from '@/interface/routes/api.routes'
 import { createRepositories } from '@/infrastructure/database/repositories'
@@ -150,7 +151,10 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         studentPhotos,
       }),
     )
-    .get('/', () => ({ message: 'Hello from tts-be!' }))
+    .get('/', () => ({ message: 'Hello from tts-be!' }), {
+      response: { 200: t.Object({ message: t.String() }) },
+      detail: apiDetail({ tag: 'health', summary: 'Service greeting', operationId: 'getRoot', public: true }),
+    })
 }
 
 export type App = ReturnType<typeof createApp>
