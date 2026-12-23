@@ -296,24 +296,15 @@ const AdminUsersPanel = ({ page, setPage, searchInput, debouncedSearch, onSearch
 export const AdminUsersView = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') === 'atividade' ? 1 : 0
-  const searchParam = searchParams.get('search') ?? ''
   const page = parseListPage(searchParams.get('usersPage'))
-  const [searchInput, setSearchInput] = useState(searchParam)
-  const [debouncedSearch, setDebouncedSearch] = useState(searchParam)
-
-  useEffect(() => {
-    setSearchInput((current) => (current === searchParam ? current : searchParam))
-  }, [searchParam])
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
 
   const updateUsersParams = useCallback(
-    (updates: { search?: string; page?: number }) => {
+    (updates: { page?: number }) => {
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current)
-          if (updates.search !== undefined) {
-            if (updates.search) next.set('search', updates.search)
-            else next.delete('search')
-          }
           if (updates.page !== undefined) {
             if (updates.page <= 1) next.delete('usersPage')
             else next.set('usersPage', String(updates.page))
@@ -336,7 +327,7 @@ export const AdminUsersView = () => {
 
   const handleSearchChange = (value: string) => {
     setSearchInput(value)
-    updateUsersParams({ search: value, page: 1 })
+    updateUsersParams({ page: 1 })
   }
 
   const setListPage: Dispatch<SetStateAction<number>> = (next) => {
