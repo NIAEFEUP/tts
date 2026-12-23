@@ -102,7 +102,7 @@ export const ExchangePeriodTable: React.FC<ExchangePeriodTableProps> = ({
                       <Button onClick={onEditSubmit} size="sm" disabled={isLoading}>
                         <CheckIcon size="16" />
                       </Button>
-                      <Button onClick={onCancelEdit} variant="destructive" size="sm">
+                      <Button onClick={onCancelEdit} variant="destructive" size="sm" disabled={isLoading}>
                         <XIcon size="16" />
                       </Button>
                     </>
@@ -112,6 +112,7 @@ export const ExchangePeriodTable: React.FC<ExchangePeriodTableProps> = ({
                         onClick={() => onEditChange!(period.id, new Date(period.startsAt), new Date(period.endsAt))}
                         size="sm"
                         variant="ghost"
+                        disabled={isLoading}
                       >
                         <Edit2Icon className="h-4 w-4" />
                       </Button>
