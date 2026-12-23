@@ -141,6 +141,45 @@ describe('exchange accept routes', () => {
     })
   })
 
+  it('returns 200 unchanged on a retry after the caller already accepted, even when Sigarra is down', async () => {
+    const accepted = buildClaimedOffer()
+    accepted.cycle!.items[0]!.status = 'ACCEPTED'
+    accepted.cycle!.items[0]!.acceptedAt = ACCEPTED_AT
+    const { post } = acceptApp({
+      offers: [accepted],
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    const { status, body } = await post(ACCEPT_PATH)
+
+    expect(status).toBe(200)
+    expect(body).toMatchObject({
+      items: [
+        { userId: TEST_USER.id, status: 'ACCEPTED' },
+        { userId: CLAIMER.id, status: 'PENDING' },
+      ],
+    })
+  })
+
+  it('accepts after admin approval without rechecking stale Sigarra enrollments', async () => {
+    const treated = buildClaimedOffer()
+    treated.cycle!.adminState = 'TREATED'
+    const { post } = acceptApp({
+      offers: [treated],
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    expect((await post(ACCEPT_PATH)).status).toBe(200)
+  })
+
   it('rejects acceptance when Sigarra is unavailable with no writes', async () => {
     const { post, store } = acceptApp({
       offers: [buildClaimedOffer()],

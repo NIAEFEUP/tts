@@ -146,4 +146,46 @@ describe('accept exchange use case', () => {
     expect(await acceptExchange(OFFER_ID, CREATOR_ID, 'replaced-cycle')).toEqual({ kind: 'claim-changed' })
     expect(acceptCalls).toEqual([])
   })
+
+  it('skips Sigarra when the caller has no pending items left', async () => {
+    const offer = makeOffer()
+    offer.cycle!.items[0]!.status = 'ACCEPTED'
+    offer.cycle!.items[0]!.acceptedAt = NOW
+    let freshnessCalls = 0
+    const { acceptExchange } = createDeps({
+      offer,
+      verifyFreshEnrollments: async () => {
+        freshnessCalls++
+        return { kind: 'sigarra-unavailable', userId: CREATOR_ID }
+      },
+    })
+
+    expect((await acceptExchange(OFFER_ID, CREATOR_ID)).kind).toBe('ok')
+    expect(freshnessCalls).toBe(0)
+  })
+
+  it.each(['ACCEPTED', 'TREATED'] as const)('skips Sigarra when the cycle is already %s', async (state) => {
+    const offer = makeOffer()
+    if (state === 'ACCEPTED') offer.cycle!.status = 'ACCEPTED'
+    else offer.cycle!.adminState = 'TREATED'
+    let freshnessCalls = 0
+    const { acceptExchange } = createDeps({
+      offer,
+      verifyFreshEnrollments: async () => {
+        freshnessCalls++
+        return { kind: 'sigarra-unavailable', userId: CREATOR_ID }
+      },
+    })
+
+    expect((await acceptExchange(OFFER_ID, CREATOR_ID)).kind).toBe('ok')
+    expect(freshnessCalls).toBe(0)
+  })
+
+  it('still checks Sigarra for a pending acceptance', async () => {
+    const failure = { kind: 'exchange-enrollment-stale' as const, userId: CREATOR_ID, classId: 501 }
+    const { acceptExchange, acceptCalls } = createDeps({ verifyFreshEnrollments: async () => failure })
+
+    expect(await acceptExchange(OFFER_ID, CREATOR_ID)).toEqual(failure)
+    expect(acceptCalls).toEqual([])
+  })
 })

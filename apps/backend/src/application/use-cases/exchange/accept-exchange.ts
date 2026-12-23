@@ -38,10 +38,17 @@ export function createAcceptExchange(deps: {
     if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
     if (cycleId !== undefined && offer.cycle.id !== cycleId) return { kind: 'claim-changed' }
 
-    const fresh = await deps.verifyFreshEnrollments(
-      offer.cycle.items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
-    )
-    if (fresh.kind !== 'ok') return fresh
+    // A repeat acceptance and an acceptance after admin approval acknowledge
+    // consent already on file; they must not depend on the current Sigarra
+    // response or rewrite anything.
+    const hasPendingItems = offer.cycle.items.some((item) => item.userId === userId && item.status === 'PENDING')
+    const settled = offer.cycle.status === 'ACCEPTED' || offer.cycle.adminState === 'TREATED' || !hasPendingItems
+    if (!settled) {
+      const fresh = await deps.verifyFreshEnrollments(
+        offer.cycle.items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
+      )
+      if (fresh.kind !== 'ok') return fresh
+    }
 
     const outcome = await deps.exchanges.acceptCycle({ offerId, userId, cycleId: offer.cycle.id })
 
