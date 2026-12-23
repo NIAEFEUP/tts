@@ -31,6 +31,7 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import { ErrorCode, HttpError, VALIDATION_ERROR_MESSAGE, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { toFreshnessHttpError } from './exchange-freshness.errors'
 import { MAX_INT4, MIN_INT4, occurrenceIdsSchema } from '@/interface/validators/occurrence-ids.validator'
 import {
@@ -387,7 +388,11 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           ...pageQuerySchema,
         }),
         response: { 200: pageSchema(marketplaceOfferSchema), 401: 'ApiError', 422: 'ApiError' },
-        detail: { tags: ['exchanges'], summary: 'Browse marketplace offers' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Browse marketplace offers',
+          operationId: 'listMarketplaceOffers',
+        }),
       },
     )
     .post(
@@ -453,7 +458,11 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Create a direct exchange, or a marketplace or urgent offer' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Create a direct exchange, or a marketplace or urgent offer',
+          operationId: 'createExchange',
+        }),
       },
     )
     .get(
@@ -481,7 +490,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           403: 'ApiError',
           404: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Get one exchange offer' },
+        detail: apiDetail({ tag: 'exchanges', summary: 'Get one exchange offer', operationId: 'getExchange' }),
       },
     )
     .get(
@@ -518,7 +527,11 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           404: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'List compatible or conflicting offers' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'List compatible or conflicting offers',
+          operationId: 'listRelatedExchanges',
+        }),
       },
     )
     .put(
@@ -543,7 +556,11 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Update the message of an urgent offer' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Update the message of an urgent offer',
+          operationId: 'updateExchangeMessage',
+        }),
       },
     )
     .post(
@@ -578,7 +595,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Claim a marketplace offer' },
+        detail: apiDetail({ tag: 'exchanges', summary: 'Claim a marketplace offer', operationId: 'claimExchange' }),
       },
     )
     .delete(
@@ -602,7 +619,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Cancel an exchange offer' },
+        detail: apiDetail({ tag: 'exchanges', summary: 'Cancel an exchange offer', operationId: 'cancelExchange' }),
       },
     )
     .delete(
@@ -626,7 +643,11 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           409: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Withdraw the claim on an exchange offer' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Withdraw the claim on an exchange offer',
+          operationId: 'withdrawClaim',
+        }),
       },
     )
     .post(
@@ -658,7 +679,11 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Accept my side of a claimed exchange' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Accept my side of a claimed exchange',
+          operationId: 'acceptExchange',
+        }),
       },
     )
     .post(
@@ -701,6 +726,10 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Revalidate a claimed exchange against current enrollments' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Revalidate a claimed exchange against current enrollments',
+          operationId: 'revalidateExchange',
+        }),
       },
     )

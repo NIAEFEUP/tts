@@ -7,6 +7,7 @@ import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import { HttpError } from '@/interface/errors/errors'
 import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
 import { toFreshnessHttpError } from '@/interface/routes/exchange-freshness.errors'
 
 type ExchangeVerificationRoutesDeps = {
@@ -71,6 +72,11 @@ export const exchangeVerificationRoutes = ({ sync }: { sync: ScheduleSync }) =>
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Confirm participation using an email link' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Confirm participation using an email link',
+          operationId: 'verifyExchange',
+          public: true,
+        }),
       },
     )
