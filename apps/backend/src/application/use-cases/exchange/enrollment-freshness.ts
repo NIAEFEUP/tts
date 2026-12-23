@@ -1,0 +1,97 @@
+import type { ClassRepository } from '@/domain/ports/class.repository'
+import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+
+/** One participant and the classes they must still hold in Sigarra. */
+export type FreshEnrollmentCheck = {
+  userId: string
+  classIds: readonly number[]
+}
+
+/** Why the fresh Sigarra read could not confirm the expected enrollments. */
+export type EnrollmentFreshnessFailure =
+  | { kind: 'exchange-enrollment-stale'; userId: string; classId: number }
+  | { kind: 'schedule-classes-not-found'; userId: string; missing: ScheduleEnrollment[] }
+  | { kind: 'sigarra-unavailable'; userId: string }
+
+export type EnrollmentFreshnessResult = { kind: 'ok' } | EnrollmentFreshnessFailure
+
+export type VerifyFreshEnrollments = (checks: readonly FreshEnrollmentCheck[]) => Promise<EnrollmentFreshnessResult>
+
+type OccurrenceKey = { occurrenceId: number; occurrenceYear: number }
+
+const occurrenceKey = ({ occurrenceId, occurrenceYear }: OccurrenceKey) => `${occurrenceId}:${occurrenceYear}`
+
+/**
+ * Checks that each participant still holds the classes a swap expects them to
+ * give up, using a fresh Sigarra read rather than the stored enrollments.
+ *
+ * One Sigarra read is made per participant per action; repeated checks for the
+ * same participant are merged. A fresh assignment missing from the local
+ * catalog fails the check (`schedule-classes-not-found`) just like a refresh,
+ * because its local class id cannot be confirmed. Any fetch failure fails
+ * closed (`sigarra-unavailable`).
+ *
+ * Callers must run this before writing anything and abort on any non-`ok`
+ * outcome; the check never writes and never retries.
+ */
+export function createVerifyFreshEnrollments({
+  sync,
+  classes,
+}: {
+  sync: ScheduleSync
+  classes: Pick<ClassRepository, 'findByOccurrence'>
+}): VerifyFreshEnrollments {
+  return async function verifyFreshEnrollments(checks) {
+    const requiredByUser = new Map<string, Set<number>>()
+    for (const check of checks) {
+      let required = requiredByUser.get(check.userId)
+      if (!required) {
+        required = new Set()
+        requiredByUser.set(check.userId, required)
+      }
+      for (const classId of check.classIds) required.add(classId)
+    }
+
+    // Per-action cache: participants in the same occurrence share one catalog
+    // read, but a later action never sees an older snapshot.
+    const occurrenceClasses = new Map<string, Promise<Map<string, number>>>()
+    const loadOccurrence = (occurrence: OccurrenceKey): Promise<Map<string, number>> => {
+      const key = occurrenceKey(occurrence)
+      const cached = occurrenceClasses.get(key)
+      if (cached) return cached
+      const loaded = classes
+        .findByOccurrence(occurrence.occurrenceId, occurrence.occurrenceYear)
+        .then((rows) => new Map(rows.map((row) => [row.name, row.id])))
+      occurrenceClasses.set(key, loaded)
+      return loaded
+    }
+
+    for (const [userId, required] of requiredByUser) {
+      if (required.size === 0) continue
+
+      let fresh: ScheduleEnrollment[]
+      try {
+        fresh = await sync.fetchEnrollments(userId)
+      } catch {
+        return { kind: 'sigarra-unavailable', userId }
+      }
+
+      const freshClassIds = new Set<number>()
+      const missing: ScheduleEnrollment[] = []
+      for (const assignment of fresh) {
+        const classesByName = await loadOccurrence(assignment)
+        const classId = classesByName.get(assignment.className)
+        if (classId === undefined) missing.push(assignment)
+        else freshClassIds.add(classId)
+      }
+
+      if (missing.length > 0) return { kind: 'schedule-classes-not-found', userId, missing }
+
+      for (const classId of required) {
+        if (!freshClassIds.has(classId)) return { kind: 'exchange-enrollment-stale', userId, classId }
+      }
+    }
+
+    return { kind: 'ok' }
+  }
+}
