@@ -4,7 +4,8 @@ import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { classWithSlotsSchema, enrolledStudentSchema } from './users/schemas'
 
@@ -26,7 +27,7 @@ export type ClassRoutesDeps = {
 export const classRoutes = ({ sessions }: ClassRoutesDeps) =>
   new Elysia<'/v1/classes', ClassDependencies>({ prefix: '/v1/classes' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/:id',
       async ({ repositories, params }) => {
@@ -44,7 +45,7 @@ export const classRoutes = ({ sessions }: ClassRoutesDeps) =>
       {
         response: { 200: classWithSlotsSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['classes'], summary: 'Get one class' },
+        detail: apiDetail({ tag: 'classes', summary: 'Get one class', operationId: 'getClass' }),
       },
     )
     .get(
@@ -61,6 +62,10 @@ export const classRoutes = ({ sessions }: ClassRoutesDeps) =>
       {
         response: { 200: t.Array(enrolledStudentSchema), 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
-        detail: { tags: ['classes'], summary: 'List students enrolled in a class' },
+        detail: apiDetail({
+          tag: 'classes',
+          summary: 'List students enrolled in a class',
+          operationId: 'listClassStudents',
+        }),
       },
     )

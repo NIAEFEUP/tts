@@ -3,7 +3,8 @@ import { Elysia, t } from 'elysia'
 import type { ExchangeRepository, ExchangeRequest } from '@/domain/ports/exchange.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { apiDetail } from '@/interface/openapi/operation'
+import { openApiModels } from '@/interface/openapi/models'
 import { httpError } from '@/interface/errors/errors'
 import {
   exchangeCycleSchema,
@@ -53,7 +54,7 @@ function serializeExchange(exchange: ExchangeRequest) {
 export const myExchangesRoutes = (sessions: SessionRepository) =>
   new Elysia<'/v1/users/me', ExchangeRoutesDeps>({ prefix: '/v1/users/me' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/exchanges',
       async ({ user, query, repositories }) => {
@@ -76,6 +77,10 @@ export const myExchangesRoutes = (sessions: SessionRepository) =>
           ...pageQuerySchema,
         }),
         response: { 200: pageSchema(exchangeRequestSchema), 401: 'ApiError' },
-        detail: { tags: ['users'], summary: 'List my exchange requests' },
+        detail: apiDetail({
+          tag: 'me',
+          summary: 'List my exchange requests',
+          operationId: 'listMyExchangeRequests',
+        }),
       },
     )

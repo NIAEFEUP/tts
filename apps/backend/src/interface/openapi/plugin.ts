@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 import { openapi } from '@elysia/openapi'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { openApiDocumentation } from './config'
 
 /** The slice of the generated document the sanitizer below touches. */
 type OpenApiDocument = {
@@ -46,31 +47,16 @@ function withoutVoidContent(document: OpenApiDocument): OpenApiDocument {
  * route definition — this plugin only wires up the documentation config.
  */
 export const openapiPlugin = new Elysia({ name: 'openapi' })
-  .model({ ApiError: apiError })
+  .model(openApiModels)
   .onAfterHandle(({ response }) => {
     // The Scalar page is a `Response`; only the spec route returns a document.
     if (isOpenApiDocument(response)) return withoutVoidContent(response)
   })
   .use(
     openapi({
-      documentation: {
-        info: {
-          title: 'TTS API',
-          version: '1.0.0',
-          description: 'Course exchange platform API',
-        },
-        tags: [
-          { name: 'health', description: 'Health check endpoints' },
-          { name: 'auth', description: 'Authentication and session endpoints' },
-          { name: 'auth-compat', description: 'Legacy auth routes for the un-migrated frontend' },
-          { name: 'faculties', description: 'Faculty catalog' },
-          { name: 'courses', description: 'Course catalog' },
-          { name: 'course-units', description: 'Abstract course unit catalog' },
-          { name: 'occurrences', description: 'Concrete occurrences of a course unit' },
-          { name: 'users', description: 'Current-user and planner endpoints' },
-          { name: 'enrollment-requests', description: 'Student enrollment and drop requests' },
-          { name: 'students', description: 'Student lookup endpoints' },
-        ],
+      scalar: {
+        theme: 'elysiajs',
       },
+      documentation: openApiDocumentation,
     }),
   )

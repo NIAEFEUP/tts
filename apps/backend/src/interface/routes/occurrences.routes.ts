@@ -26,7 +26,8 @@ import { createGetExchangeMetadata } from '@/application/use-cases/exchange/get-
 import type { EnsureOccurrenceClasses } from '@/application/use-cases/catalog/ensure-occurrence-classes'
 
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { occurrenceIdsQuerySchema, parseOccurrenceIds } from '@/interface/validators/occurrence-ids.validator'
 import {
   createExchangePeriodSchema,
@@ -190,7 +191,7 @@ export const occurrenceRoutes = ({
     // names per-instance, so it must be registered here too — the app-level
     // registration in `openapiPlugin` is only visible when `use()`d as a parent
     // (and it is skipped entirely in production).
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .get(
       '/hashes',
       async ({ repositories, query }) => {
@@ -206,7 +207,11 @@ export const occurrenceRoutes = ({
           401: 'ApiError',
           422: 'ApiError',
         },
-        detail: { tags: ['occurrences'], summary: 'List hashes for occurrence IDs' },
+        detail: apiDetail({
+          tag: 'occurrences',
+          summary: 'List hashes for occurrence IDs',
+          operationId: 'listOccurrenceHashes',
+        }),
       },
     )
     // GET /v1/occurrences/587177?year=2025
@@ -227,7 +232,7 @@ export const occurrenceRoutes = ({
         response: { 200: occurrenceWithUnitSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
-        detail: { tags: ['occurrences'], summary: 'Get one occurrence' },
+        detail: apiDetail({ tag: 'occurrences', summary: 'Get one occurrence', operationId: 'getOccurrence' }),
       },
     )
     // GET /v1/occurrences/587177/periods?year=2025
@@ -252,7 +257,11 @@ export const occurrenceRoutes = ({
         response: { 200: t.Array(exchangePeriodSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
-        detail: { tags: ['occurrences'], summary: 'List exchange periods' },
+        detail: apiDetail({
+          tag: 'exchange-periods',
+          summary: 'List exchange periods',
+          operationId: 'listOccurrencePeriods',
+        }),
       },
     )
     .get(
@@ -299,7 +308,11 @@ export const occurrenceRoutes = ({
         response: { 200: occurrenceWithClassesSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
-        detail: { tags: ['occurrences'], summary: 'Get occurrence with classes' },
+        detail: apiDetail({
+          tag: 'occurrences',
+          summary: 'Get occurrence with classes',
+          operationId: 'getOccurrenceWithClasses',
+        }),
       },
     )
     // GET /v1/occurrences/587177/students?year=2025
@@ -325,7 +338,11 @@ export const occurrenceRoutes = ({
         response: { 200: t.Array(occurrenceStudentSchema), 401: 'ApiError', 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
-        detail: { tags: ['occurrences'], summary: 'List students enrolled in the occurrence' },
+        detail: apiDetail({
+          tag: 'occurrences',
+          summary: 'List students enrolled in the occurrence',
+          operationId: 'listOccurrenceStudents',
+        }),
       },
     )
     .post(
@@ -370,7 +387,11 @@ export const occurrenceRoutes = ({
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['occurrences'], summary: 'Create an exchange period' },
+        detail: apiDetail({
+          tag: 'exchange-periods',
+          summary: 'Create an exchange period',
+          operationId: 'createOccurrencePeriod',
+        }),
       },
     )
     .put(
@@ -417,7 +438,11 @@ export const occurrenceRoutes = ({
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['occurrences'], summary: 'Update an exchange period' },
+        detail: apiDetail({
+          tag: 'exchange-periods',
+          summary: 'Update an exchange period',
+          operationId: 'updateOccurrencePeriod',
+        }),
       },
     )
     .delete(
@@ -460,7 +485,11 @@ export const occurrenceRoutes = ({
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['occurrences'], summary: 'Delete an exchange period' },
+        detail: apiDetail({
+          tag: 'exchange-periods',
+          summary: 'Delete an exchange period',
+          operationId: 'deleteOccurrencePeriod',
+        }),
       },
     )
     .get(
@@ -475,7 +504,11 @@ export const occurrenceRoutes = ({
         response: { 200: t.Array(slotDetailsSchema), 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
-        detail: { tags: ['occurrences'], summary: 'List occurrence schedule slots' },
+        detail: apiDetail({
+          tag: 'occurrences',
+          summary: 'List occurrence schedule slots',
+          operationId: 'listOccurrenceSlots',
+        }),
       },
     )
     // GET /v1/occurrences/587177/exchange-metadata?year=2025
@@ -503,6 +536,10 @@ export const occurrenceRoutes = ({
         response: { 200: exchangeMetadataSchema, 404: 'ApiError' },
         params: t.Object({ id: t.Integer() }),
         query: t.Object({ year: t.Integer() }),
-        detail: { tags: ['occurrences'], summary: 'Get exchange request card metadata' },
+        detail: apiDetail({
+          tag: 'occurrences',
+          summary: 'Get exchange request card metadata',
+          operationId: 'getOccurrenceExchangeMetadata',
+        }),
       },
     )

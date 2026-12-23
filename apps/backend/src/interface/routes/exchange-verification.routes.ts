@@ -6,7 +6,8 @@ import type { ClassRepository } from '@/domain/ports/class.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import { HttpError } from '@/interface/errors/errors'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { toFreshnessHttpError } from '@/interface/routes/exchange-freshness.errors'
 
 type ExchangeVerificationRoutesDeps = {
@@ -25,7 +26,7 @@ export const exchangeVerificationRoutes = ({ sync }: { sync: ScheduleSync }) =>
   new Elysia<'/v1/exchanges', ExchangeVerificationRoutesDeps>({
     prefix: '/v1/exchanges',
   })
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .post(
       '/verify',
       async ({ body, repositories, set }) => {
@@ -71,6 +72,11 @@ export const exchangeVerificationRoutes = ({ sync }: { sync: ScheduleSync }) =>
           422: 'ApiError',
           503: 'ApiError',
         },
-        detail: { tags: ['exchanges'], summary: 'Confirm participation using an email link' },
+        detail: apiDetail({
+          tag: 'exchanges',
+          summary: 'Confirm participation using an email link',
+          operationId: 'verifyExchange',
+          public: true,
+        }),
       },
     )
