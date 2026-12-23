@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
-import { ACTIVITY_LOAD_ERROR_MESSAGE, type AdminChangeKind } from '../../../api/services/adminService'
+import {
+  ACTIVITY_LOAD_ERROR_MESSAGE,
+  type AdminChangeAction,
+  type AdminChangeKind,
+} from '../../../api/services/adminService'
 import studentInfoService from '../../../api/services/studentInfo'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
 import useAdminChanges from '../../../hooks/admin/useAdminChanges'
@@ -23,17 +27,25 @@ const KIND_FILTERS = [
   { value: 'scopes', label: 'Escopos' },
 ] as const
 
-type ActivityFilter = (typeof KIND_FILTERS)[number]['value']
+const ACTION_FILTERS = [
+  { value: 'grant', label: 'Concessões' },
+  { value: 'revoke', label: 'Revogações' },
+] as const
+
+type ActivityFilter = (typeof KIND_FILTERS)[number]['value'] | (typeof ACTION_FILTERS)[number]['value']
 
 const FILTER_TRIGGER_LABELS: Record<ActivityFilter, string> = {
   all: 'Todas',
   role: 'Funções',
   scopes: 'Escopos',
+  grant: 'Concessões',
+  revoke: 'Revogações',
 }
 
 const REFRESH_INDICATOR_DELAY_MS = 200
 
-const parseFilter = (value: string | null): ActivityFilter => (value === 'role' || value === 'scopes' ? value : 'all')
+const parseFilter = (value: string | null): ActivityFilter =>
+  value === 'role' || value === 'scopes' || value === 'grant' || value === 'revoke' ? value : 'all'
 
 const parsePage = (value: string | null) => {
   const parsed = Number(value)
@@ -83,13 +95,20 @@ export const AdminActivityView = () => {
   )
 
   const selectedKinds: AdminChangeKind[] | undefined =
-    filter === 'role' ? ['ROLE'] : filter === 'scopes' ? ['COURSE_SCOPE', 'OCCURRENCE_SCOPE'] : undefined
+    filter === 'role'
+      ? ['ROLE']
+      : filter === 'scopes' || filter === 'grant' || filter === 'revoke'
+        ? ['COURSE_SCOPE', 'OCCURRENCE_SCOPE']
+        : undefined
+  const selectedAction: AdminChangeAction | undefined =
+    filter === 'grant' ? 'GRANT' : filter === 'revoke' ? 'REVOKE' : undefined
   const hasActiveFilters = filter !== 'all'
 
   const { changes, total, totalPages, hasData, error, loading, isValidating, mutate } = useAdminChanges({
     page,
     pageSize: PAGE_SIZE,
     kind: selectedKinds,
+    action: selectedAction,
   })
   const showRefreshing = useDelayedFlag(isValidating && hasData, REFRESH_INDICATOR_DELAY_MS)
   const showCount = !loading && hasData
@@ -148,6 +167,24 @@ export const AdminActivityView = () => {
             <Menu.Section>
               <Menu.Heading>Tipo</Menu.Heading>
               {KIND_FILTERS.map((option) => {
+                const selected = filter === option.value
+                return (
+                  <Menu.Item
+                    key={option.value}
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    className="py-2.5 sm:py-1.5"
+                    onSelect={() => handleFilterChange(option.value)}
+                  >
+                    {option.label}
+                    {selected && <Check className="ml-auto size-4" aria-hidden="true" />}
+                  </Menu.Item>
+                )
+              })}
+            </Menu.Section>
+            <Menu.Section>
+              <Menu.Heading>Ação em escopos</Menu.Heading>
+              {ACTION_FILTERS.map((option) => {
                 const selected = filter === option.value
                 return (
                   <Menu.Item
