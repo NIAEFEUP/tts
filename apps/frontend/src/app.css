@@ -18,6 +18,7 @@
 
   --color-foreground: light-dark(oklch(0% 0 0), oklch(95% 0 0));
   --color-foreground-secondary: light-dark(oklch(65% 0 0), oklch(53% 0 0));
+  --color-muted-foreground: light-dark(oklch(47% 0 0), oklch(70% 0 0));
 
   --color-accent: var(--color-foreground);
   /* Foreground at the end means it is used on top of the accent color */
@@ -34,6 +35,12 @@
   --color-warning: oklch(79.5% 0.184 86.047);
   --color-success: oklch(69.6% 0.17 162.48);
   --color-info: oklch(62.3% 0.214 259.815);
+
+  /* Semantic text tones that stay AA-readable on /10 badge and alert surfaces. */
+  --color-error-strong: color-mix(in oklab, var(--color-error), var(--color-foreground) 25%);
+  --color-warning-strong: color-mix(in oklab, var(--color-warning), var(--color-foreground) 35%);
+  --color-success-strong: color-mix(in oklab, var(--color-success), var(--color-foreground) 25%);
+  --color-info-strong: color-mix(in oklab, var(--color-info), var(--color-foreground) 25%);
 
   /* Border radius — --radius is the dial; --radius-bump compensates squircles in supporting browsers (see @supports below) */
   --radius: 0.125rem;

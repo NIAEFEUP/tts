@@ -1,5 +1,5 @@
 import { client } from '@/api/client'
-import { edenErrorMessage } from '../errors'
+import { edenErrorMessage, readEdenError } from '../errors'
 
 type AdminCourse = NonNullable<Awaited<ReturnType<typeof client.v1.admin.courses.get>>['data']>[number]
 type AdminOccurrence = NonNullable<Awaited<ReturnType<typeof client.v1.admin.occurrences.get>>['data']>[number]
@@ -10,6 +10,10 @@ type AdminRole = AdminUser['role']
 type AdminUserScopes = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.admin.users>['scopes']['get']>>['data']
 >
+type AdminChangePage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.changes.get>>['data']>
+type AdminChange = AdminChangePage['changes'][number]
+type AdminChangeKind = AdminChange['kind']
+type AdminChangeAction = Extract<AdminChange, { kind: 'COURSE_SCOPE' }>['action']
 type AdminExchangePage = NonNullable<Awaited<ReturnType<typeof client.v1.admin.exchanges.get>>['data']>
 type AdminExchangeListItem = AdminExchangePage['requests'][number]
 type AdminExchangeCycleSummary = NonNullable<AdminExchangeListItem['cycle']>
@@ -41,6 +45,27 @@ const SCOPE_ERROR_MESSAGES: Record<string, string> = {
   'course-not-found': 'O curso selecionado já não existe.',
   'occurrence-not-found': 'A unidade curricular selecionada já não existe.',
 }
+
+const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
+  forbidden: 'Não tem permissão para ver a atividade.',
+  'validation-error': 'Os filtros de atividade não são válidos.',
+}
+
+export const ACTIVITY_LOAD_ERROR_MESSAGE = 'Erro ao carregar a atividade.'
+
+export class ActivityAuthorizationError extends Error {
+  readonly code: 'unauthorized' | 'forbidden'
+
+  constructor(code: 'unauthorized' | 'forbidden', message: string) {
+    super(message)
+    this.name = 'ActivityAuthorizationError'
+    this.code = code
+  }
+}
+
+export const isActivityAuthorizationError = (error: unknown): error is ActivityAuthorizationError =>
+  error instanceof ActivityAuthorizationError
 
 const ADMIN_EXCHANGE_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
@@ -194,6 +219,44 @@ const listUsers = async ({
   })
 
   if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar utilizadores.', USER_ERROR_MESSAGES))
+  return data
+}
+
+/** Global audit trail across users — `GET /v1/admin/changes`. */
+const listAllChanges = async ({
+  page,
+  pageSize,
+  userId,
+  changedById,
+  kind,
+  action,
+}: {
+  page: number
+  pageSize: number
+  userId?: string
+  changedById?: string
+  kind?: AdminChangeKind[]
+  action?: AdminChangeAction
+}): Promise<AdminChangePage> => {
+  const { data, error } = await client.v1.admin.changes.get({
+    query: {
+      page,
+      page_size: pageSize,
+      ...(userId ? { userId } : {}),
+      ...(changedById ? { changedById } : {}),
+      ...(kind?.length ? { kind: kind.join(',') } : {}),
+      ...(action ? { action } : {}),
+    },
+  })
+
+  if (error) {
+    const message = edenErrorMessage(error, ACTIVITY_LOAD_ERROR_MESSAGE, ACTIVITY_ERROR_MESSAGES)
+    const code = readEdenError(error)?.code
+    if (code === 'unauthorized' || code === 'forbidden') {
+      throw new ActivityAuthorizationError(code, message)
+    }
+    throw new Error(message)
+  }
   return data
 }
 
@@ -359,6 +422,7 @@ const adminService = {
   decideExchange,
   assignUrgentExchange,
   listUsers,
+  listAllChanges,
   changeUserRole,
   getUserScopes,
   grantCourseScope,
@@ -369,6 +433,10 @@ const adminService = {
 }
 
 export type {
+  AdminChange,
+  AdminChangeAction,
+  AdminChangeKind,
+  AdminChangePage,
   AdminCourse,
   AdminExchangeAction,
   AdminExchangeCycleSummary,

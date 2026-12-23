@@ -233,9 +233,9 @@ export const AdminExchangeCourseUnitSettings = () => {
           </CardHeader>
           <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto">
             {occurrencesLoading && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner size="sm" /> A carregar cadeiras…
-              </p>
+              <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner size="sm" aria-hidden="true" /> A carregar cadeiras…
+              </div>
             )}
             {occurrencesError && <p className="text-sm text-red-600">Erro ao carregar as cadeiras.</p>}
             {!occurrencesLoading && !occurrencesError && occurrences.length === 0 && (
