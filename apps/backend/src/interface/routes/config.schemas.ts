@@ -23,6 +23,7 @@ export const termCatalogSchema = t.Object({
   semester: t.Union([t.Literal(1), t.Literal(2)]),
   courses: t.Integer(),
   occurrences: t.Integer(),
+  classesSynced: t.Integer(),
 })
 
 export const adminActiveTermSchema = t.Object({

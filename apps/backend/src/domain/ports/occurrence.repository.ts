@@ -59,6 +59,8 @@ export type TermReadiness = {
   courses: number
   /** Total occurrences in the catalog for the term. */
   occurrences: number
+  /** Occurrences with a non-null classesSyncedAt (classes/schedule already synced). */
+  classesSynced: number
 }
 
 /**

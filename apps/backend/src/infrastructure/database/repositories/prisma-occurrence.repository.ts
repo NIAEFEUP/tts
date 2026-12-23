@@ -111,10 +111,14 @@ export function createOccurrenceRepository({ db }: { db: Db }): OccurrenceReposi
       const rows = await db.orm.public.Occurrence.where((occurrence) =>
         and(occurrence.year.eq(year), occurrence.semester.eq(semester)),
       )
-        .select('courseId')
+        .select('courseId', 'classesSyncedAt')
         .all()
 
-      return { courses: new Set(rows.map((row) => row.courseId)).size, occurrences: rows.length }
+      return {
+        courses: new Set(rows.map((row) => row.courseId)).size,
+        occurrences: rows.length,
+        classesSynced: rows.filter((row) => row.classesSyncedAt !== null).length,
+      }
     },
   }
 }

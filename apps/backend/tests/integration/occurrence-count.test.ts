@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'bun:test'
 import { and } from '@prisma/orm-postgres/orm-client'
+import { Temporal } from 'temporal-polyfill'
 
 import { db } from '@/infrastructure/database/prisma'
 import { createOccurrenceRepository } from '@/infrastructure/database/repositories/prisma-occurrence.repository'
@@ -59,12 +60,12 @@ describeDb('occurrence countForTerm against the database', () => {
         semester: 1,
         ects: 6,
         url: `https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=${id}`,
-        classesSyncedAt: null,
+        classesSyncedAt: index === 0 ? Temporal.Now.instant() : null,
       })),
     )
 
-    expect(await occurrences.countForTerm(TEST_YEAR, 1)).toEqual({ courses: 2, occurrences: 3 })
-    expect(await occurrences.countForTerm(TEST_YEAR, 2)).toEqual({ courses: 0, occurrences: 0 })
-    expect(await occurrences.countForTerm(1899, 1)).toEqual({ courses: 0, occurrences: 0 })
+    expect(await occurrences.countForTerm(TEST_YEAR, 1)).toEqual({ courses: 2, occurrences: 3, classesSynced: 1 })
+    expect(await occurrences.countForTerm(TEST_YEAR, 2)).toEqual({ courses: 0, occurrences: 0, classesSynced: 0 })
+    expect(await occurrences.countForTerm(1899, 1)).toEqual({ courses: 0, occurrences: 0, classesSynced: 0 })
   })
 })

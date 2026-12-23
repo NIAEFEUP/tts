@@ -73,12 +73,12 @@ The active term is an admin-controlled `Setting` row, not an env var: changing
 it takes effect without a redeploy (and without a frontend rebuild). The
 schedule sync reads the same row, so both agree on `{ year, semester }`.
 
-| Method | Path                                    | Auth    | Purpose                                                                                                                                                                                                  |
-| ------ | --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/v1/config`                            | public  | The active term: `{ "activeTerm": { "year": 2026, "semester": 1 } }`                                                                                                                                     |
-| `GET`  | `/v1/admin/config/term`                 | `admin` | Active term plus catalog coverage for the active term (or `?year=&semester=` to preview another): `{ "activeTerm": {...}, "catalog": { "year": 2026, "semester": 1, "courses": 3, "occurrences": 42 } }` |
-| `PUT`  | `/v1/admin/config/term`                 | `admin` | Set `{ "year": 2026, "semester": 2 }` (year 2000 to 2100, semester 1 or 2); records the admin as updater; returns `{ "activeTerm": {...} }`                                                              |
-| `POST` | `/v1/admin/config/term/schedules/check` | `admin` | Checks via Sigarra calendar API whether occurrences in `{ year, semester }` have a published schedule: `{ year, semester, total, withSchedule, withoutSchedule, failed }`                                |
+| Method | Path                                    | Auth    | Purpose                                                                                                                                                                                                                       |
+| ------ | --------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/v1/config`                            | public  | The active term: `{ "activeTerm": { "year": 2026, "semester": 1 } }`                                                                                                                                                          |
+| `GET`  | `/v1/admin/config/term`                 | `admin` | Active term plus catalog coverage for the active term (or `?year=&semester=` to preview another): `{ "activeTerm": {...}, "catalog": { "year": 2026, "semester": 1, "courses": 3, "occurrences": 42, "classesSynced": 17 } }` |
+| `PUT`  | `/v1/admin/config/term`                 | `admin` | Set `{ "year": 2026, "semester": 2 }` (year 2000 to 2100, semester 1 or 2); records the admin as updater; returns `{ "activeTerm": {...} }`                                                                                   |
+| `POST` | `/v1/admin/config/term/schedules/check` | `admin` | Checks via Sigarra calendar API whether occurrences in `{ year, semester }` have a published schedule: `{ year, semester, total, withSchedule, withoutSchedule, failed }`                                                     |
 
 `GET /v1/config` is unauthenticated (like `/health`) because the frontend reads
 it before requesting catalog data. Invalid bodies on the `PUT` answer

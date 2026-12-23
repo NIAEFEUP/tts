@@ -31,8 +31,8 @@ describe('admin config routes', () => {
       ...createFakeOccurrenceRepository(),
       async countForTerm(year, semester) {
         return year === ACTIVE_TERM.year && semester === ACTIVE_TERM.semester
-          ? { courses: 3, occurrences: 42 }
-          : { courses: 2, occurrences: 10 }
+          ? { courses: 3, occurrences: 42, classesSynced: 17 }
+          : { courses: 2, occurrences: 10, classesSynced: 4 }
       },
     }
     const { get } = createCatalogApp({ user: ADMIN, occurrenceRepository: occurrences })
@@ -42,7 +42,13 @@ describe('admin config routes', () => {
     expect(status).toBe(200)
     expect(body).toEqual({
       activeTerm: ACTIVE_TERM,
-      catalog: { year: ACTIVE_TERM.year, semester: ACTIVE_TERM.semester, courses: 3, occurrences: 42 },
+      catalog: {
+        year: ACTIVE_TERM.year,
+        semester: ACTIVE_TERM.semester,
+        courses: 3,
+        occurrences: 42,
+        classesSynced: 17,
+      },
     })
   })
 
@@ -50,7 +56,9 @@ describe('admin config routes', () => {
     const occurrences: OccurrenceRepository = {
       ...createFakeOccurrenceRepository(),
       async countForTerm(year, semester) {
-        return year === 2026 && semester === 2 ? { courses: 2, occurrences: 10 } : { courses: 3, occurrences: 42 }
+        return year === 2026 && semester === 2
+          ? { courses: 2, occurrences: 10, classesSynced: 4 }
+          : { courses: 3, occurrences: 42, classesSynced: 17 }
       },
     }
     const settingsRepository = createFakeSettingsRepository()
@@ -61,7 +69,7 @@ describe('admin config routes', () => {
     expect(status).toBe(200)
     expect(body).toEqual({
       activeTerm: ACTIVE_TERM,
-      catalog: { year: 2026, semester: 2, courses: 2, occurrences: 10 },
+      catalog: { year: 2026, semester: 2, courses: 2, occurrences: 10, classesSynced: 4 },
     })
     expect(settingsRepository.store.get('activeTerm')?.value).toBe(JSON.stringify(ACTIVE_TERM))
   })

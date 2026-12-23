@@ -525,7 +525,11 @@ export function createFakeOccurrenceRepository({
 
     async countForTerm(year, semester) {
       const matching = occurrences.filter((occurrence) => occurrence.year === year && occurrence.semester === semester)
-      return { courses: new Set(matching.map((occurrence) => occurrence.courseId)).size, occurrences: matching.length }
+      return {
+        courses: new Set(matching.map((occurrence) => occurrence.courseId)).size,
+        occurrences: matching.length,
+        classesSynced: 0,
+      }
     },
   }
 }
