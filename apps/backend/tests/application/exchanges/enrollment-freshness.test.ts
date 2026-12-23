@@ -136,6 +136,33 @@ describe('verify fresh enrollments use case', () => {
     })
   })
 
+  it('treats unusable assignment identifiers as Sigarra unavailable, not missing catalog classes', async () => {
+    for (const unusable of [
+      { occurrenceId: 0, occurrenceYear: 2025, className: '2LEIC01' },
+      { occurrenceId: 587177, occurrenceYear: 0, className: '2LEIC01' },
+      { occurrenceId: 587177, occurrenceYear: 2025, className: '   ' },
+    ]) {
+      let classLookups = 0
+      const sync: ScheduleSync = { fetchEnrollments: async () => [unusable] }
+      const classes: Pick<ClassRepository, 'findByOccurrence'> = {
+        findByOccurrence: async () => {
+          classLookups++
+          return CLASSES.filter(
+            (classRow) =>
+              classRow.occurrenceId === unusable.occurrenceId && classRow.occurrenceYear === unusable.occurrenceYear,
+          )
+        },
+      }
+      const verifyFreshEnrollments = createVerifyFreshEnrollments({ sync, classes })
+
+      expect(await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])).toEqual({
+        kind: 'sigarra-unavailable',
+        userId: STUDENT_A,
+      })
+      expect(classLookups).toBe(0)
+    }
+  })
+
   it('fails closed when Sigarra is unavailable', async () => {
     const { verifyFreshEnrollments } = createDeps({
       fetchEnrollments: async () => {

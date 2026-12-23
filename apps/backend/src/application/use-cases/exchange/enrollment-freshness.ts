@@ -21,6 +21,14 @@ type OccurrenceKey = { occurrenceId: number; occurrenceYear: number }
 
 const occurrenceKey = ({ occurrenceId, occurrenceYear }: OccurrenceKey) => `${occurrenceId}:${occurrenceYear}`
 
+const isUsableAssignment = (assignment: ScheduleEnrollment): boolean =>
+  Number.isInteger(assignment.occurrenceId) &&
+  assignment.occurrenceId > 0 &&
+  Number.isInteger(assignment.occurrenceYear) &&
+  assignment.occurrenceYear > 0 &&
+  typeof assignment.className === 'string' &&
+  assignment.className.trim() !== ''
+
 /**
  * Checks that each participant still holds the classes a swap expects them to
  * give up, using a fresh Sigarra read rather than the stored enrollments.
@@ -75,6 +83,10 @@ export function createVerifyFreshEnrollments({
       } catch {
         return { kind: 'sigarra-unavailable', userId }
       }
+
+      // Malformed upstream rows (e.g. `ocorrencia_id: null` coerced to 0) are
+      // an unusable Sigarra response, not a catalog mismatch.
+      if (!fresh.every(isUsableAssignment)) return { kind: 'sigarra-unavailable', userId }
 
       const freshClassIds = new Set<number>()
       const missing: ScheduleEnrollment[] = []
