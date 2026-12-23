@@ -257,6 +257,24 @@ SELECT count(*) FROM "ScheduleSlot";
 SELECT count(*) FROM "SlotClass";
 ```
 
+## Runtime settings (`Setting`)
+
+The `Setting` table is a key/value store for configuration an admin changes at
+runtime, so it does not live in the environment (which needs a redeploy, and for
+`VITE_*` a frontend rebuild). Columns: `key` (PK), `value` (JSON text, validated
+by the application layer), `updatedAt` (database timestamp of the last write)
+and `updatedBy` (`User.id` of the admin who wrote it, or `NULL` for seeded
+writes).
+
+The only key today is `activeTerm`, holding `{"year": 2026, "semester": 1}`:
+the first year of the academic year and the semester (1 or 2). The migration
+that creates the table seeds it with `2026`/`1`; `db:seed` and `db:seed:demo`
+re-seed it to the demo catalog's term. Year and semester are stored in one value
+so they always change atomically. There is no clock derivation: the stored term
+drives `GET /v1/config`, the admin term endpoints and the Sigarra schedule sync,
+so they cannot disagree. Update it through `PUT /v1/admin/config/term` (which
+records the acting admin) rather than hand-editing the row.
+
 ## Migration mental model
 
 Prisma 8's migration graph is a set of **edges** between contract hashes — there is no implicit

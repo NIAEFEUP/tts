@@ -63,6 +63,27 @@ Every failing response is `{ error, code }`: `error` is written for the caller, 
 - **`Occurrence`** is the concrete per-course, per-year, per-semester instance (e.g. _“BD in LEIC, 2025/26, 1st semester”_). It owns `Class`, `ExchangePeriod`, exchange offers and items, `EnrollmentRequestOption`, `AdminOccurrence`.
 - `Occurrence` PK is `(id, year)` because Sigarra reuses the same occurrence id across academic years. Uniqueness is per `(courseUnitId, year, courseId, semester)`: a unit taught in both semesters has one occurrence per semester, so two occurrences for one unit/year are legal, but not two in the same semester.
 - **`PlannerState`** stores the user’s planner choices and timetable drafts per academic year.
+- **`Setting`** is a small key/value store for configuration changed at runtime. The `activeTerm` key holds `{ "year": 2026, "semester": 1 }`, the academic term the API and the schedule sync serve. It is manual (no clock derivation), so it can switch only after the new term's catalog is ingested and classes are synced.
+
+---
+
+## Runtime configuration (active term)
+
+The active term is an admin-controlled `Setting` row, not an env var: changing
+it takes effect without a redeploy (and without a frontend rebuild). The
+schedule sync reads the same row, so both agree on `{ year, semester }`.
+
+| Method | Path                                    | Auth    | Purpose                                                                                                                                                                                                  |
+| ------ | --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/v1/config`                            | public  | The active term: `{ "activeTerm": { "year": 2026, "semester": 1 } }`                                                                                                                                     |
+| `GET`  | `/v1/admin/config/term`                 | `admin` | Active term plus catalog coverage for the active term (or `?year=&semester=` to preview another): `{ "activeTerm": {...}, "catalog": { "year": 2026, "semester": 1, "courses": 3, "occurrences": 42 } }` |
+| `PUT`  | `/v1/admin/config/term`                 | `admin` | Set `{ "year": 2026, "semester": 2 }` (year 2000 to 2100, semester 1 or 2); records the admin as updater; returns `{ "activeTerm": {...} }`                                                              |
+| `POST` | `/v1/admin/config/term/schedules/check` | `admin` | Checks via Sigarra calendar API whether occurrences in `{ year, semester }` have a published schedule: `{ year, semester, total, withSchedule, withoutSchedule, failed }`                                |
+
+`GET /v1/config` is unauthenticated (like `/health`) because the frontend reads
+it before requesting catalog data. Invalid bodies on the `PUT` answer
+`422 validation-error`; anonymous callers answer `401 unauthorized` and a
+signed-in `USER` answers `403 forbidden`.
 
 ---
 
