@@ -176,6 +176,7 @@ const App = () => {
               <Route path="admin" key="page-admin" element={<AdminPage page="pedidos" />} />
               <Route path="admin/vacancies" key="page-admin-vacancies" element={<AdminPage page="vacancies" />} />
               <Route path="admin/settings" key="page-admin-settings" element={<AdminPage page="settings" />} />
+              <Route path="admin/config" key="page-admin-config" element={<AdminPage page="config" />} />
               <Route path="admin/statistics" key="page-admin-statistics" element={<AdminPage page="statistics" />} />
               <Route path="admin/users" key="page-admin-users" element={<AdminPage page="users" />} />
             </SentryRoutes>

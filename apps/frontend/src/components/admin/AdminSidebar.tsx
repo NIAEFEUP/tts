@@ -4,7 +4,16 @@ import { useContext, useState } from 'react'
 import SessionContext from '../../contexts/SessionContext'
 import ScheduleContext from '../../contexts/ScheduleContext'
 import authService from '../../api/services/authService'
-import { CornerDownLeftIcon, LogOut, PieChartIcon, Group, SendHorizontal, SlidersHorizontal, Users } from 'lucide-react'
+import {
+  Calendar as CalendarIcon,
+  CornerDownLeftIcon,
+  LogOut,
+  PieChartIcon,
+  Group,
+  SendHorizontal,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui/new/button'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu } from '../ui/sidebar'
@@ -30,6 +39,7 @@ export const AdminSidebar = () => {
   const menuItems = [
     { to: '/admin', label: 'Pedidos', icon: SendHorizontal },
     { to: '/admin/settings', label: 'Definições', icon: SlidersHorizontal },
+    { to: '/admin/config', label: 'Semestre', icon: CalendarIcon },
     { to: '/admin/statistics', label: 'Estatísticas', icon: PieChartIcon },
     ...(user?.role === 'SUPERUSER' ? [{ to: '/admin/users', label: 'Utilizadores', icon: Users }] : []),
   ]
