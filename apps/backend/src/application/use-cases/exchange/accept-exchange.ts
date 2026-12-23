@@ -43,7 +43,7 @@ export function createAcceptExchange(deps: {
     )
     if (fresh.kind !== 'ok') return fresh
 
-    const outcome = await deps.exchanges.acceptCycle({ offerId, userId, cycleId })
+    const outcome = await deps.exchanges.acceptCycle({ offerId, userId, cycleId: offer.cycle.id })
 
     switch (outcome.kind) {
       case 'accepted':
