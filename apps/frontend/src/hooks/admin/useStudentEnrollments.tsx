@@ -8,18 +8,20 @@ import { buildUrlWithFilterParams } from '../../utils/admin/filters'
  * Gets the exchanges that a student made not involving any other student.
  */
 export default (filtersContext: RequestFiltersContextContent, pageIndex: number, pageSize: number) => {
+  // `fetch` only rejects on network failures, so a non-2xx response is thrown here
+  // for SWR to set `error` instead of treating the request as still loading
   const getEnrollments = async (url: string) => {
-    try {
-      const res = await fetch(url, {
-        credentials: 'include',
-      })
+    const res = await fetch(url, {
+      credentials: 'include',
+    })
 
-      if (res.ok) {
-        return await res.json()
-      }
-    } catch (error) {
-      console.error(error)
+    if (!res.ok) {
+      // The body often explains what went wrong, but it can fail as well
+      const body = await res.text().catch(() => '')
+      throw new Error(`Request failed: ${res.status} ${res.statusText}${body ? ` - ${body}` : ''}`)
     }
+
+    return res.json()
   }
 
   const { data, error, mutate } = useSWR(
@@ -28,6 +30,7 @@ export default (filtersContext: RequestFiltersContextContent, pageIndex: number,
       filtersContext,
     ),
     getEnrollments,
+    { shouldRetryOnError: false },
   )
 
   const enrollments = useMemo(() => (data ? [].concat(...data['enrollments']) : null), [data])
@@ -36,8 +39,8 @@ export default (filtersContext: RequestFiltersContextContent, pageIndex: number,
   return {
     enrollments,
     totalPages,
-    error,
-    loading: !data,
+    error: error ?? null,
+    loading: !data && !error,
     mutate,
   }
 }
