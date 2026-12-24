@@ -114,7 +114,7 @@ export const CustomizeRequest = ({
                 setHasStudentToExchange(checked)
                 if (!checked) {
                   requests.forEach((request) => {
-                    request.other_student = null
+                    request.other_student = undefined
                   })
                   setRequests(new Map(requests))
                 }
