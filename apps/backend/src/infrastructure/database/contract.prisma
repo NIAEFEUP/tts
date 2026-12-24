@@ -522,6 +522,40 @@ enum AdminValidationState {
   AWAITING_INFORMATION
 }
 
+// Admin review state of an enrollment request. Separate from
+// AdminValidationState because a request is decided option by option. It tracks
+// progress, not the outcome: PARTIALLY_TREATED while some option still waits for
+// another admin, TREATED once every option was handled (the outcome then lives
+// in `status`).
+enum EnrollmentRequestAdminState {
+  UNTREATED
+  TREATED
+  REJECTED
+  AWAITING_INFORMATION
+  PARTIALLY_TREATED
+}
+
+// Decision of one request option. Only the states that make sense per option:
+// a request asks for several occurrences and each admin acts on theirs. The
+// student may withdraw an option only while it is UNTREATED.
+enum EnrollmentRequestOptionState {
+  UNTREATED
+  TREATED
+  REJECTED
+  CANCELLED
+}
+
+// Student-side lifecycle of an enrollment request. Separate from ExchangeStatus
+// because a request decided option by option can end PARTIALLY_ACCEPTED: some
+// occurrences accepted, others rejected.
+enum EnrollmentRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  PARTIALLY_ACCEPTED
+  CANCELLED
+}
+
 // Global access tier on User. Strict hierarchy — members are listed in
 // ascending order, so SQL ORDER BY role DESC and Prisma queries that
 // compare against `role` work as a ranking. USER is the default; ADMIN
@@ -719,10 +753,12 @@ model EnrollmentRequest {
   id        String   @id @default(uuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id])
-  // Student-side lifecycle: PENDING -> ACCEPTED when approved, PENDING ->
-  // CANCELLED when the student withdraws. Admin decisions live in adminState.
-  status    ExchangeStatus @default(PENDING)
-  adminState AdminValidationState @default(UNTREATED)
+  // Student-side lifecycle: PENDING -> ACCEPTED/REJECTED/PARTIALLY_ACCEPTED
+  // once every option is decided, or CANCELLED when the student withdraws a
+  // request whose options are all still waiting. Admin progress lives in
+  // adminState, which only says whether every option was handled.
+  status    EnrollmentRequestStatus @default(PENDING)
+  adminState EnrollmentRequestAdminState @default(UNTREATED)
   createdAt DateTime @default(now())
   updatedAt temporal.updatedAt()
 
@@ -748,8 +784,14 @@ model EnrollmentRequestOption {
 
   enrolling Boolean @default(true)
 
-  // Natural key — one option per occurrence per request.
+  // Each admin decides the options in their own occurrence scope, so the
+  // decision has to live on the option rather than on the request alone.
+  adminState EnrollmentRequestOptionState @default(UNTREATED)
+
+  // Natural key - one option per occurrence per request.
   @@id([requestId, occurrenceId, occurrenceYear])
+  // The admin list filters requests by occurrence scope through this column.
+  @@index([occurrenceId])
 }
 
 // ===========================================================================

@@ -2128,17 +2128,18 @@ Legacy mapping:
 
 ## 11. Enrollment requests
 
-| Method   | Path                                    | Auth  | Purpose                          |
-| -------- | --------------------------------------- | ----- | -------------------------------- |
-| `GET`    | `/enrollment-requests`                  | `?`   | My enrollment requests           |
-| `POST`   | `/enrollment-requests`                  | `?`   | Submit enrollment / drop request |
-| `GET`    | `/enrollment-requests/:id`              | `?`   | Request detail                   |
-| `DELETE` | `/enrollment-requests/:id`              | `?`   | Withdraw request                 |
-| `GET`    | `/admin/enrollment-requests`            | admin | Admin list                       |
-| `POST`   | `/admin/enrollment-requests/:id/accept` | admin | Approve                          |
-| `POST`   | `/admin/enrollment-requests/:id/reject` | admin | Reject                           |
+| Method   | Path                                                             | Auth  | Purpose                          |
+| -------- | ---------------------------------------------------------------- | ----- | -------------------------------- |
+| `GET`    | `/enrollment-requests`                                           | `?`   | My enrollment requests           |
+| `POST`   | `/enrollment-requests`                                           | `?`   | Submit enrollment / drop request |
+| `GET`    | `/enrollment-requests/:id`                                       | `?`   | Request detail                   |
+| `DELETE` | `/enrollment-requests/:id`                                       | `?`   | Withdraw the whole request       |
+| `DELETE` | `/enrollment-requests/:id/options/:occurrenceId/:occurrenceYear` | `?`   | Cancel one waiting option        |
+| `GET`    | `/admin/enrollment-requests`                                     | admin | Admin list                       |
+| `POST`   | `/admin/enrollment-requests/:id/accept`                          | admin | Approve                          |
+| `POST`   | `/admin/enrollment-requests/:id/reject`                          | admin | Reject                           |
 
-The four `/enrollment-requests` routes require a session (`401 unauthorized`
+The five `/enrollment-requests` routes require a session (`401 unauthorized`
 otherwise) and are scoped to the session user. The three admin routes require
 an authenticated `ADMIN` or `SUPERUSER` account and are scoped to the
 occurrences in the admin's `AdminOccurrence` rows.
@@ -2149,7 +2150,20 @@ List responses return an array of request objects (`[]` when the student has
 no requests). Detail and create responses return one request object. Each
 option carries the occurrence `(id, year, semester)` triple and the course-unit
 fields the UI renders; `enrolling: true` adds the occurrence and `false` drops
-it.
+it. Every option also carries its own `adminState`, and the request carries
+`status` and `adminState`:
+
+- Per-option `adminState`: `UNTREATED` (waiting for an admin), `TREATED`
+  (accepted), `REJECTED` (rejected) or `CANCELLED` (withdrawn by the student
+  before any decision).
+- Request `status` (the outcome): `PENDING`, `ACCEPTED`, `REJECTED`,
+  `PARTIALLY_ACCEPTED` or `CANCELLED`.
+- Request `adminState` (progress, not outcome): `UNTREATED` while nothing was
+  decided, `PARTIALLY_TREATED` while some options wait after an admin decided
+  at least one, `TREATED` once an admin handled every option, whichever way. If
+  every option is withdrawn by the student before any admin decision, the
+  request is `CANCELLED` with `adminState` left unchanged (usually `UNTREATED`),
+  not `TREATED`.
 
 ```json
 {
@@ -2170,7 +2184,8 @@ it.
           "name": "Bases de Dados"
         }
       },
-      "enrolling": true
+      "enrolling": true,
+      "adminState": "UNTREATED"
     },
     {
       "occurrence": {
@@ -2183,7 +2198,8 @@ it.
           "name": "Computação"
         }
       },
-      "enrolling": false
+      "enrolling": false,
+      "adminState": "UNTREATED"
     }
   ]
 }
@@ -2212,16 +2228,17 @@ and answers `201` with the created request on success. It is rejected when:
 | Status | Code                           | Meaning                                                                 |
 | ------ | ------------------------------ | ----------------------------------------------------------------------- |
 | `400`  | `duplicate-enrollment-option`  | The same `(occurrenceId, occurrenceYear)` appears twice in the payload. |
-| `400`  | `duplicate-enrollment-request` | A non-cancelled request already has an option for that occurrence.      |
+| `400`  | `duplicate-enrollment-request` | A non-cancelled request has an `UNTREATED` option for that occurrence.  |
 | `400`  | `exchange-period-closed`       | No exchange period of that occurrence is open now.                      |
 | `400`  | `already-enrolled`             | An `enrolling: true` option targets an occurrence I am enrolled in.     |
 | `404`  | `occurrence-not-found`         | The `(occurrenceId, occurrenceYear)` pair does not exist.               |
 
-The duplicate rule is per occurrence and ignores `enrolling`: an active enroll
-and an active drop option for the same occurrence cannot coexist. Options on
-`CANCELLED` requests do not count, so a withdrawn request can be submitted
-again. A `drop` option does not require an existing enrollment, matching the
-legacy behavior.
+The duplicate rule is per occurrence and ignores `enrolling`: a live enroll and
+a live drop option for the same occurrence cannot coexist. Only options that
+still wait for a decision (`UNTREATED`) on a non-cancelled request count, so a
+withdrawn or already-decided option frees the occurrence for a new request (for
+example a drop after an enrollment was accepted). A `drop` option does not
+require an existing enrollment, matching the legacy behavior.
 
 ### `GET /enrollment-requests/:id`
 
@@ -2230,28 +2247,65 @@ another student's request answers `403 forbidden`.
 
 ### `DELETE /enrollment-requests/:id`
 
-Withdraws a `PENDING` request by setting `status` to `CANCELLED`; it does not
-delete the row. A successful withdrawal answers `204` with no body. An unknown
-id answers `404 enrollment-request-not-found`, another student's request
-answers `403 forbidden`, and a request that is already `ACCEPTED` or
-`CANCELLED` answers `409 enrollment-request-not-pending`.
+Withdraws a `PENDING` request whose options are all still `UNTREATED`: every
+option becomes `CANCELLED` and the request `status` becomes `CANCELLED`. It does
+not delete the row. A successful withdrawal answers `204` with no body. An
+unknown id answers `404 enrollment-request-not-found`, another student's request
+answers `403 forbidden`, and a request that is already `ACCEPTED`, `REJECTED`,
+`PARTIALLY_ACCEPTED` or `CANCELLED` answers `409 enrollment-request-not-pending`.
+When an admin already decided at least one option, the whole request cannot be
+called "cancelled" anymore: the answer is `409 enrollment-request-partially-decided`
+and the student must cancel the remaining options one by one.
+
+### `DELETE /enrollment-requests/:id/options/:occurrenceId/:occurrenceYear`
+
+Cancels one option of a `PENDING` request, addressed by its occurrence
+`(occurrenceId, occurrenceYear)` pair. Only an `UNTREATED` option can be
+cancelled: `TREATED`, `REJECTED` and `CANCELLED` are final, and an applied
+enrollment is never undone by this call. No enrollment is written, because a
+waiting option never created one. The request is recomputed from its options, so
+cancelling the last waiting option closes the request: it becomes `CANCELLED`
+only if every option was cancelled, otherwise earlier admin decisions determine
+the resulting `status` (`ACCEPTED`, `REJECTED` or `PARTIALLY_ACCEPTED`).
+Cancelling one of several options that still wait leaves the request `PENDING`.
+The response is the updated request (`200`).
+
+| Status | Code                                | Meaning                                                                  |
+| ------ | ----------------------------------- | ------------------------------------------------------------------------ |
+| `401`  | `unauthorized`                      | No session                                                               |
+| `403`  | `forbidden`                         | The request belongs to another student                                   |
+| `404`  | `enrollment-request-not-found`      | Unknown request id                                                       |
+| `404`  | `enrollment-option-not-found`       | The request has no option for that `(occurrenceId, occurrenceYear)` pair |
+| `409`  | `enrollment-option-already-decided` | An admin already decided the option, or another call cancelled it        |
+| `409`  | `enrollment-request-not-pending`    | The request is already `CANCELLED` (or otherwise final)                  |
 
 ### `GET /admin/enrollment-requests`
 
 Lists enrollment requests that contain at least one occurrence in the signed-in
 admin's occurrence scope. Cancelled requests are not listed. Each request only
-shows its options that are inside the scope. Newest first. Query parameters:
+shows its options that are inside the scope, and every option carries its own
+`adminState` (`UNTREATED`, `TREATED`, `REJECTED` or `CANCELLED`), because each
+admin decides their own occurrences. A request spanning two admins' scopes is
+listed to both:
+each admin decides the options in their scope and the request moves on as they
+do. A `SUPERUSER` is not limited to a scope: it lists every request with every
+option, so an occurrence nobody manages can still be decided. Newest first.
+Query parameters:
 
 - `page` (default `1`) and `page_size` (default `20`, maximum `100`)
 - `activeCourse` — occurrence course id
 - `activeCurricularYear` — course-unit curricular year. Together with
   `activeCourse`, one option must match both.
-- `activeStates` — comma-separated list of `UNTREATED`, `TREATED`, `REJECTED`
-  or `AWAITING_INFORMATION`. The case does not matter, so `untreated` works
-  too. Any other value answers `400 invalid-active-states`.
+- `activeStates` — comma-separated list of `UNTREATED`, `TREATED`, `REJECTED`,
+  `AWAITING_INFORMATION` or `PARTIALLY_TREATED`. The case does not matter, so
+  `untreated` works too. Any other value answers `400 invalid-active-states`.
 
 Every request in the response has the usual fields plus `userId` (the student
-number) and `userName`:
+number), `userName`, and `canDecide`. `canDecide` is `true` when the request is
+still decidable and at least one of this admin's options is `UNTREATED`; it is
+`false` when the request is final or everything in scope was already decided.
+A `SUPERUSER` gets `true` while any option is `UNTREATED`. The UI uses it to
+disable accept/reject instead of letting the call answer `403`:
 
 ```json
 {
@@ -2261,8 +2315,15 @@ number) and `userName`:
       "userId": "202012345",
       "userName": "Ana Silva",
       "status": "PENDING",
-      "adminState": "UNTREATED",
-      "options": []
+      "adminState": "PARTIALLY_TREATED",
+      "canDecide": true,
+      "options": [
+        {
+          "occurrence": { "id": 586990, "year": 2026, "courseUnit": { "…": "…" } },
+          "enrolling": true,
+          "adminState": "UNTREATED"
+        }
+      ]
     }
   ],
   "page": 1,
@@ -2277,27 +2338,50 @@ receive `403 forbidden`.
 
 ### `POST /admin/enrollment-requests/:id/accept`
 
-Before applying the request, a student whose schedule has never been initialized
+Before applying anything, a student whose schedule has never been initialized
 (no `enrollmentsSyncedAt` marker and no stored enrollments) has their class
-schedule loaded from Sigarra, so the accepted change applies on top of their
-full timetable. An already initialized student (marker set, or existing
-enrollment rows) is used as-is without contacting Sigarra.
+schedule loaded from Sigarra, so the accepted changes apply on top of their full
+timetable. An already initialized student (marker set, or existing enrollment
+rows) is used as-is without contacting Sigarra. A rejection never touches
+enrollments and therefore does not sync.
 
-The request is then accepted and every option applied in one transaction. It
-sets `status` to `ACCEPTED` and `adminState` to `TREATED`, and stamps/updates the
-student's initialization marker (including when a drop leaves zero rows). The
-response is the updated request, with `userId` and `userName`.
+Decides every `UNTREATED` option inside the admin's scope in one transaction,
+applies the enrollment writes they imply, then recomputes the request from all
+its options. Options another admin already decided are left untouched. The
+response is the updated request, with `userId` and `userName`, and only the
+options inside the admin's scope (`SUPERUSER` gets every option), plus their
+`adminState`.
+
+Per option:
 
 - `enrolling: true` enrolls the student in one class of the occurrence, the one
   with the lowest id. If the student is already in a class of that occurrence,
   nothing is added, so the schedule shows the course unit once.
 - `enrolling: false` removes the student from every class of the occurrence.
 
+The request-level outcome follows from the options after the decisions. A
+`CANCELLED` option (withdrawn by the student) is ignored in the outcome but
+still counts as not waiting, so it never keeps a request `PENDING`:
+
+| Options after the call                                      | `status`             | `adminState`                    |
+| ----------------------------------------------------------- | -------------------- | ------------------------------- |
+| Some still `UNTREATED` (another admin's scope)              | `PENDING`            | `PARTIALLY_TREATED`             |
+| Every option decided, all `TREATED`                         | `ACCEPTED`           | `TREATED`                       |
+| Every option decided, all `REJECTED`                        | `REJECTED`           | `TREATED`                       |
+| Every option decided, mix of `TREATED`/`REJECTED`           | `PARTIALLY_ACCEPTED` | `TREATED`                       |
+| Every option `CANCELLED` (or withdrawn plus cancelled rest) | `CANCELLED`          | unchanged (usually `UNTREATED`) |
+
+`adminState` tracks progress, not the outcome: it is `TREATED` once an admin
+handled every option, even when the admins disagreed. The outcome lives in
+`status`. When every option was withdrawn before any admin decision, the
+request is `CANCELLED` and `adminState` stays unchanged instead of becoming
+`TREATED`.
+
 Acceptance is refused, leaving the request pending and enrollments unchanged,
 when:
 
-- `409 occurrence-has-no-classes` — an enrolling option points to an occurrence
-  with no classes.
+- `409 occurrence-has-no-classes` — an enrolling option in scope points to an
+  occurrence with no classes.
 - `409 schedule-classes-not-found` — initializing a never-loaded student from
   Sigarra returned a class missing from the local catalog. Sync the catalog and
   retry.
@@ -2309,29 +2393,37 @@ A database failure leaves both the enrollments and the request unchanged.
 
 ### `POST /admin/enrollment-requests/:id/reject`
 
-Keeps `status` as `PENDING` and sets `adminState` to `REJECTED`. Enrollments are
-not changed. The response is the updated request, with `userId` and `userName`.
+Marks every `UNTREATED` option inside the admin's scope as `REJECTED` without
+changing enrollments, then recomputes the request the same way as accept. A
+request whose options all end up `REJECTED` becomes `status` `REJECTED` with
+`adminState` `TREATED`; one that still has options waiting becomes `PENDING`
+with `adminState` `PARTIALLY_TREATED`. The response is the updated request, with
+`userId` and `userName`, and only the options inside the admin's scope
+(`SUPERUSER` gets every option), plus their `adminState`.
 
-Rejection is final: a rejected request cannot be accepted or rejected again.
-Only a `PENDING` request with `adminState` `UNTREATED` or `AWAITING_INFORMATION`
-can be decided.
+`TREATED`, `REJECTED` and `CANCELLED` are final per option: a decided option is
+never overwritten. `PARTIALLY_TREATED` is not final, because its remaining
+options still wait for their own admin.
 
 ### Errors for accept and reject
 
 The checks run in this order: unknown id, scope, state.
 
-| Status | Code                             | When                                                                                                            |
-| ------ | -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `401`  | `unauthorized`                   | No session                                                                                                      |
-| `403`  | `forbidden`                      | Not an admin, or any option of the request is outside the admin's scope, even if the request is already decided |
-| `404`  | `enrollment-request-not-found`   | Unknown id                                                                                                      |
-| `409`  | `enrollment-request-not-pending` | The request is in scope but is not `PENDING`, or its `adminState` is not `UNTREATED` or `AWAITING_INFORMATION`  |
-| `409`  | `occurrence-has-no-classes`      | Accept only: an enrolling option has an occurrence with no classes                                              |
-| `409`  | `schedule-classes-not-found`     | Accept only: loading a never-initialized student's schedule returned a class missing from the local catalog     |
-| `502`  | `schedule-sync-failed`           | Accept only: loading a never-initialized student's schedule from Sigarra failed                                 |
+| Status | Code                             | When                                                                                                                                                        |
+| ------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `unauthorized`                   | No session                                                                                                                                                  |
+| `403`  | `forbidden`                      | Not an admin, or none of the request's options is in the admin's scope (`SUPERUSER` is never outside scope); checked even if the request is already decided |
+| `404`  | `enrollment-request-not-found`   | Unknown id                                                                                                                                                  |
+| `409`  | `enrollment-request-not-pending` | The request is not `PENDING`, its `adminState` is `TREATED`, or every option in scope is already decided                                                    |
+| `409`  | `occurrence-has-no-classes`      | Accept only: an enrolling option in scope has an occurrence with no classes                                                                                 |
+| `409`  | `schedule-classes-not-found`     | Accept only: initializing a never-loaded student from Sigarra returned a class missing from the local catalog                                               |
+| `502`  | `schedule-sync-failed`           | Accept only: initializing a never-loaded student from Sigarra failed                                                                                        |
 
-Every option must be inside the admin's scope. One option outside the scope
-gives `403`, even when the other options are inside.
+A request spanning two admins' scopes is completed by the two admins together:
+one option outside the admin's scope does not give `403` as long as at least one
+option is inside it; the outside options stay `UNTREATED` for their own admin.
+A `SUPERUSER` can decide any option and clears orphaned occurrences that no
+admin manages.
 
 Legacy mapping:
 

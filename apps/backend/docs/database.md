@@ -129,6 +129,17 @@ Do not infer the database state from the failure alone (the process can die afte
 run `migrate:show` and `db:verify -- --strict` against the database to see which migrations are
 applied and whether the live schema drifted, then fix that before retrying.
 
+**Option decisions are a breaking contract change.** Migration
+`20261224T0137_add_enrollment_request_option_decisions` adds
+`EnrollmentRequestOption.adminState` and allows request statuses `REJECTED` and
+`PARTIALLY_ACCEPTED` plus request `adminState` `PARTIALLY_TREATED`. Older backend images cannot
+serialize those rows (their response schema only knows the earlier states), and their withdrawal
+path only checks the request `status`, so an old writer must not act on requests after the new
+states exist. Do not serve old and new images concurrently against this schema: stop the old image
+before the new one handles traffic or writes. Recover from a bad rollout by rolling forward to the
+new image, which preserves committed option decisions; restoring a pre-migration database snapshot
+is safe only if post-migration decisions can be discarded.
+
 **Repair curricular years only after the relevant backfill.** If
 `20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the
 intended values before running `bun run --cwd apps/backend catalog:sync-years` against the target

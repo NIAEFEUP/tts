@@ -6,7 +6,12 @@ import type { Course, CourseRepository } from '@/domain/ports/course.repository'
 import type { ClassRepository, EnrolledStudent, ClassWithSlots } from '@/domain/ports/class.repository'
 import type { CourseUnit, CourseUnitRepository } from '@/domain/ports/course-unit.repository'
 import type { Faculty, FacultyRepository } from '@/domain/ports/faculty.repository'
-import type { EnrollmentRequestStatus } from '@/domain/ports/enrollment-request.repository'
+import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollment-request.repository'
+import type {
+  EnrollmentRequestAdminState,
+  EnrollmentRequestOptionAdminState,
+  EnrollmentRequestStatus,
+} from '@/domain/ports/enrollment-request.repository'
 import type { Occurrence, OccurrenceWithUnit, OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type {
   CourseExchangePeriod,
@@ -230,6 +235,10 @@ export type EnrollmentRequestFixture = {
   occurrenceId: number
   occurrenceYear: number
   status: EnrollmentRequestStatus
+  /** Request-level admin state; defaults to `UNTREATED`. */
+  adminState?: EnrollmentRequestAdminState
+  /** Option admin state; defaults to `UNTREATED`. */
+  optionAdminState?: EnrollmentRequestOptionAdminState
   createdAt: Date
 }
 
@@ -278,7 +287,11 @@ export function createFakeExchangePeriodsRepository({
   const pendingBackedBy = (period: Pick<ExchangePeriod, 'occurrenceId' | 'occurrenceYear' | 'startsAt' | 'endsAt'>) =>
     enrollmentRequests.filter(
       (request) =>
-        request.status === 'PENDING' &&
+        isDecidableAdminEnrollmentRequest({
+          status: request.status,
+          adminState: request.adminState ?? 'UNTREATED',
+        }) &&
+        (request.optionAdminState ?? 'UNTREATED') === 'UNTREATED' &&
         request.occurrenceId === period.occurrenceId &&
         request.occurrenceYear === period.occurrenceYear &&
         request.createdAt >= period.startsAt &&

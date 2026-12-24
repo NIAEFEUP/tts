@@ -1,9 +1,16 @@
+import {
+  DECIDABLE_ADMIN_STATES,
+  isDecidableAdminEnrollmentRequest,
+} from '@/domain/ports/admin-enrollment-request.repository'
 import type {
+  CancelEnrollmentRequestOptionOutcome,
   CreateEnrollmentRequestOutcome,
   EnrollmentRequest,
   EnrollmentRequestRepository,
   NewEnrollmentRequestOption,
+  WithdrawEnrollmentRequestOutcome,
 } from '@/domain/ports/enrollment-request.repository'
+import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import type { Db } from '@/infrastructure/database/prisma'
 import { REQUEST_COLUMNS, loadEnrollmentRequests } from './prisma-enrollment-request.utils'
 
@@ -12,9 +19,10 @@ type OrmClient = { orm: Db['orm'] }
 
 /**
  * The first incoming option that already exists on one of the student's
- * non-cancelled requests. Cancelled requests are excluded so a withdrawal
- * unblocks resubmission, and `enrolling` is ignored: one active intent per
- * occurrence is enough.
+ * pending, still-decidable requests. Withdrawn and final requests no longer
+ * hold a live intent (even if an older writer left their options `UNTREATED`),
+ * so they neither block resubmission nor let a decision be undone. `enrolling`
+ * is ignored: one live intent per occurrence is enough.
  */
 async function findActiveDuplicate(
   client: OrmClient,
@@ -22,7 +30,8 @@ async function findActiveDuplicate(
   options: NewEnrollmentRequestOption[],
 ): Promise<{ occurrenceId: number; occurrenceYear: number } | null> {
   const activeRequests = await client.orm.public.EnrollmentRequest.where((request) => request.userId.eq(userId))
-    .where((request) => request.status.neq('CANCELLED'))
+    .where((request) => request.status.eq('PENDING'))
+    .where((request) => request.adminState.in([...DECIDABLE_ADMIN_STATES]))
     .select('id')
     .all()
 
@@ -31,6 +40,7 @@ async function findActiveDuplicate(
   const activeOptions = await client.orm.public.EnrollmentRequestOption.where((option) =>
     option.requestId.in(activeRequests.map((request) => request.id)),
   )
+    .where((option) => option.adminState.eq('UNTREATED'))
     .select('occurrenceId', 'occurrenceYear')
     .all()
 
@@ -109,15 +119,80 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
     },
 
     async withdraw(id) {
-      // `updateAndCount` keeps the filter on the write itself, unlike scalar
-      // `update()` which first selects a row and then writes by its identity.
-      // Two concurrent withdrawals therefore cannot both change the row: only
-      // the one that matches `status = PENDING` reports an affected row.
-      const affected = await db.orm.public.EnrollmentRequest.where({ id, status: 'PENDING' }).updateAndCount({
-        status: 'CANCELLED',
-      })
+      return db.transaction(async (tx): Promise<WithdrawEnrollmentRequestOutcome> => {
+        // Lock the request row so a decision from an admin cannot slip between
+        // the check and the write. `forNoKeyUpdate` still allows the option and
+        // enrollment writes, which take a key-share lock through the FK.
+        const locked = await tx.orm.public.EnrollmentRequest.where({ id })
+          .forNoKeyUpdate()
+          .select('id', 'status', 'adminState')
+          .first()
+        if (!locked || !isDecidableAdminEnrollmentRequest(locked)) return 'not-pending'
 
-      return affected === 1
+        const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).select('adminState').all()
+
+        // A decision is final: the student cannot withdraw an option an admin
+        // already accepted or rejected, so the whole request is not "cancelled".
+        if (options.some((option) => option.adminState !== 'UNTREATED')) return 'partially-decided'
+
+        await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).updateAndCount({
+          adminState: 'CANCELLED',
+        })
+        await tx.orm.public.EnrollmentRequest.where({ id }).updateAndCount({ status: 'CANCELLED' })
+
+        return 'withdrawn'
+      })
+    },
+
+    async cancelOption(id, option) {
+      return db.transaction(async (tx): Promise<CancelEnrollmentRequestOptionOutcome> => {
+        const locked = await tx.orm.public.EnrollmentRequest.where({ id })
+          .forNoKeyUpdate()
+          .select('id', 'status', 'adminState')
+          .first()
+        if (!locked) return { kind: 'not-found' }
+        if (!isDecidableAdminEnrollmentRequest(locked)) return { kind: 'not-pending' }
+
+        // Conditional on UNTREATED, like the admin decision: a concurrent
+        // cancel or decision cannot be overwritten.
+        const affected = await tx.orm.public.EnrollmentRequestOption.where({
+          requestId: id,
+          occurrenceId: option.occurrenceId,
+          occurrenceYear: option.occurrenceYear,
+        })
+          .where((row) => row.adminState.eq('UNTREATED'))
+          .updateAndCount({ adminState: 'CANCELLED' })
+
+        if (affected !== 1) {
+          const exists = await tx.orm.public.EnrollmentRequestOption.where({
+            requestId: id,
+            occurrenceId: option.occurrenceId,
+            occurrenceYear: option.occurrenceYear,
+          })
+            .select('requestId')
+            .first()
+          return exists ? { kind: 'already-decided' } : { kind: 'not-found' }
+        }
+
+        // The request is the aggregate of its options, so recompute it from
+        // what is left instead of assuming the withdrawal closed it.
+        const states = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).select('adminState').all()
+        const state = summariseEnrollmentRequest(states, locked.adminState)
+        await tx.orm.public.EnrollmentRequest.where({ id }).updateAndCount({
+          status: state.status,
+          adminState: state.adminState,
+        })
+
+        const row = await tx.orm.public.EnrollmentRequest.where({ id })
+          .select(...REQUEST_COLUMNS)
+          .first()
+        if (!row) throw new Error(`Enrollment request ${id} not found after cancelling an option`)
+
+        const [request] = await loadEnrollmentRequests(tx, [row])
+        if (!request) throw new Error(`Enrollment request ${id} could not be hydrated`)
+
+        return { kind: 'cancelled', request }
+      })
     },
   }
 }

@@ -53,6 +53,7 @@ const REQUEST: EnrollmentRequest = {
         courseUnit: { id: 42, acronym: 'BD', name: 'Bases de Dados' },
       },
       enrolling: true,
+      adminState: 'UNTREATED',
     },
   ],
 }
@@ -85,6 +86,7 @@ function createDeps({
       return create(input)
     },
     withdraw: fail,
+    cancelOption: fail,
   }
 
   const enrollments: EnrollmentRepository = {

@@ -1,6 +1,12 @@
 import type { AuthUser, UserRole } from '@/core/auth/user'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type {
+  AdminEnrollmentDecisionWrite,
+  AdminEnrollmentRequest,
+  AdminEnrollmentRequestRepository,
+} from '@/domain/ports/admin-enrollment-request.repository'
+import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollment-request.repository'
+import type {
   AdminUser,
   AdminUserRepository,
   GlobalUserAdminChange,
@@ -8,12 +14,9 @@ import type {
   UserAdminChangeAction,
   UserAdminChangePage,
 } from '@/domain/ports/admin-user.repository'
-import type {
-  AdminEnrollmentRequest,
-  AdminEnrollmentRequestRepository,
-} from '@/domain/ports/admin-enrollment-request.repository'
-import type { EnrollmentRequest, EnrollmentRequestAdminState } from '@/domain/ports/enrollment-request.repository'
+import type { EnrollmentRequest } from '@/domain/ports/enrollment-request.repository'
 import { evaluateUserRoleChange } from '@/domain/services/user-role-change'
+import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import { createApp } from '@/main'
 
 import { ADMIN, TEST_USER, createFakeSessions } from './auth-test-utils'
@@ -33,12 +36,6 @@ export type { AdminScopeFixtures, OccurrenceKey } from './catalog-test-utils'
 // and the results are ordered the same way. So the tests check real behaviour,
 // not just that a fixture is passed through.
 
-// Same rule as the Prisma repository: only these admin states can still be decided.
-const DECIDABLE_ADMIN_STATES: EnrollmentRequestAdminState[] = ['UNTREATED', 'AWAITING_INFORMATION']
-
-const isDecidable = (request: EnrollmentRequest) =>
-  request.status === 'PENDING' && DECIDABLE_ADMIN_STATES.includes(request.adminState)
-
 /** The student name the fake admin repository attaches to every request. */
 export const fakeUserName = (userId: string) => `Student ${userId}`
 
@@ -48,13 +45,13 @@ const withUserName = (request: EnrollmentRequest): AdminEnrollmentRequest => ({
 })
 
 /** One row of the `Enrollment` table: a student in a class. */
-export type FakeEnrollment = { userId: string; classId: string }
+export type FakeEnrollment = { userId: string; classId: number }
 
 /** The two classes the fake gives every occurrence that has classes; `T1` sorts first. */
-export const fakeClassIds = (occurrenceId: number, occurrenceYear: number) => [
-  `${occurrenceId}-${occurrenceYear}-T1`,
-  `${occurrenceId}-${occurrenceYear}-T2`,
-]
+export const fakeClassIds = (occurrenceId: number, occurrenceYear: number) => {
+  const base = occurrenceId * 1_000_000 + (occurrenceYear % 10_000) * 100
+  return [base + 1, base + 2]
+}
 
 export type FakeAdminEnrollmentRequestOptions = {
   /** `AdminOccurrence` rows: admin user id → `(id, year)` pairs. No entry means no scope. */
@@ -70,12 +67,10 @@ export type FakeAdminEnrollmentRequestOptions = {
 type RequestOption = EnrollmentRequest['options'][number]
 
 /**
- * Fake of the admin request repository, with the same rules as the Prisma one:
- * the admin sees only requests with at least one option in their occurrence
- * scope, a decision needs every option in scope, accept enrolls the student in
- * one class per occurrence (the lowest id) and drop removes the enrollments of
- * that occurrence. Pass a `Map` to share the store with the student repository,
- * so a withdrawal is visible to the admin list.
+ * Fake of the admin request repository. It only persists what the use-case
+ * decided, mirroring the Prisma repository's split: scope/state rules live in
+ * the application layer, not here. Pass a `Map` to share the store with the
+ * student repository, so a withdrawal is visible to the admin list.
  */
 export function createFakeAdminEnrollmentRequestRepository(
   source: EnrollmentRequest[] | Map<string, EnrollmentRequest> = [],
@@ -94,39 +89,27 @@ export function createFakeAdminEnrollmentRequestRepository(
   const inScope = (scope: OccurrenceKey[], option: RequestOption) =>
     scope.some((key) => key.id === option.occurrence.id && key.year === option.occurrence.year)
 
-  const classesOf = (option: RequestOption) =>
-    occurrencesWithoutClasses.some((key) => key.id === option.occurrence.id && key.year === option.occurrence.year)
+  const scopeFor = (adminUserId: string): OccurrenceKey[] | null =>
+    (roles[adminUserId] ?? 'USER') === 'SUPERUSER' ? null : (occurrenceScopes[adminUserId] ?? [])
+
+  const canDecide = (scope: OccurrenceKey[] | null, option: RequestOption) => scope === null || inScope(scope, option)
+
+  const classIdsOf = (occurrenceId: number, occurrenceYear: number) =>
+    occurrencesWithoutClasses.some((key) => key.id === occurrenceId && key.year === occurrenceYear)
       ? []
-      : fakeClassIds(option.occurrence.id, option.occurrence.year)
-
-  // Checks shared by accept and reject, in the order the Prisma repository runs them.
-  const check = (adminUserId: string, id: string) => {
-    const request = store.get(id)
-    if (!request) return { kind: 'not-found' as const }
-
-    // Same rule as the Prisma repository: a demoted USER keeps their scope rows
-    // but can no longer decide requests.
-    if ((roles[adminUserId] ?? 'USER') === 'USER') return { kind: 'forbidden' as const }
-
-    // Scope first, so an admin outside the scope cannot learn the state of the request.
-    const scope = occurrenceScopes[adminUserId] ?? []
-    if (request.options.length === 0 || request.options.some((option) => !inScope(scope, option)))
-      return { kind: 'forbidden' as const }
-
-    if (!isDecidable(request)) return { kind: 'not-pending' as const }
-
-    return { kind: 'checked' as const, request }
-  }
+      : fakeClassIds(occurrenceId, occurrenceYear)
 
   return {
-    async findForAdmin(adminUserId, filters) {
+    async findForAdmin(adminUserId, filters, canDecideAnywhere = false) {
       const scope = occurrenceScopes[adminUserId] ?? []
+      const inScopeOption = (option: RequestOption) => canDecideAnywhere || inScope(scope, option)
 
       const all = [...store.values()]
         // Withdrawn requests are not for the admin to decide, so they are not listed.
         .filter((request) => request.status !== 'CANCELLED')
         // Only the options in scope count, also for the course and year filters.
-        .map((request) => ({ request, scoped: request.options.filter((option) => inScope(scope, option)) }))
+        // A SUPERUSER sees every option.
+        .map((request) => ({ request, scoped: request.options.filter(inScopeOption) }))
         .filter(({ scoped }) => scoped.length > 0)
         .filter(({ request }) => !filters.activeStates?.length || filters.activeStates.includes(request.adminState))
         .filter(({ scoped }) => {
@@ -146,13 +129,20 @@ export function createFakeAdminEnrollmentRequestRepository(
             return true
           })
         })
-        // The admin only gets the options inside the scope.
-        .map(({ request, scoped }) => ({ ...request, options: scoped }))
+        // The admin only gets the options inside the scope, and `canDecide`
+        // says whether any of their options is still waiting for a decision.
+        .map(({ request, scoped }) => ({
+          ...withUserName(request),
+          options: scoped,
+          canDecide:
+            isDecidableAdminEnrollmentRequest(request) &&
+            request.options.some((option) => option.adminState === 'UNTREATED' && inScopeOption(option)),
+        }))
         // Newest first; the id breaks ties.
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
       const offset = (filters.page - 1) * filters.pageSize
       return {
-        requests: all.slice(offset, offset + filters.pageSize).map(withUserName),
+        requests: all.slice(offset, offset + filters.pageSize),
         page: filters.page,
         pageSize: filters.pageSize,
         total: all.length,
@@ -160,54 +150,112 @@ export function createFakeAdminEnrollmentRequestRepository(
       }
     },
 
-    async resolveAcceptanceTarget(adminUserId, id) {
-      const checked = check(adminUserId, id)
-      if (checked.kind !== 'checked') return checked
-      return { kind: 'ok' as const, userId: checked.request.userId }
+    async findByIdForAdmin(id) {
+      const request = store.get(id)
+      return request ? withUserName(request) : null
     },
 
-    async acceptForAdmin(adminUserId, id) {
-      const checked = check(adminUserId, id)
-      if (checked.kind !== 'checked') return checked
-      const { request } = checked
+    async findScopeForAdmin(adminUserId) {
+      return (occurrenceScopes[adminUserId] ?? []).map((key) => ({
+        occurrenceId: key.id,
+        occurrenceYear: key.year,
+      }))
+    },
 
-      const plans = request.options.map((option) => ({ option, classes: classesOf(option) }))
-      // Pending but not applicable: nothing changes.
-      if (plans.some(({ option, classes }) => option.enrolling && classes.length === 0))
-        return { kind: 'occurrence-has-no-classes' as const }
+    async resolveDecisionTarget(adminUserId, id) {
+      const request = store.get(id)
+      if (!request) return { kind: 'not-found' as const }
 
-      request.status = 'ACCEPTED'
-      request.adminState = 'TREATED'
-      request.updatedAt = new Date()
+      if ((roles[adminUserId] ?? 'USER') === 'USER') return { kind: 'forbidden' as const }
+      const scope = scopeFor(adminUserId)
 
-      for (const { option, classes } of plans) {
-        if (classes.length === 0) continue
+      const scopedOptions = request.options.filter((option) => canDecide(scope, option))
+      // Scope first, so an admin outside the scope cannot learn the state of the request.
+      if (request.options.length === 0 || scopedOptions.length === 0) return { kind: 'forbidden' as const }
+      if (!isDecidableAdminEnrollmentRequest(request)) return { kind: 'not-pending' as const }
+      if (!scopedOptions.some((option) => option.adminState === 'UNTREATED')) return { kind: 'not-pending' as const }
 
-        const inOccurrence = (enrollment: FakeEnrollment) =>
-          enrollment.userId === request.userId && classes.includes(enrollment.classId)
+      return {
+        kind: 'ok' as const,
+        userId: request.userId,
+        request: withUserName(request),
+        scope: scope === null ? null : scope.map((key) => ({ occurrenceId: key.id, occurrenceYear: key.year })),
+      }
+    },
 
-        if (option.enrolling) {
-          // One class per occurrence; nothing to add if the student is already in one.
-          const [target] = [...classes].sort()
-          if (target && !enrollments.some(inOccurrence)) enrollments.push({ userId: request.userId, classId: target })
-        } else {
+    async findClassIds(occurrenceId, occurrenceYear) {
+      return classIdsOf(occurrenceId, occurrenceYear)
+    },
+
+    async findEnrolledClassIds(userId, classIds) {
+      return enrollments
+        .filter((enrollment) => enrollment.userId === userId && classIds.includes(enrollment.classId))
+        .map((enrollment) => enrollment.classId)
+    },
+
+    async applyDecision(write: AdminEnrollmentDecisionWrite) {
+      const request = store.get(write.requestId)
+      if (!request) return { kind: 'not-found' as const }
+
+      if ((roles[write.adminUserId] ?? 'USER') === 'USER') return { kind: 'forbidden' as const }
+      const scope = scopeFor(write.adminUserId)
+      const scopedOptions = request.options.filter((option) => canDecide(scope, option))
+      // Scope first, so an admin outside the scope cannot learn the state of the request.
+      if (request.options.length === 0 || scopedOptions.length === 0) return { kind: 'forbidden' as const }
+      if (
+        write.options.some(
+          (decision) =>
+            !canDecide(scope, {
+              occurrence: { id: decision.occurrenceId, year: decision.occurrenceYear },
+            } as RequestOption),
+        )
+      ) {
+        return { kind: 'forbidden' as const }
+      }
+      if (!isDecidableAdminEnrollmentRequest(request)) return { kind: 'not-pending' as const }
+
+      let applied = 0
+      for (const decision of write.options) {
+        const option = request.options.find(
+          (row) => row.occurrence.id === decision.occurrenceId && row.occurrence.year === decision.occurrenceYear,
+        )
+        // An option another admin already decided is skipped, like the
+        // conditional update in the Prisma repository.
+        if (!option || option.adminState !== 'UNTREATED') continue
+        option.adminState = decision.decision === 'accept' ? 'TREATED' : 'REJECTED'
+        applied += 1
+
+        for (const classId of decision.removeClassIds) {
           for (let index = enrollments.length - 1; index >= 0; index--) {
-            if (inOccurrence(enrollments[index]!)) enrollments.splice(index, 1)
+            const enrollment = enrollments[index]!
+            if (enrollment.userId === write.userId && enrollment.classId === classId) enrollments.splice(index, 1)
           }
         }
+
+        for (const classId of decision.addClassIds) {
+          const held = enrollments.some(
+            (enrollment) => enrollment.userId === write.userId && enrollment.classId === classId,
+          )
+          if (!held) enrollments.push({ userId: write.userId, classId })
+        }
       }
+      if (applied === 0) return { kind: 'not-pending' as const }
 
-      return { kind: 'ok' as const, request: withUserName(request) }
-    },
-
-    async rejectForAdmin(adminUserId, id) {
-      const checked = check(adminUserId, id)
-      if (checked.kind !== 'checked') return checked
-      const { request } = checked
-
-      request.adminState = 'REJECTED'
+      // Same aggregation as the Prisma repository: status carries the outcome,
+      // adminState only says whether every option was handled.
+      const state = summariseEnrollmentRequest(request.options, request.adminState)
+      request.status = state.status
+      request.adminState = state.adminState
       request.updatedAt = new Date()
-      return { kind: 'ok' as const, request: withUserName(request) }
+
+      // Same scope rule as the Prisma repository: the response of a decision
+      // only carries the options the admin may see.
+      const hydrated = withUserName(request)
+      const scopedRequest =
+        scope === null
+          ? hydrated
+          : { ...hydrated, options: hydrated.options.filter((option) => canDecide(scope, option)) }
+      return { kind: 'ok' as const, request: scopedRequest }
     },
   }
 }

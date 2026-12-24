@@ -8,11 +8,15 @@ export type CreateEnrollmentRequestOption = {
   enrolling: boolean
 }
 
+type CreatedEnrollmentRequest = NonNullable<
+  Awaited<ReturnType<(typeof client.v1)['enrollment-requests']['post']>>['data']
+>
+
 /**
  * Submits an enrollment/drop request through the Elysia API. The shared client
  * sends the session cookie, so no CSRF header or FormData is needed.
  */
-const createRequest = async (options: CreateEnrollmentRequestOption[]) => {
+const createRequest = async (options: CreateEnrollmentRequestOption[]): Promise<CreatedEnrollmentRequest> => {
   const { data, error } = await client.v1['enrollment-requests'].post({ options })
 
   if (error) {
