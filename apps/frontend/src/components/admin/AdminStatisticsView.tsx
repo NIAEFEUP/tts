@@ -1,6 +1,7 @@
 import useAdminExchangeStatistics from '../../hooks/admin/useAdminExchangeStatistics'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { PackageIcon, CheckIcon, XIcon, FileClockIcon } from 'lucide-react'
+import { BarLoader } from 'react-spinners'
 
 const StatCard = ({
   label,
@@ -26,7 +27,7 @@ const StatCard = ({
 )
 
 export const AdminStatisticsView = () => {
-  const { adminStatistics, error, mutate } = useAdminExchangeStatistics()
+  const { adminStatistics, error, loading, mutate } = useAdminExchangeStatistics()
 
   const totalPedidos = adminStatistics?.total ?? 'N/A'
   const aceites = adminStatistics?.byAdminState.TREATED ?? 'N/A'
@@ -43,6 +44,15 @@ export const AdminStatisticsView = () => {
             Tentar novamente
           </button>
         </div>
+      </div>
+    )
+  }
+
+  if (loading) {
+    return (
+      <div className="p-4">
+        <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
+        <BarLoader className="w-full" />
       </div>
     )
   }
