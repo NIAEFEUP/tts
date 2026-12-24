@@ -2,13 +2,14 @@
 
 import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
 import { CreateRequestData } from '../../../../@types'
-import exchangeUtils from '../../../../utils/exchange'
 import { Button } from '../../../ui/new/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../../../ui/dialog'
 import { ExchangeSubmissionConfirmation } from './ExchangeSubmissionConfirmation'
 import { RelatedExchanges } from './RelatedExchanges'
 import { CurrentView } from './CustomizeRequest'
 import exchangeRequestService, { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
+import exchangeService, { buildDirectExchangeItems } from '../../../../api/services/exchangeService'
+import { readEdenError } from '../../../../api/errors'
 import Alert, { AlertType } from '../../../planner/Alert'
 import { AlertCircle, CheckCircle, XCircle } from 'lucide-react'
 import { exchangeErrorToText } from '../../../../utils/error'
@@ -47,13 +48,25 @@ const PreviewRequestForm = ({
 
   const [error, setError] = useState<string>('')
 
+  const allRequests = Array.from(requests.values())
+  const isDirect = allRequests.some((request) => request.other_student)
+
   const submitRequest = async (urgentMessage: string) => {
     setSubmittingRequest(true)
 
     const replace = hasDuplicate // If there's a duplicate, ask to replace it
-    const res = await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
 
     try {
+      if (isDirect) {
+        const items = buildDirectExchangeItems(allRequests)
+        await exchangeService.createExchange({ type: 'DIRECT', items }, { replace })
+        setHasDuplicate(false)
+        setCurrentView(CurrentView.ACCEPTANCE)
+        return
+      }
+
+      const res = await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
+
       if (res.ok) {
         setHasDuplicate(false)
         setCurrentView(CurrentView.ACCEPTANCE)
@@ -68,9 +81,20 @@ const PreviewRequestForm = ({
         }
       }
     } catch (e) {
-      console.error(e)
-      setCurrentView(CurrentView.FAILURE)
-      setError('Erro desconhecido')
+      const apiError = readEdenError(e)
+      if (apiError?.code === 'duplicate-request') {
+        setHasDuplicate(true)
+      } else {
+        console.error(e)
+        setCurrentView(CurrentView.FAILURE)
+        setError(
+          apiError
+            ? (exchangeErrorToText[apiError.code] ?? apiError.error)
+            : e instanceof Error
+              ? e.message
+              : 'Erro desconhecido',
+        )
+      }
     } finally {
       setSubmittingRequest(false)
     }
@@ -137,7 +161,7 @@ const PreviewRequestForm = ({
 
           <DialogDescription>
             {currentView === CurrentView.CONFIRMATION &&
-              (exchangeUtils.isDirectExchange(Array.from(requests.values()))
+              (isDirect
                 ? 'Após submeteres o pedido, irão ser enviados e-mails de confirmação para todos os estudantes de destino que selecionaste.'
                 : 'Após submeteres o pedido, ele irá ser mostrado na página de visualização de pedidos.')}
 
@@ -179,7 +203,7 @@ const PreviewRequestForm = ({
             <div className="text-center space-y-2">
               <h3 className="text-lg font-semibold text-green-700">Pedido submetido com sucesso!</h3>
               <p className="text-sm text-muted-foreground">
-                {exchangeUtils.isDirectExchange(Array.from(requests.values()))
+                {isDirect
                   ? 'A proposta de troca foi enviada com sucesso. Podes confirmar a troca no email institucional ou na aba "recebidos" da página dos pedidos.'
                   : sendUrgentMessage
                     ? 'O pedido foi enviado para a comissão de inscrição de turmas.'
