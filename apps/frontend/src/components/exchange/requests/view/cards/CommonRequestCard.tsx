@@ -1,6 +1,8 @@
-import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
-import { ClassDescriptor, DirectExchangeRequest, MarketplaceRequest } from '../../../../../@types'
-import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeRequestCommonContext'
+import { Dispatch, SetStateAction, useContext, useEffect, useRef, useState } from 'react'
+import { ClassDescriptor } from '../../../../../@types'
+import ExchangeRequestCommonContext, {
+  CommonExchangeRequest,
+} from '../../../../../contexts/ExchangeRequestCommonContext'
 import ScheduleContext from '../../../../../contexts/ScheduleContext'
 import useSchedule from '../../../../../hooks/useSchedule'
 import { toast } from '../../../../ui/new/toaster'
@@ -8,11 +10,11 @@ import { StudentRequestCardStatus } from '../../../../../utils/requests'
 
 type Props = {
   children: React.ReactNode
-  request: MarketplaceRequest | DirectExchangeRequest
-  hiddenRequests: Set<number>
-  setHiddenRequests: Dispatch<SetStateAction<Set<number>>>
-  chosenRequest: MarketplaceRequest | DirectExchangeRequest | null
-  setChosenRequest: Dispatch<SetStateAction<MarketplaceRequest | DirectExchangeRequest | null>>
+  request: CommonExchangeRequest
+  hiddenRequests: Set<string | number>
+  setHiddenRequests: Dispatch<SetStateAction<Set<string | number>>>
+  chosenRequest: CommonExchangeRequest | null
+  setChosenRequest: Dispatch<SetStateAction<CommonExchangeRequest | null>>
   type: string
 }
 
@@ -30,8 +32,10 @@ export const CommonRequestCard = ({
   const [selectedOptions, setSelectedOptions] = useState<Map<string, boolean>>(new Map())
   const [selectAll, setSelectAll] = useState<boolean>(true)
   const [requestStatus, setRequestStatus] = useState<StudentRequestCardStatus | undefined>(undefined)
-  const [currRequest, setCurrRequest] = useState<MarketplaceRequest | DirectExchangeRequest | null>(request)
+  const [currRequest, setCurrRequest] = useState<CommonExchangeRequest | null>(request)
   const originalSchedule = useSchedule()
+  const wasOpenRef = useRef(false)
+  const previewStateRef = useRef({ request, chosenRequest, originalSchedule: originalSchedule.schedule })
 
   const hide = () => {
     const newHidden = new Set(hiddenRequests)
@@ -45,14 +49,42 @@ export const CommonRequestCard = ({
 
   useEffect(() => {
     if (open) {
+      wasOpenRef.current = true
       setChosenRequest(request)
       togglePreview(selectedOptions)
-    } else {
-      setExchangeSchedule(originalSchedule.schedule)
+      return
+    }
+
+    // Restore only when this card was the one showing a preview and it still
+    // owns the chosen request. A card that mounts closed (late metadata) or
+    // closes after another card took over must not clear the new preview.
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false
+      if (chosenRequest === null || chosenRequest.id === request.id) {
+        setExchangeSchedule(originalSchedule.schedule)
+      }
     }
   }, [open])
 
+  // A card can be removed while open (e.g. filters change). Its [open] effect
+  // never sees `false`, so release the preview on unmount — but only if this
+  // card still owns it, so closed cards cannot restore another card's preview.
   useEffect(() => {
+    previewStateRef.current = { request, chosenRequest, originalSchedule: originalSchedule.schedule }
+  }, [request, chosenRequest, originalSchedule.schedule])
+
+  useEffect(
+    () => () => {
+      const { request: ownedRequest, chosenRequest: chosen, originalSchedule: baseline } = previewStateRef.current
+      if (!wasOpenRef.current || (chosen !== null && chosen.id !== ownedRequest.id)) return
+      setExchangeSchedule(baseline)
+      setChosenRequest(null)
+    },
+    [setChosenRequest, setExchangeSchedule],
+  )
+
+  useEffect(() => {
+    setCurrRequest(request)
     if (!request) return
 
     const ucs = new Set(request.options?.map((option) => option.course_info.acronym))

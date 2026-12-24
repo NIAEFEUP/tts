@@ -6,6 +6,8 @@ import type {
 } from '@/domain/ports/enrollment-request.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
+import { toCourseUnitSemester } from './course-unit-mapper'
+
 export type RequestRow = {
   id: string
   userId: string
@@ -32,7 +34,7 @@ export async function loadEnrollmentRequests(client: OrmClient, rows: RequestRow
   if (options.length > 0) {
     const occurrenceIds = [...new Set(options.map((option) => option.occurrenceId))]
     const occurrences = await client.orm.public.Occurrence.where((occurrence) => occurrence.id.in(occurrenceIds))
-      .include('courseUnit', (courseUnit) => courseUnit.select('id', 'acronym', 'name', 'semester'))
+      .include('courseUnit', (courseUnit) => courseUnit.select('id', 'acronym', 'name'))
       .all()
     const occurrencesByKey = new Map(
       occurrences.map((occurrence) => [`${occurrence.id}:${occurrence.year}`, occurrence] as const),
@@ -47,11 +49,11 @@ export async function loadEnrollmentRequests(client: OrmClient, rows: RequestRow
         occurrence: {
           id: occurrence.id,
           year: occurrence.year,
+          semester: toCourseUnitSemester(occurrence.semester),
           courseUnit: {
             id: occurrence.courseUnit.id,
             acronym: occurrence.courseUnit.acronym,
             name: occurrence.courseUnit.name,
-            semester: occurrence.courseUnit.semester,
           },
         },
         enrolling: option.enrolling,

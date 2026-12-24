@@ -36,6 +36,8 @@ const buttonStyle = cva({
       ghost:
         'border-none bg-transparent shadow-none ring-0 hover:bg-foreground/5 in-data-ui-button-group:active:bg-foreground/10',
       destructive: 'bg-error ring-error/50 [--button-text-color:var(--color-white)] hover:bg-error/90',
+      'destructive-outline':
+        'border border-error/30 bg-background [--button-text-color:var(--color-error)] hover:border-error/50 hover:bg-error/10',
     },
     size: {
       xs: 'rounded-lg px-2 text-sm [--button-height:--spacing(6)]',

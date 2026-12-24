@@ -6,6 +6,7 @@ import type {
   EnrollmentRequestRepository,
 } from '@/domain/ports/enrollment-request.repository'
 import type { ExchangePeriod } from '@/domain/ports/exchange-period.repository'
+import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollment-request.repository'
 import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import { createApp } from '@/main'
 import type { App } from '@/main'
@@ -40,11 +41,11 @@ export function occurrenceOption(
     occurrence: {
       id: occurrence.id,
       year: occurrence.year,
+      semester: occurrence.semester,
       courseUnit: {
         id: courseUnit.id,
         acronym: courseUnit.acronym,
         name: courseUnit.name,
-        semester: courseUnit.semester,
       },
     },
     enrolling,
@@ -118,11 +119,13 @@ export const DEFAULT_OCCURRENCE_SCOPES: Record<string, OccurrenceKey[]> = {
 export function createSharedEnrollmentRequestRepositories({
   requests = DEFAULT_REQUESTS,
   occurrenceScopes = DEFAULT_OCCURRENCE_SCOPES,
+  roles = { [TEST_USER.id]: TEST_USER.role },
   occurrencesWithoutClasses = [],
   adminEnrollments = [],
 }: {
   requests?: EnrollmentRequest[]
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  roles?: Record<string, UserRole>
   occurrencesWithoutClasses?: OccurrenceKey[]
   adminEnrollments?: FakeEnrollment[]
 } = {}) {
@@ -140,12 +143,13 @@ export function createSharedEnrollmentRequestRepositories({
     },
     async create({ userId, options }) {
       for (const option of options) {
-        // Only options still waiting block a new request: a decided or
-        // withdrawn option frees the occurrence, like the Prisma repository.
+        // Only options still waiting on a decidable request block a new
+        // request: a decided, withdrawn or final request frees the occurrence,
+        // like the Prisma repository.
         const duplicate = [...store.values()].some(
           (request) =>
             request.userId === userId &&
-            request.status !== 'CANCELLED' &&
+            isDecidableAdminEnrollmentRequest(request) &&
             request.options.some(
               (existing) =>
                 existing.adminState === 'UNTREATED' &&
@@ -180,7 +184,7 @@ export function createSharedEnrollmentRequestRepositories({
     },
     async withdraw(id) {
       const request = store.get(id)
-      if (!request || request.status !== 'PENDING') return 'not-pending' as const
+      if (!request || !isDecidableAdminEnrollmentRequest(request)) return 'not-pending' as const
       // A decision is final: the whole request cannot be "cancelled" anymore.
       if (request.options.some((option) => option.adminState !== 'UNTREATED')) return 'partially-decided' as const
 
@@ -192,7 +196,7 @@ export function createSharedEnrollmentRequestRepositories({
     async cancelOption(id, option) {
       const request = store.get(id)
       if (!request) return { kind: 'not-found' as const }
-      if (request.status !== 'PENDING') return { kind: 'not-pending' as const }
+      if (!isDecidableAdminEnrollmentRequest(request)) return { kind: 'not-pending' as const }
 
       const target = request.options.find(
         (candidate) =>
@@ -213,6 +217,7 @@ export function createSharedEnrollmentRequestRepositories({
   // Same store as the student repository, so a withdrawal is visible to the admin.
   const adminEnrollmentRequestRepository = createFakeAdminEnrollmentRequestRepository(store, {
     occurrenceScopes,
+    roles,
     occurrencesWithoutClasses,
     enrollments: adminEnrollments,
   })
@@ -232,6 +237,9 @@ export function createFakeEnrollmentRepository(
       keys.has(`${userId}:${occurrenceId}:${occurrenceYear}`),
     // This harness tracks occurrences, not classes; no exchange test uses it.
     isEnrolledInClass: async () => false,
+    replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
+    hasSyncedEnrollments: async () => true,
+    fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 }
 
@@ -269,6 +277,7 @@ export function createEnrollmentRequestsApp({
   const { enrollmentRequestRepository, adminEnrollmentRequestRepository } = createSharedEnrollmentRequestRepositories({
     requests,
     occurrenceScopes,
+    roles: { [TEST_USER.id]: role ?? TEST_USER.role },
     occurrencesWithoutClasses,
     adminEnrollments,
   })

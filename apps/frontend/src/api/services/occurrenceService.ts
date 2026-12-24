@@ -1,4 +1,5 @@
 import { client } from '@/api/client'
+import { edenErrorMessage } from '@/api/errors'
 import type { ClassInfo, CourseInfo, SlotInfo } from '@/@types'
 import { getAcademicYear } from '@/utils'
 
@@ -8,6 +9,9 @@ type Occurrence = NonNullable<
 type OccurrenceWithClasses = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.occurrences>['classes']['get']>>['data']
 >
+
+// Keep the encoded query under 700 characters per batch, even for 10-digit IDs.
+const HASH_BATCH_SIZE = 50
 
 /** Maps an occurrence row (course unit fields joined in) to the planner's `CourseInfo`. */
 export const toCourseInfo = (occurrence: Occurrence): CourseInfo => ({
@@ -23,7 +27,7 @@ export const toCourseInfo = (occurrence: Occurrence): CourseInfo => ({
   hash: occurrence.hash,
 })
 
-const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): CourseInfo => ({
+export const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): CourseInfo & { classes: ClassInfo[] } => ({
   ...toCourseInfo(occurrence),
   classes: occurrence.classes.map((classInfo): ClassInfo => ({
     id: classInfo.id,
@@ -56,6 +60,35 @@ const getClasses = async (occurrenceId: number, year = getAcademicYear()): Promi
   return toCourseInfoWithClasses(data)
 }
 
-const occurrenceService = { getClasses }
+const getHashes = async (occurrences: Pick<CourseInfo, 'id' | 'occurrenceYear'>[]): Promise<Record<number, string>> => {
+  const hashes: Record<number, string> = {}
+  const yearsById = new Map(occurrences.map(({ id, occurrenceYear }) => [id, occurrenceYear]))
+  const ids = [...yearsById.keys()]
+
+  for (let offset = 0; offset < ids.length; offset += HASH_BATCH_SIZE) {
+    const batch = ids.slice(offset, offset + HASH_BATCH_SIZE)
+    const { data, error } = await client.v1.occurrences.hashes.get({ query: { ids: batch.join(',') } })
+    if (error) throw error
+
+    for (const { occurrenceId, year, hash } of data) {
+      if (year === yearsById.get(occurrenceId)) {
+        hashes[occurrenceId] = hash
+      }
+    }
+  }
+
+  return hashes
+}
+
+const getStudents = async (occurrenceId: number, year = getAcademicYear()) => {
+  const { data, error } = await client.v1.occurrences({ id: occurrenceId }).students.get({
+    query: { year },
+  })
+
+  if (error) throw new Error(edenErrorMessage(error, 'Erro ao carregar os estudantes da unidade curricular.'))
+  return data
+}
+
+const occurrenceService = { getClasses, getHashes, getStudents }
 
 export default occurrenceService

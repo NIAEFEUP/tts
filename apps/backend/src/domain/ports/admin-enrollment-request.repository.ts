@@ -1,4 +1,5 @@
 import type { EnrollmentRequest, EnrollmentRequestAdminState } from './enrollment-request.repository'
+import type { ScheduleEnrollment } from './schedule-sync'
 
 /**
  * Every admin review state, in display order. The validator, wire schemas,
@@ -67,6 +68,25 @@ export type AdminEnrollmentRequestDecision =
   | { kind: 'forbidden' }
   | { kind: 'not-pending' }
   | { kind: 'occurrence-has-no-classes' }
+  | { kind: 'schedule-classes-not-found'; missing: ScheduleEnrollment[] }
+  | { kind: 'schedule-sync-failed'; message: string }
+
+/**
+ * Pre-flight result for a decision. Besides confirming the admin may act, it
+ * gives the use-case the current request and the admin's scope, so it can plan
+ * the per-option writes and initialize the student schedule only when needed.
+ */
+export type AdminEnrollmentDecisionTarget =
+  | {
+      kind: 'ok'
+      userId: string
+      request: AdminEnrollmentRequest
+      /** `null` for a SUPERUSER, who can decide any occurrence. */
+      scope: AdminOccurrenceScope[] | null
+    }
+  | { kind: 'not-found' }
+  | { kind: 'forbidden' }
+  | { kind: 'not-pending' }
 
 /** The decision of one option, as the use-case planned it. */
 export type AdminEnrollmentOptionDecisionWrite = {
@@ -81,6 +101,7 @@ export type AdminEnrollmentOptionDecisionWrite = {
 
 /** The writes an accepted/rejected decision asks the repository to persist. */
 export type AdminEnrollmentDecisionWrite = {
+  adminUserId: string
   requestId: string
   /** Owner of the request, whose `Enrollment` rows are changed on accept. */
   userId: string
@@ -111,6 +132,14 @@ export type AdminEnrollmentRequestRepository = {
   /** Occurrences `(id, year)` the admin may act on. */
   findScopeForAdmin(adminUserId: string): Promise<AdminOccurrenceScope[]>
 
+  /**
+   * Pre-flight checks before planning a decision: the request exists, the admin
+   * still has a role and at least one waiting option in scope, and the request
+   * is still decidable. The authoritative checks are repeated under the locks
+   * in `applyDecision`.
+   */
+  resolveDecisionTarget(adminUserId: string, id: string): Promise<AdminEnrollmentDecisionTarget>
+
   /** Class ids of one occurrence, ordered by id. */
   findClassIds(occurrenceId: number, occurrenceYear: number): Promise<number[]>
 
@@ -118,10 +147,13 @@ export type AdminEnrollmentRequestRepository = {
   findEnrolledClassIds(userId: string, classIds: number[]): Promise<number[]>
 
   /**
-   * Applies an already-decided outcome in one transaction: conditionally marks
-   * each still-undecided option, writes the enrollments each option implies,
-   * then recomputes the request state from its options. Returns `not-pending`
-   * when no option was still waiting (another admin won the race).
+   * Applies an already-decided outcome in one transaction after locking the
+   * admin, the student and the request: re-checks the admin role, scope,
+   * decidability and ownership; conditionally marks each still-undecided
+   * option; writes the enrollments each option implies; stamps the schedule
+   * marker when an acceptance changes an initialized schedule; and recomputes
+   * the request state from its options. Returns `not-pending` when no option
+   * was still waiting (another admin won the race).
    */
   applyDecision(write: AdminEnrollmentDecisionWrite): Promise<AdminEnrollmentRequestDecision>
 }

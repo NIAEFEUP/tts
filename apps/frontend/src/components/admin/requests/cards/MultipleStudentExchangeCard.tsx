@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { DirectExchangeParticipant, DirectExchangeRequest } from '../../../../@types'
+import { useEffect, useState } from 'react'
+import { useSWRConfig } from 'swr'
+import type { AdminExchangeMove, AdminExchangeView } from '../../../../api/services/adminExchangeView'
+import { canValidateAdminCycle, hasDecidableAdminCycle, isAdminExchangeKey } from '../../../../utils/admin/exchanges'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card'
 import { Button } from '../../../ui/new/button'
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
@@ -11,44 +13,62 @@ import { RequestDate, RequestLastUpdatedDate } from './RequestDate'
 import { listEmailExchanges } from '../../../../utils/mail'
 import { AdminRequestType } from '../../../../utils/exchange'
 import { ValidateRequestButton } from './ValidateRequestButton'
+import type { DirectExchangeValidationResult } from '../../../../hooks/useDirectExchangeValidation'
 
 type Props = {
-  exchange: DirectExchangeRequest
+  exchange: AdminExchangeView
 }
 
-const participantExchangesMap = (exchange: DirectExchangeRequest) => {
-  const participants = exchange.options
-  const map = new Map<string, Array<DirectExchangeParticipant>>()
+type ParticipantMoves = {
+  nmec: string
+  name: string
+  moves: Array<AdminExchangeMove>
+}
 
-  participants.forEach((participant) => {
-    const key = `${participant.participant_nmec},${participant.participant_name}`
-    const existingEntry = map.get(key)
+const groupMovesByParticipant = (moves: Array<AdminExchangeMove>): Array<ParticipantMoves> => {
+  const map = new Map<string, ParticipantMoves>()
 
-    if (existingEntry) {
-      existingEntry.push(participant)
+  for (const move of moves) {
+    const existing = map.get(move.userId)
+    if (existing) {
+      existing.moves.push(move)
     } else {
-      map.set(key, [participant])
+      map.set(move.userId, { nmec: move.userId, name: move.userName, moves: [move] })
     }
-  })
+  }
 
-  return map
+  return Array.from(map.values())
 }
 
 export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
   const [open, setOpen] = useState(false)
   const [exchangeState, setExchangeState] = useState(exchange)
   const [justValidated, setJustValidated] = useState<'valid' | 'invalid' | false>(false)
+  const { mutate } = useSWRConfig()
 
-  const handleValidation = (result: { valid: boolean; last_validated?: string | null }) => {
-    if (result.valid && result.last_validated) {
-      setExchangeState((prev) => ({
-        ...prev,
-        last_validated: result.last_validated,
-      }))
-      setJustValidated('valid') // Validado agora mesmo
-    } else {
-      setJustValidated('invalid') // Inválido!
-    }
+  useEffect(() => {
+    setExchangeState(exchange)
+  }, [exchange])
+
+  const participants = groupMovesByParticipant(exchangeState.moves)
+  const uniqueCourses = new Map(
+    exchangeState.moves.flatMap((move) => (move.course ? [[move.course.course, move.course] as const] : [])),
+  )
+  // Without the full cycle detail we cannot know every recipient or move, so
+  // keep the fallback card read-only.
+  const canDecide = hasDecidableAdminCycle(exchangeState) && !exchangeState.detailUnavailable
+  const canValidate = canValidateAdminCycle(exchangeState) && !exchangeState.detailUnavailable
+
+  const handleValidation = (result: DirectExchangeValidationResult) => {
+    setExchangeState((prev) => ({
+      ...prev,
+      lastValidatedAt: result.valid ? result.last_validated : prev.lastValidatedAt,
+      adminState: result.cycle?.adminState ?? prev.adminState,
+      cycleId: result.cycle?.id ?? prev.cycleId,
+      cycleStatus: result.cycle?.status ?? prev.cycleStatus,
+    }))
+    setJustValidated(result.valid ? 'valid' : 'invalid')
+    void mutate(isAdminExchangeKey, undefined, { revalidate: true, populateCache: false })
   }
 
   return (
@@ -66,8 +86,8 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
           {/* Oculta as datas quando o card está expandido (lógica da main branch) */}
           {!open && (
             <>
-              <RequestDate date={exchangeState.date} />
-              <RequestLastUpdatedDate date={exchangeState.last_validated} justValidated={justValidated} />
+              <RequestDate date={exchangeState.createdAt} />
+              <RequestLastUpdatedDate date={exchangeState.lastValidatedAt ?? undefined} justValidated={justValidated} />
             </>
           )}
         </div>
@@ -75,20 +95,24 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
         {/* Coluna da direita (Participantes) - 60% */}
         <div className="flex flex-wrap w-2/3 gap-2">
           {!open &&
-            [...new Map(exchangeState.options.map((p) => [p.participant_nmec, p])).values()].map((participant) => (
+            participants.map((participant) => (
               <div
-                key={'multiple-student-person-' + participant.participant_nmec}
+                key={'multiple-student-person-' + participant.nmec}
                 className="max-w-[45%] truncate whitespace-nowrap"
               >
-                <Person name={participant.participant_name} nmec={participant.participant_nmec} />
+                <Person name={participant.name} nmec={participant.nmec} />
               </div>
             ))}
         </div>
 
         {/* Ações (Botão de Validação e Expandir) */}
         <div className="flex gap-2 items-center">
-          {!open && justValidated !== 'invalid' && (
-            <ValidateRequestButton id={exchangeState.id} onValidation={handleValidation} />
+          {!open && justValidated !== 'invalid' && canValidate && (
+            <ValidateRequestButton
+              id={exchangeState.id}
+              cycleId={exchangeState.cycleId}
+              onValidation={handleValidation}
+            />
           )}
 
           <Button onClick={() => setOpen((prev) => !prev)} variant="outline">
@@ -98,44 +122,57 @@ export const MultipleStudentExchangeCard = ({ exchange }: Props) => {
       </CardHeader>
 
       <CardContent className={`w-full ${open ? 'pt-0 pb-4 px-9' : 'p-0'}`}>
+        {exchangeState.detailUnavailable && (
+          <p className="px-9 pb-3 text-sm text-amber-700 dark:text-amber-400" role="status">
+            Não foi possível carregar os detalhes completos desta troca. Os dados mostrados vêm da listagem.
+          </p>
+        )}
         {open && (
           <div className="flex flex-col gap-y-6">
-            {Array.from(participantExchangesMap(exchangeState).entries()).map(([participant, exchanges]) => {
-              const [nmec, name] = participant.split(',')
-              return (
-                <PersonExchanges
-                  key={'multiple-student-person-exchanges-' + nmec}
-                  exchanges={exchanges}
-                  participant_name={name}
-                  participant_nmec={nmec}
-                  showTreatButton={true}
-                />
-              )
-            })}
+            {participants.map((participant) => (
+              <PersonExchanges
+                key={'multiple-student-person-exchanges-' + participant.nmec}
+                exchanges={participant.moves}
+                participant_name={participant.name}
+                participant_nmec={participant.nmec}
+                showTreatButton={true}
+                canEmail={!exchangeState.detailUnavailable}
+              />
+            ))}
           </div>
         )}
       </CardContent>
 
       {open && (
         <AdminRequestCardFooter
-          nmecs={[...new Set(exchangeState.options.map((option) => option.participant_nmec))]}
+          nmecs={participants.map((participant) => participant.nmec)}
           exchangeMessage={listEmailExchanges(
-            exchangeState.options.map((option) => ({
-              participant_nmec: option.participant_nmec,
-              participant_name: option.participant_name,
-              goes_from: option.class_participant_goes_from?.name || 'N/A',
-              goes_to: option.class_participant_goes_to?.name || 'N/A',
-              course_acronym: option.course_unit,
+            exchangeState.moves.map((option) => ({
+              participant_nmec: option.userId,
+              participant_name: option.userName,
+              goes_from: option.fromClass?.name || 'N/A',
+              goes_to: option.toClass?.name || 'N/A',
+              course_acronym: option.course?.acronym ?? `#${option.occurrenceId}`,
             })),
           )}
           requestType={AdminRequestType.DIRECT_EXCHANGE}
           requestId={exchangeState.id}
+          cycleId={exchangeState.cycleId}
           showTreatButton={false}
-          setExchange={setExchangeState}
-          courseId={exchangeState.options.map((option) => option.course_info.course)}
-          courseInfo={exchangeState.options.map((option) => ({
-            id: option.course_info.course,
-            acronym: option.course_info.acronym,
+          canDecide={canDecide}
+          canEmail={!exchangeState.detailUnavailable}
+          onStateChange={(update) =>
+            setExchangeState((prev) => ({
+              ...prev,
+              adminState: update.adminState,
+              cycleStatus: update.cycleStatus ?? prev.cycleStatus,
+              lastValidatedAt: update.lastValidatedAt ?? prev.lastValidatedAt,
+            }))
+          }
+          courseId={Array.from(uniqueCourses.keys())}
+          courseInfo={Array.from(uniqueCourses.values()).map((course) => ({
+            id: course.course,
+            acronym: course.acronym,
           }))}
         />
       )}

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import { COURSE_UNITS, FORBIDDEN_BODY, OCCURRENCES, UNAUTHORIZED_BODY } from '../support/catalog-test-utils'
+import {
+  COURSE_UNITS,
+  FORBIDDEN_BODY,
+  OCCURRENCES,
+  UNAUTHORIZED_BODY,
+  VALIDATION_ERROR_BODY,
+} from '../support/catalog-test-utils'
 import { TEST_USER } from '../support/auth-test-utils'
 import { fakeClassIds, fakeUserName } from '../support/admin-test-utils'
 import type { FakeEnrollment } from '../support/admin-test-utils'
@@ -312,6 +318,17 @@ describe('admin enrollment requests routes', () => {
       expect(mixed.status).toBe(400)
       expect(errorCode(mixed.body)).toBe('invalid-active-states')
     })
+
+    it('rejects out-of-range pagination before reaching the repository', async () => {
+      const { request } = createEnrollmentRequestsApp({ role: 'ADMIN' })
+
+      for (const query of ['page=0', 'page=1.5', 'page=nope', 'page_size=0', 'page_size=101', 'page_size=nope']) {
+        const { status, body } = await request('GET', `${LIST}?${query}`)
+
+        expect(status).toBe(422)
+        expect(body).toEqual(VALIDATION_ERROR_BODY)
+      }
+    })
   })
 
   describe('POST accept', () => {
@@ -524,10 +541,6 @@ describe('admin enrollment requests routes', () => {
       expect(result.body).toMatchObject({ id: 'req-mixed', status: 'PENDING', adminState: 'PARTIALLY_TREATED' })
       expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
         expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'TREATED' }),
-        expect.objectContaining({
-          occurrence: expect.objectContaining({ id: OUT_OF_SCOPE.id }),
-          adminState: 'UNTREATED',
-        }),
       ])
       expect(adminEnrollments).toEqual([enroll(STUDENT, IN_SCOPE, 0)])
 
@@ -549,6 +562,9 @@ describe('admin enrollment requests routes', () => {
       const result = await request('POST', reject('req-mixed'))
       expect(result.status).toBe(200)
       expect(result.body).toMatchObject({ id: 'req-mixed', status: 'PENDING', adminState: 'PARTIALLY_TREATED' })
+      expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+        expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'REJECTED' }),
+      ])
       expect(adminEnrollments).toEqual([enroll(STUDENT, OUT_OF_SCOPE, 0)])
     })
 
@@ -581,6 +597,14 @@ describe('admin enrollment requests routes', () => {
       const result = await request('POST', accept('req-mixed'))
       expect(result.status).toBe(200)
       expect(result.body).toMatchObject({ id: 'req-mixed', status: 'ACCEPTED', adminState: 'TREATED' })
+      // A SUPERUSER gets every option, including the drop outside any scope.
+      expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+        expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'TREATED' }),
+        expect.objectContaining({
+          occurrence: expect.objectContaining({ id: OUT_OF_SCOPE.id }),
+          adminState: 'TREATED',
+        }),
+      ])
       // The second option is a drop, so it removes rather than adds.
       expect(adminEnrollments).toEqual([enroll(STUDENT, IN_SCOPE, 0)])
     })

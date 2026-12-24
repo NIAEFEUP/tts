@@ -76,13 +76,13 @@ describe('create exchange routes', () => {
     expect(status).toBe(201)
   })
 
-  it('rejects a direct exchange with type-not-supported', async () => {
+  it('rejects a direct exchange with a single move before writing', async () => {
     const { post, store } = createExchangesApp()
 
     const { status, body } = await createOffer(post, { type: 'DIRECT', items: [move()] })
 
-    expect(status).toBe(400)
-    expect(body).toMatchObject({ code: 'type-not-supported' })
+    expect(status).toBe(422)
+    expect(body).toEqual(VALIDATION_ERROR_BODY)
     expect(store.size).toBe(0)
   })
 
@@ -161,6 +161,50 @@ describe('create exchange routes', () => {
 
     expect(status).toBe(400)
     expect(body).toMatchObject({ code: 'not-enrolled' })
+    expect(store.size).toBe(0)
+  })
+
+  it('rejects a creator whose Sigarra class changed with no writes', async () => {
+    const { post, store } = createExchangesApp({
+      scheduleSync: { fetchEnrollments: async () => [] },
+    })
+
+    const { status, body } = await createOffer(post, marketplaceBody())
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect((body as { error: string }).error).toMatch(/refresh/i)
+    expect(store.size).toBe(0)
+  })
+
+  it('rejects creation when Sigarra is unavailable with no writes', async () => {
+    const { post, store } = createExchangesApp({
+      scheduleSync: {
+        fetchEnrollments: async () => {
+          throw new Error('Sigarra is down')
+        },
+      },
+    })
+
+    const { status, body } = await createOffer(post, marketplaceBody())
+
+    expect(status).toBe(503)
+    expect(body).toMatchObject({ code: 'sigarra-unavailable' })
+    expect(store.size).toBe(0)
+  })
+
+  it('rejects creation when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    const { post, store } = createExchangesApp({
+      scheduleSync: {
+        fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+      },
+    })
+
+    const { status, body } = await createOffer(post, marketplaceBody())
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'schedule-classes-not-found' })
+    expect((body as { error: string }).error).not.toContain('2LEIC99')
     expect(store.size).toBe(0)
   })
 

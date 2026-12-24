@@ -9,6 +9,10 @@ import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangeRepository, ExchangeRequest, NewExchangeOffer } from '@/domain/ports/exchange.repository'
 import type { ExchangePeriod, ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
 import type { OccurrenceRepository, OccurrenceWithUnit } from '@/domain/ports/occurrence.repository'
+import type {
+  FreshEnrollmentCheck,
+  VerifyFreshEnrollments,
+} from '@/application/use-cases/exchange/enrollment-freshness'
 
 const CREATOR_ID = 'up202012345'
 
@@ -17,6 +21,7 @@ const OCCURRENCE: OccurrenceWithUnit = {
   courseUnitId: 42,
   courseId: 22841,
   year: 2025,
+  semester: 1,
   ects: 6,
   url: 'https://sigarra.up.pt/feup/pt/ucurr_geral.ficha_uc_view?pv_ocorrencia_id=587177',
   hash: 'hash-bd-2025',
@@ -68,6 +73,7 @@ function createDeps({
   occurrence = OCCURRENCE,
   periods = [OPEN_PERIOD],
   enrolledInClass = true,
+  verifyFreshEnrollments = async () => ({ kind: 'ok' as const }),
   createOffer = async () => {
     throw new Error('createOffer should not be called')
   },
@@ -75,19 +81,30 @@ function createDeps({
   occurrence?: OccurrenceWithUnit | null
   periods?: ExchangePeriod[]
   enrolledInClass?: boolean
+  verifyFreshEnrollments?: VerifyFreshEnrollments
   createOffer?: ExchangeRepository['createOffer']
 } = {}) {
   const writes: NewExchangeOffer[] = []
+  const freshnessChecks: Array<readonly FreshEnrollmentCheck[]> = []
 
   const exchanges: ExchangeRepository = {
     findForUser: fail,
     findMarketplace: fail,
+    findRelated: fail,
+    verifyCycleParticipant: fail,
+    resolveVerificationTarget: fail,
     findById: fail,
     createOffer: async (input) => {
       writes.push(input)
       return createOffer(input)
     },
     materialiseCycle: fail,
+    createDirectExchange: fail,
+    cancelOffer: fail,
+    acceptCycle: fail,
+    withdrawClaim: fail,
+    updateMessage: fail,
+    revalidateCycle: fail,
   }
 
   const enrollments: EnrollmentRepository = {
@@ -95,12 +112,17 @@ function createDeps({
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async () => enrolledInClass,
+    replaceForUser: fail,
+    hasSyncedEnrollments: fail,
+    fillForUserIfEmpty: fail,
   }
 
   const occurrences: OccurrenceRepository = {
     findByCourseUnit: fail,
     findByCourse: fail,
     findById: async () => occurrence,
+    findHashesByIds: fail,
+    countForTerm: fail,
   }
 
   const periodRepository: ExchangePeriodsRepository = {
@@ -115,11 +137,16 @@ function createDeps({
 
   return {
     writes,
+    freshnessChecks,
     createExchange: createCreateExchange({
       exchanges,
       enrollments,
       occurrences,
       periods: periodRepository,
+      verifyFreshEnrollments: async (checks) => {
+        freshnessChecks.push(checks)
+        return verifyFreshEnrollments(checks)
+      },
     }),
   }
 }
@@ -206,6 +233,42 @@ describe('create exchange use case', () => {
     expect(result).toEqual({ kind: 'not-enrolled' })
     expect(writes).toEqual([])
   })
+
+  it('checks the creator class in Sigarra before writing', async () => {
+    const { createExchange, freshnessChecks } = createDeps({
+      createOffer: async (input) => ({ kind: 'created', offer: makeOffer(input) }),
+    })
+
+    await createExchange(makeInput())
+
+    expect(freshnessChecks).toEqual([[{ userId: CREATOR_ID, classIds: [501] }]])
+  })
+
+  const freshnessFailures = [
+    {
+      kind: 'exchange-enrollment-stale' as const,
+      userId: CREATOR_ID,
+      classId: 501,
+      stale: [{ userId: CREATOR_ID, classId: 501 }],
+    },
+    { kind: 'sigarra-unavailable' as const, userId: CREATOR_ID },
+    {
+      kind: 'schedule-classes-not-found' as const,
+      userId: CREATOR_ID,
+      missing: [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
+    },
+  ]
+
+  for (const failure of freshnessFailures) {
+    it(`rejects creation with ${failure.kind} and writes nothing`, async () => {
+      const { createExchange, writes } = createDeps({ verifyFreshEnrollments: async () => failure })
+
+      const result = await createExchange(makeInput())
+
+      expect(result).toEqual(failure)
+      expect(writes).toEqual([])
+    })
+  }
 
   it('creates a marketplace offer with the move flat on it', async () => {
     const { createExchange, writes } = createDeps({

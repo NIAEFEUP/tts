@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
 import {
@@ -7,358 +7,916 @@ import {
 } from '@/application/use-cases/admin-enrollment-requests/decide-admin-enrollment-request'
 import { createCancelEnrollmentRequestOption } from '@/application/use-cases/enrollment-requests/cancel-enrollment-request-option'
 import { createWithdrawEnrollmentRequest } from '@/application/use-cases/enrollment-requests/withdraw-enrollment-request'
+import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
+import { createGetSchedule } from '@/application/use-cases/schedule/get-schedule'
 import type {
   EnrollmentRequestAdminState,
   EnrollmentRequestOptionAdminState,
   EnrollmentRequestStatus,
 } from '@/domain/ports/enrollment-request.repository'
-import { createPrismaAdminEnrollmentRequestRepository } from '@/infrastructure/database/repositories/prisma-admin-enrollment-request.repository'
-import { createEnrollmentRequestRepository } from '@/infrastructure/database/repositories/prisma-enrollment-request.repository'
 import { db } from '@/infrastructure/database/prisma'
+import { createPrismaAdminEnrollmentRequestRepository } from '@/infrastructure/database/repositories/prisma-admin-enrollment-request.repository'
+import { createPrismaAdminUserRepository } from '@/infrastructure/database/repositories/prisma-admin-user.repository'
+import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
+import { createEnrollmentRequestRepository } from '@/infrastructure/database/repositories/prisma-enrollment-request.repository'
 
-// Needs a seeded PostgreSQL database (`bun run db:seed:demo`). Opt-in so the
-// default `bun run test` stays database-free: `bun run test:db`.
-const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1'
-const describeDb = RUN_DB_TESTS ? describe : describe.skip
+import {
+  createTestUsers,
+  deleteTestUsers,
+  describeDb,
+  listClasses,
+  listOccurrenceDetails,
+  type ClassRow,
+  type OccurrenceDetails,
+  type OccurrenceKey,
+} from './support/db-test-utils'
 
-const ADMIN_ID = '900000101'
-const OTHER_ADMIN_ID = '900000103'
-const STUDENT_ID = '900000102'
-const ADMIN_EMAIL = 'db-admin-request@up.pt'
-const OTHER_ADMIN_EMAIL = 'db-admin-request-other@up.pt'
-const STUDENT_EMAIL = 'db-admin-request-student@up.pt'
+// Exercises the real Prisma implementation of the admin enrollment-request
+// repository: scope filtering, pagination, per-option decisions, cancellation
+// and the enrollment mutations made when a request is accepted. Needs a seeded
+// PostgreSQL database; run with `bun run test:db`.
+const ADMIN_ID = '900200001'
+const STUDENT_ID = '900200002'
+const OTHER_STUDENT_ID = '900200003'
 
-type OccurrenceKey = { id: number; year: number }
+type OptionInput = { occurrence: OccurrenceDetails; enrolling: boolean; adminState?: EnrollmentRequestOptionAdminState }
 
 describeDb('admin enrollment request repository against the database', () => {
-  const adminRequests = createPrismaAdminEnrollmentRequestRepository({ db })
+  const adminRepository = createPrismaAdminEnrollmentRequestRepository({ db })
   const studentRequests = createEnrollmentRequestRepository({ db })
-  const acceptEnrollmentRequest = createAcceptAdminEnrollmentRequest({ adminEnrollmentRequests: adminRequests })
-  const rejectEnrollmentRequest = createRejectAdminEnrollmentRequest({ adminEnrollmentRequests: adminRequests })
+  const adminUsers = createPrismaAdminUserRepository({ db })
+  const enrollmentRepository = createEnrollmentRepository({ db })
   const cancelEnrollmentRequestOption = createCancelEnrollmentRequestOption({ enrollmentRequests: studentRequests })
   const withdrawEnrollmentRequest = createWithdrawEnrollmentRequest({ enrollmentRequests: studentRequests })
+  const TEST_USER_IDS = [ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]
 
-  let inScope: OccurrenceKey
-  let outOfScope: OccurrenceKey
-  let inScopeClassIds: number[] = []
-  let outOfScopeClassIds: number[] = []
+  // Most tests exercise the repository directly; the schedule marker tests use
+  // a real `EnsureEnrollments`. A stub that reports the schedule as initialized
+  // keeps the use-case focused on the decision without touching Sigarra.
+  const noSync: EnsureEnrollments = async () => ({ kind: 'initialized' })
+  const acceptEnrollmentRequest = createAcceptAdminEnrollmentRequest({
+    adminEnrollmentRequests: adminRepository,
+    ensureEnrollments: noSync,
+  })
+  const rejectEnrollmentRequest = createRejectAdminEnrollmentRequest({
+    adminEnrollmentRequests: adminRepository,
+    ensureEnrollments: noSync,
+  })
 
-  async function removeTestData() {
-    await db.orm.public.EnrollmentRequest.where({ userId: STUDENT_ID }).deleteAll()
-    await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).deleteAll()
-    await db.orm.public.AdminOccurrence.where((admin) => admin.userId.in([ADMIN_ID, OTHER_ADMIN_ID])).deleteAll()
-    await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, OTHER_ADMIN_ID, STUDENT_ID])).deleteAll()
+  const removeAdminChanges = async () => {
+    await db.orm.public.UserAdminChange.where((change) => change.userId.in(TEST_USER_IDS)).deleteAll()
+    await db.orm.public.UserAdminChange.where((change) => change.changedById.in(TEST_USER_IDS)).deleteAll()
   }
+  let scopeOccurrence: OccurrenceDetails
+  let secondInScopeOccurrence: OccurrenceDetails
+  let emptyOccurrence: OccurrenceDetails
+  let outOfScopeOccurrence: OccurrenceDetails
+  let scopeClasses: ClassRow[]
+  let outOfScopeClasses: ClassRow[]
 
-  async function createRequest({
-    options,
-    status = 'PENDING',
-    adminState = 'UNTREATED',
-    createdAt = Temporal.Now.instant(),
-  }: {
-    options: Array<OccurrenceKey & { adminState?: EnrollmentRequestOptionAdminState; enrolling?: boolean }>
-    status?: EnrollmentRequestStatus
-    adminState?: EnrollmentRequestAdminState
-    createdAt?: Temporal.Instant
-  }) {
-    const request = await db.orm.public.EnrollmentRequest.create({
-      userId: STUDENT_ID,
-      status,
-      adminState,
-      createdAt,
-    })
-    await db.orm.public.EnrollmentRequestOption.createAll(
-      options.map((option) => ({
-        requestId: request.id,
-        occurrenceId: option.id,
-        occurrenceYear: option.year,
-        enrolling: option.enrolling ?? true,
-        adminState: option.adminState ?? 'UNTREATED',
-      })),
-    )
-    return request.id
+  const occurrenceKey = (occurrence: OccurrenceKey) => `${occurrence.id}:${occurrence.year}`
+
+  const required = (candidate: OccurrenceDetails | undefined, message: string): OccurrenceDetails => {
+    if (!candidate) throw new Error(message)
+    return candidate
   }
 
   beforeAll(async () => {
-    const classes = await db.orm.public.Class.select('id', 'occurrenceId', 'occurrenceYear')
-      .orderBy((classRow) => classRow.id.asc())
-      .all()
+    const occurrences = await listOccurrenceDetails()
+    const classes = await listClasses()
 
-    const groups = new Map<string, { occurrence: OccurrenceKey; classes: number[] }>()
+    const classesByOccurrence = new Map<string, ClassRow[]>()
     for (const classRow of classes) {
       const key = `${classRow.occurrenceId}:${classRow.occurrenceYear}`
-      const group = groups.get(key) ?? {
-        occurrence: { id: classRow.occurrenceId, year: classRow.occurrenceYear },
-        classes: [],
-      }
-      group.classes.push(classRow.id)
-      groups.set(key, group)
+      const assigned = classesByOccurrence.get(key)
+      if (assigned) assigned.push(classRow)
+      else classesByOccurrence.set(key, [classRow])
     }
+    const classesOf = (occurrence: OccurrenceKey) => classesByOccurrence.get(occurrenceKey(occurrence)) ?? []
 
-    const [first, second] = [...groups.values()].filter((group) => group.classes.length > 0)
-    if (!first || !second) throw new Error('Run `bun run db:seed:demo` before the database tests')
+    scopeOccurrence = required(
+      occurrences.find((occurrence) => classesOf(occurrence).length >= 2),
+      'Seed a demo occurrence with at least two classes',
+    )
+    secondInScopeOccurrence = required(
+      occurrences.find(
+        (occurrence) =>
+          occurrence.id !== scopeOccurrence.id &&
+          occurrence.courseId !== scopeOccurrence.courseId &&
+          occurrence.courseUnitYear !== scopeOccurrence.courseUnitYear,
+      ),
+      'Seed an occurrence in another course and curricular year',
+    )
+    emptyOccurrence = required(
+      occurrences.find(
+        (occurrence) =>
+          ![scopeOccurrence.id, secondInScopeOccurrence.id].includes(occurrence.id) &&
+          classesOf(occurrence).length === 0,
+      ),
+      'Seed an occurrence without classes',
+    )
+    outOfScopeOccurrence = required(
+      occurrences.find(
+        (occurrence) =>
+          ![scopeOccurrence.id, secondInScopeOccurrence.id, emptyOccurrence.id].includes(occurrence.id) &&
+          classesOf(occurrence).length >= 1,
+      ),
+      'Seed a fourth occurrence with a class',
+    )
 
-    inScope = first.occurrence
-    outOfScope = second.occurrence
-    inScopeClassIds = first.classes.sort((a, b) => a - b)
-    outOfScopeClassIds = second.classes.sort((a, b) => a - b)
-
-    await removeTestData()
-    await db.orm.public.User.createAll([
-      { id: ADMIN_ID, name: 'DB Admin Request', email: ADMIN_EMAIL },
-      { id: OTHER_ADMIN_ID, name: 'DB Other Admin Request', email: OTHER_ADMIN_EMAIL },
-      { id: STUDENT_ID, name: 'DB Student Request', email: STUDENT_EMAIL },
-    ])
-    await db.orm.public.AdminOccurrence.create({
-      userId: ADMIN_ID,
-      occurrenceId: inScope.id,
-      occurrenceYear: inScope.year,
-    })
-    await db.orm.public.AdminOccurrence.create({
-      userId: OTHER_ADMIN_ID,
-      occurrenceId: outOfScope.id,
-      occurrenceYear: outOfScope.year,
-    })
+    scopeClasses = classesOf(scopeOccurrence)
+    outOfScopeClasses = classesOf(outOfScopeOccurrence)
   })
 
   beforeEach(async () => {
-    await db.orm.public.EnrollmentRequest.where({ userId: STUDENT_ID }).deleteAll()
-    await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).deleteAll()
+    await db.orm.public.EnrollmentRequest.where((request) =>
+      request.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
+    ).deleteAll()
+    await db.orm.public.Enrollment.where((enrollment) =>
+      enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
+    ).deleteAll()
+    await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
+    await removeAdminChanges()
+    await db.orm.public.User.where((user) => user.id.in(TEST_USER_IDS)).deleteAll()
+
+    await createTestUsers([
+      { id: ADMIN_ID, name: 'Admin Test' },
+      { id: STUDENT_ID, name: 'Student Test' },
+      { id: OTHER_STUDENT_ID, name: 'Other Student Test' },
+    ])
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'ADMIN' })
+    await db.orm.public.AdminOccurrence.createAll(
+      [scopeOccurrence, secondInScopeOccurrence, emptyOccurrence].map((occurrence) => ({
+        userId: ADMIN_ID,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+      })),
+    )
   })
 
-  afterAll(removeTestData)
+  afterAll(async () => {
+    await db.orm.public.EnrollmentRequest.where((request) =>
+      request.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
+    ).deleteAll()
+    await db.orm.public.Enrollment.where((enrollment) =>
+      enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
+    ).deleteAll()
+    await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
+    await removeAdminChanges()
+    await deleteTestUsers(TEST_USER_IDS)
+  })
 
-  it('filters by scope in the database and lets an admin decide their own options', async () => {
-    const inScopeId = await createRequest({ options: [inScope] })
-    const outOfScopeId = await createRequest({ options: [outOfScope] })
-    const mixedId = await createRequest({ options: [inScope, outOfScope] })
+  async function addRequest({
+    id,
+    userId = STUDENT_ID,
+    createdAt = '2026-02-01T00:00:00Z',
+    status = 'PENDING',
+    adminState = 'UNTREATED',
+    options,
+  }: {
+    id: string
+    userId?: string
+    createdAt?: string
+    status?: EnrollmentRequestStatus
+    adminState?: EnrollmentRequestAdminState
+    options: OptionInput[]
+  }): Promise<void> {
+    await db.orm.public.EnrollmentRequest.create({
+      id,
+      userId,
+      status,
+      adminState,
+      createdAt: Temporal.Instant.from(createdAt),
+    })
+    await db.orm.public.EnrollmentRequestOption.createAll(
+      options.map(({ occurrence, enrolling, adminState: optionState }) => ({
+        requestId: id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        enrolling,
+        adminState: optionState ?? 'UNTREATED',
+      })),
+    )
+  }
 
-    const page = await adminRequests.findForAdmin(ADMIN_ID, { page: 1, pageSize: 20 })
+  const enroll = (userId: string, classId: number) => db.orm.public.Enrollment.create({ userId, classId })
 
-    expect(page.total).toBe(2)
-    expect(page.requests.map((request) => request.id).sort()).toEqual([inScopeId, mixedId].sort())
-    expect(page.requests.some((request) => request.id === outOfScopeId)).toBe(false)
+  const enrollmentsOf = async (userId: string) =>
+    db.orm.public.Enrollment.where({ userId })
+      .select('classId')
+      .orderBy((enrollment) => enrollment.classId.asc())
+      .all()
 
-    const mixed = page.requests.find((request) => request.id === mixedId)
-    // The admin sees only their own option, but that option still waits for a
-    // decision, so the request is actionable for them.
-    expect(mixed?.options.map((option) => option.occurrence.id)).toEqual([inScope.id])
+  const markerOf = async (userId: string) =>
+    (await db.orm.public.User.where({ id: userId }).select('enrollmentsSyncedAt').first())?.enrollmentsSyncedAt ?? null
+
+  const syncReturning = (classRows: ClassRow[]) => {
+    let fetches = 0
+    const sync = {
+      fetchEnrollments: async () => {
+        fetches++
+        return classRows.map((classRow) => ({
+          occurrenceId: classRow.occurrenceId,
+          occurrenceYear: classRow.occurrenceYear,
+          className: classRow.name,
+        }))
+      },
+    }
+    return { sync, fetches: () => fetches }
+  }
+
+  // Gives `OTHER_STUDENT_ID` a second admin with a scope in `outOfScopeOccurrence`.
+  const makeOtherAdmin = async () => {
+    await db.orm.public.User.where({ id: OTHER_STUDENT_ID }).update({ role: 'ADMIN' })
+    await db.orm.public.AdminOccurrence.create({
+      userId: OTHER_STUDENT_ID,
+      occurrenceId: outOfScopeOccurrence.id,
+      occurrenceYear: outOfScopeOccurrence.year,
+    })
+  }
+
+  const totalFor = async (filters: {
+    activeStates?: EnrollmentRequestAdminState[]
+    activeCourse?: number
+    activeCurricularYear?: number
+  }): Promise<number> => (await adminRepository.findForAdmin(ADMIN_ID, { page: 1, pageSize: 50, ...filters })).total
+
+  it('lists only requests with an option in scope and hides the out-of-scope options', async () => {
+    await addRequest({
+      id: 'req-in',
+      createdAt: '2026-02-01T00:00:00Z',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-mixed',
+      createdAt: '2026-02-02T00:00:00Z',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: outOfScopeOccurrence, enrolling: false },
+      ],
+    })
+    await addRequest({
+      id: 'req-out',
+      createdAt: '2026-02-03T00:00:00Z',
+      options: [{ occurrence: outOfScopeOccurrence, enrolling: true }],
+    })
+
+    const page = await adminRepository.findForAdmin(ADMIN_ID, { page: 1, pageSize: 20 })
+
+    expect(page.requests.map((request) => request.id)).toEqual(['req-mixed', 'req-in'])
+    expect(page).toMatchObject({ page: 1, pageSize: 20, total: 2, totalPages: 1 })
+    const mixed = page.requests.find((request) => request.id === 'req-mixed')
+    expect(mixed?.options.map((option) => option.occurrence.id)).toEqual([scopeOccurrence.id])
     expect(mixed?.canDecide).toBe(true)
-
-    const single = page.requests.find((request) => request.id === inScopeId)
-    expect(single?.canDecide).toBe(true)
+    expect(mixed?.userName).toBe('Student Test')
+    expect(page.requests.find((request) => request.id === 'req-in')?.canDecide).toBe(true)
   })
 
   it('lists every request for a SUPERUSER, including occurrences outside any scope', async () => {
-    const outOfScopeId = await createRequest({ options: [outOfScope] })
+    await addRequest({ id: 'req-out', options: [{ occurrence: outOfScopeOccurrence, enrolling: true }] })
 
-    const page = await adminRequests.findForAdmin(ADMIN_ID, { page: 1, pageSize: 20 }, true)
+    const page = await adminRepository.findForAdmin(ADMIN_ID, { page: 1, pageSize: 20 }, true)
 
-    expect(page.requests.map((request) => request.id)).toContain(outOfScopeId)
-    const listed = page.requests.find((request) => request.id === outOfScopeId)
+    expect(page.requests.map((request) => request.id)).toContain('req-out')
+    const listed = page.requests.find((request) => request.id === 'req-out')
     expect(listed?.canDecide).toBe(true)
-    expect(listed?.options.map((option) => option.occurrence.id)).toEqual([outOfScope.id])
+    expect(listed?.options.map((option) => option.occurrence.id)).toEqual([outOfScopeOccurrence.id])
   })
 
-  it('filters by state, course and curricular year, and paginates in the database', async () => {
-    const occurrence = await db.orm.public.Occurrence.where({ id: inScope.id, year: inScope.year })
-      .select('courseId', 'courseUnitId')
-      .first()
-    if (!occurrence) throw new Error('Occurrence fixture disappeared')
-    const unit = await db.orm.public.CourseUnit.where({ id: occurrence.courseUnitId }).select('courseUnitYear').first()
-    if (!unit) throw new Error('Course unit fixture disappeared')
+  it('returns an empty page for an admin with no occurrence scope', async () => {
+    await addRequest({ id: 'req-in', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
 
-    await createRequest({ options: [inScope], adminState: 'UNTREATED' })
-    await createRequest({ options: [inScope], adminState: 'AWAITING_INFORMATION' })
-    await createRequest({ options: [inScope], adminState: 'REJECTED' })
+    const page = await adminRepository.findForAdmin('900299999', { page: 1, pageSize: 20 })
 
-    const filtered = await adminRequests.findForAdmin(ADMIN_ID, {
-      page: 1,
-      pageSize: 20,
-      activeStates: ['UNTREATED', 'AWAITING_INFORMATION'],
-      activeCourse: occurrence.courseId,
-      activeCurricularYear: unit.courseUnitYear,
+    expect(page).toEqual({ requests: [], page: 1, pageSize: 20, total: 0, totalPages: 0 })
+  })
+
+  it('does not list withdrawn requests', async () => {
+    await addRequest({
+      id: 'req-cancelled',
+      status: 'CANCELLED',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
     })
-    expect(filtered.total).toBe(2)
 
-    const otherCourse = await adminRequests.findForAdmin(ADMIN_ID, {
-      page: 1,
-      pageSize: 20,
-      activeCourse: occurrence.courseId + 1,
+    const page = await adminRepository.findForAdmin(ADMIN_ID, { page: 1, pageSize: 20 })
+
+    expect(page.requests).toEqual([])
+    expect(page.total).toBe(0)
+  })
+
+  it('filters by state, course and curricular year on the same option', async () => {
+    await addRequest({
+      id: 'req-untreated',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
     })
-    expect(otherCourse.total).toBe(0)
+    await addRequest({
+      id: 'req-awaiting',
+      adminState: 'AWAITING_INFORMATION',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-rejected',
+      adminState: 'REJECTED',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-two',
+      createdAt: '2026-02-04T00:00:00Z',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: secondInScopeOccurrence, enrolling: true },
+      ],
+    })
 
-    const firstPage = await adminRequests.findForAdmin(ADMIN_ID, { page: 1, pageSize: 2 })
-    expect(firstPage).toMatchObject({ page: 1, pageSize: 2, total: 3, totalPages: 2 })
-    expect(firstPage.requests).toHaveLength(2)
+    expect(await totalFor({ activeStates: ['UNTREATED'] })).toBe(2)
+    expect(await totalFor({ activeStates: ['UNTREATED', 'AWAITING_INFORMATION'] })).toBe(3)
+    expect(await totalFor({ activeStates: ['REJECTED'] })).toBe(1)
 
-    const secondPage = await adminRequests.findForAdmin(ADMIN_ID, { page: 2, pageSize: 2 })
-    expect(secondPage.requests).toHaveLength(1)
-    expect(secondPage.total).toBe(3)
+    expect(await totalFor({ activeCourse: scopeOccurrence.courseId })).toBe(4)
+    expect(await totalFor({ activeCourse: secondInScopeOccurrence.courseId })).toBe(1)
+    expect(await totalFor({ activeCurricularYear: scopeOccurrence.courseUnitYear })).toBe(4)
+    expect(await totalFor({ activeCurricularYear: secondInScopeOccurrence.courseUnitYear })).toBe(1)
+
+    const usedCourseIds = new Set([
+      scopeOccurrence.courseId,
+      secondInScopeOccurrence.courseId,
+      emptyOccurrence.courseId,
+      outOfScopeOccurrence.courseId,
+    ])
+    let missingCourseId = 1
+    while (usedCourseIds.has(missingCourseId)) missingCourseId++
+
+    const usedUnitYears = new Set([
+      scopeOccurrence.courseUnitYear,
+      secondInScopeOccurrence.courseUnitYear,
+      emptyOccurrence.courseUnitYear,
+      outOfScopeOccurrence.courseUnitYear,
+    ])
+    let missingUnitYear = 1
+    while (usedUnitYears.has(missingUnitYear)) missingUnitYear++
+
+    expect(await totalFor({ activeCourse: missingCourseId })).toBe(0)
+    expect(await totalFor({ activeCurricularYear: missingUnitYear })).toBe(0)
+
+    // The course and the year have to match on one option, not across two.
+    expect(
+      await totalFor({
+        activeCourse: scopeOccurrence.courseId,
+        activeCurricularYear: secondInScopeOccurrence.courseUnitYear,
+      }),
+    ).toBe(0)
+    expect(
+      await totalFor({
+        activeCourse: scopeOccurrence.courseId,
+        activeCurricularYear: scopeOccurrence.courseUnitYear,
+      }),
+    ).toBe(4)
+  })
+
+  it('orders newest first with a stable id tiebreak and paginates', async () => {
+    await addRequest({
+      id: 'req-a',
+      createdAt: '2026-02-01T00:00:00Z',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-b',
+      createdAt: '2026-02-01T00:00:00Z',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-c',
+      createdAt: '2026-02-02T00:00:00Z',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+
+    const first = await adminRepository.findForAdmin(ADMIN_ID, { page: 1, pageSize: 2 })
+    expect(first.requests.map((request) => request.id)).toEqual(['req-c', 'req-b'])
+    expect(first).toMatchObject({ page: 1, pageSize: 2, total: 3, totalPages: 2 })
+
+    const second = await adminRepository.findForAdmin(ADMIN_ID, { page: 2, pageSize: 2 })
+    expect(second.requests.map((request) => request.id)).toEqual(['req-a'])
+    expect(second).toMatchObject({ page: 2, total: 3, totalPages: 2 })
+
+    const beyond = await adminRepository.findForAdmin(ADMIN_ID, { page: 3, pageSize: 2 })
+    expect(beyond.requests).toEqual([])
   })
 
   it('returns the admin scope and a full request with the student name', async () => {
-    const id = await createRequest({ options: [inScope] })
+    await addRequest({ id: 'req-full', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
 
-    expect(await adminRequests.findScopeForAdmin(ADMIN_ID)).toEqual([
-      { occurrenceId: inScope.id, occurrenceYear: inScope.year },
+    expect(await adminRepository.findScopeForAdmin(ADMIN_ID)).toEqual([
+      { occurrenceId: scopeOccurrence.id, occurrenceYear: scopeOccurrence.year },
+      { occurrenceId: secondInScopeOccurrence.id, occurrenceYear: secondInScopeOccurrence.year },
+      { occurrenceId: emptyOccurrence.id, occurrenceYear: emptyOccurrence.year },
     ])
-    expect(await adminRequests.findByIdForAdmin(id)).toMatchObject({
-      id,
+    expect(await adminRepository.findByIdForAdmin('req-full')).toMatchObject({
+      id: 'req-full',
       userId: STUDENT_ID,
-      userName: 'DB Student Request',
-      options: [{ occurrence: { id: inScope.id, year: inScope.year }, adminState: 'UNTREATED' }],
+      userName: 'Student Test',
+      options: [
+        {
+          occurrence: { id: scopeOccurrence.id, year: scopeOccurrence.year },
+          adminState: 'UNTREATED',
+        },
+      ],
     })
   })
 
   it('accepts through the use-case: state and enrollment writes are applied once', async () => {
-    const id = await createRequest({ options: [inScope] })
+    await addRequest({ id: 'req-accept', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
 
-    // The lowest class id is chosen, and the request becomes ACCEPTED/TREATED.
-    const accepted = await acceptEnrollmentRequest(ADMIN_ID, id)
-    expect(accepted.kind).toBe('ok')
-    if (accepted.kind !== 'ok') return
-    expect(accepted.request).toMatchObject({ id, status: 'ACCEPTED', adminState: 'TREATED' })
-    expect(accepted.request.options).toMatchObject([{ adminState: 'TREATED' }])
+    const decision = await acceptEnrollmentRequest(ADMIN_ID, 'req-accept')
 
-    const enrollments = await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).select('classId').all()
-    expect(enrollments).toEqual([{ classId: inScopeClassIds[0] }])
+    expect(decision.kind).toBe('ok')
+    if (decision.kind !== 'ok') return
+    expect(decision.request).toMatchObject({
+      id: 'req-accept',
+      status: 'ACCEPTED',
+      adminState: 'TREATED',
+      userName: 'Student Test',
+    })
+    expect(decision.request.options).toMatchObject([{ adminState: 'TREATED' }])
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
 
     // A second decision is refused and does not write anything else.
-    const again = await acceptEnrollmentRequest(ADMIN_ID, id)
-    expect(again).toEqual({ kind: 'not-pending' })
-    expect(await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).select('classId').all()).toEqual([
-      { classId: inScopeClassIds[0] },
-    ])
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-accept')).toEqual({ kind: 'not-pending' })
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
   })
 
-  it('decides only the options in my scope and leaves the rest to the other admin', async () => {
-    const id = await createRequest({ options: [inScope, outOfScope] })
-
-    // The first admin accepts their occurrence; the other option still waits.
-    const partial = await acceptEnrollmentRequest(ADMIN_ID, id)
-    expect(partial).toMatchObject({
-      kind: 'ok',
-      request: { id, status: 'PENDING', adminState: 'PARTIALLY_TREATED' },
+  it('loads a brand-new student schedule from Sigarra before accepting, so their first page shows the full timetable', async () => {
+    const syncedClass = outOfScopeClasses[0]!
+    const { sync, fetches } = syncReturning([syncedClass])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
     })
-    if (partial.kind !== 'ok') return
-    expect(partial.request.options).toMatchObject([
-      { occurrence: { id: inScope.id }, adminState: 'TREATED' },
-      { occurrence: { id: outOfScope.id }, adminState: 'UNTREATED' },
-    ])
-    expect(await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).select('classId').all()).toEqual([
-      { classId: inScopeClassIds[0] },
-    ])
+    await addRequest({ id: 'req-brand-new', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
 
-    // The second admin finishes their own occurrence: the request is accepted.
-    const completed = await acceptEnrollmentRequest(OTHER_ADMIN_ID, id)
-    expect(completed).toMatchObject({
-      kind: 'ok',
-      request: { id, status: 'ACCEPTED', adminState: 'TREATED' },
+    const decision = await accept(ADMIN_ID, 'req-brand-new')
+
+    expect(decision.kind).toBe('ok')
+    expect(fetches()).toBe(1)
+    const expected = [{ classId: syncedClass.id }, { classId: scopeClasses[0]!.id }].sort(
+      (a, b) => a.classId - b.classId,
+    )
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual(expected)
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    // Opening the schedule afterwards uses the initialized rows and the full
+    // timetable (synced classes plus the accepted request) is visible.
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    const schedule = await getSchedule(STUDENT_ID)
+    expect(schedule.map((entry) => entry.classId).sort((a, b) => a - b)).toEqual(expected.map((row) => row.classId))
+    expect(fetches()).toBe(1)
+  })
+
+  it('does not mark a never-loaded student as initialized when accepting directly without pre-sync', async () => {
+    await addRequest({ id: 'req-direct', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-direct')).kind).toBe('ok')
+    expect(await markerOf(STUDENT_ID)).toBeNull()
+  })
+
+  it('accepts a request that is awaiting information', async () => {
+    await addRequest({
+      id: 'req-awaiting',
+      adminState: 'AWAITING_INFORMATION',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
     })
-    expect(await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).select('classId').all()).toEqual([
-      { classId: inScopeClassIds[0] },
-      { classId: outOfScopeClassIds[0] },
-    ])
-  })
 
-  it('lets a SUPERUSER decide options outside any scope', async () => {
-    const id = await createRequest({ options: [outOfScope] })
-
-    const accepted = await acceptEnrollmentRequest(ADMIN_ID, id, true)
-    expect(accepted).toMatchObject({ kind: 'ok', request: { status: 'ACCEPTED', adminState: 'TREATED' } })
-    expect(await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).select('classId').all()).toEqual([
-      { classId: outOfScopeClassIds[0] },
-    ])
-  })
-
-  it('rejects my options, closing the request and leaving enrollments untouched', async () => {
-    const id = await createRequest({ options: [inScope] })
-
-    const rejected = await rejectEnrollmentRequest(ADMIN_ID, id)
-    expect(rejected).toMatchObject({
-      kind: 'ok',
-      // Every option was handled, so adminState is TREATED; the outcome is in
-      // `status`, not in the admin state.
-      request: { id, status: 'REJECTED', adminState: 'TREATED' },
-    })
-    if (rejected.kind !== 'ok') return
-    expect(rejected.request.options).toMatchObject([{ adminState: 'REJECTED' }])
-    expect(await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).all()).toEqual([])
-
-    expect(await acceptEnrollmentRequest(ADMIN_ID, id)).toEqual({ kind: 'not-pending' })
-    expect(await rejectEnrollmentRequest(ADMIN_ID, id)).toEqual({ kind: 'not-pending' })
-  })
-
-  it('cancels a waiting option and closes the request when the last one goes', async () => {
-    const id = await createRequest({ options: [inScope, outOfScope] })
-
-    const first = await cancelEnrollmentRequestOption(STUDENT_ID, id, inScope.id, inScope.year)
-    expect(first).toMatchObject({ kind: 'ok', request: { id, status: 'PENDING', adminState: 'UNTREATED' } })
-    if (first.kind !== 'ok') return
-    expect(first.request.options).toMatchObject([
-      { occurrence: { id: inScope.id }, adminState: 'CANCELLED' },
-      { occurrence: { id: outOfScope.id }, adminState: 'UNTREATED' },
-    ])
-
-    const second = await cancelEnrollmentRequestOption(STUDENT_ID, id, outOfScope.id, outOfScope.year)
-    expect(second).toMatchObject({ kind: 'ok', request: { id, status: 'CANCELLED' } })
-
-    // Nothing waits for a decision anymore, so the admins cannot act on it.
-    expect(await acceptEnrollmentRequest(ADMIN_ID, id)).toEqual({ kind: 'not-pending' })
-  })
-
-  it('refuses to cancel a decided option and to withdraw a partially decided request', async () => {
-    const id = await createRequest({ options: [inScope, outOfScope] })
-    expect(await acceptEnrollmentRequest(ADMIN_ID, id)).toMatchObject({ kind: 'ok' })
-
-    // The accepted occurrence is final for the student.
-    expect(await cancelEnrollmentRequestOption(STUDENT_ID, id, inScope.id, inScope.year)).toEqual({
-      kind: 'option-already-decided',
-    })
-    // And the whole request cannot be called "cancelled" anymore.
-    expect(await withdrawEnrollmentRequest(STUDENT_ID, id)).toEqual({ kind: 'partially-decided' })
-
-    // The option that still waits can be cancelled on its own.
-    expect(await cancelEnrollmentRequestOption(STUDENT_ID, id, outOfScope.id, outOfScope.year)).toMatchObject({
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-awaiting')).toMatchObject({
       kind: 'ok',
       request: { status: 'ACCEPTED', adminState: 'TREATED' },
     })
   })
 
-  it('lets the two admins end the same request as PARTIALLY_ACCEPTED', async () => {
-    const id = await createRequest({ options: [inScope, outOfScope] })
+  it('does not add a second enrollment when the student already holds a class', async () => {
+    await enroll(STUDENT_ID, scopeClasses[1]!.id)
+    await addRequest({ id: 'req-already', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
 
-    expect(await acceptEnrollmentRequest(ADMIN_ID, id)).toMatchObject({
-      kind: 'ok',
-      request: { id, status: 'PENDING', adminState: 'PARTIALLY_TREATED' },
+    const decision = await acceptEnrollmentRequest(ADMIN_ID, 'req-already')
+
+    expect(decision.kind).toBe('ok')
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[1]!.id }])
+  })
+
+  it('removes only the dropped occurrence enrollments for that student', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await enroll(STUDENT_ID, scopeClasses[1]!.id)
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await enroll(OTHER_STUDENT_ID, scopeClasses[0]!.id)
+    await db.orm.public.User.where({ id: STUDENT_ID }).update({
+      enrollmentsSyncedAt: Temporal.Instant.from('2026-02-01T00:00:00Z'),
     })
-    expect(await rejectEnrollmentRequest(OTHER_ADMIN_ID, id)).toMatchObject({
+    await addRequest({ id: 'req-drop', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+
+    const decision = await acceptEnrollmentRequest(ADMIN_ID, 'req-drop')
+
+    expect(decision.kind).toBe('ok')
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+    expect(await enrollmentsOf(OTHER_STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    // The accepted drop owns the student's schedule locally: stamp the
+    // first-visit marker so a routine GET does not restore the dropped class.
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+  })
+
+  it('applies a drop for a brand-new student after loading their schedule, and their next visit keeps it dropped', async () => {
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
+    })
+    await addRequest({ id: 'req-drop-new', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+
+    expect((await accept(ADMIN_ID, 'req-drop-new')).kind).toBe('ok')
+    expect(fetches()).toBe(1)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    const schedule = await getSchedule(STUDENT_ID)
+    expect(schedule.map((entry) => entry.classId)).toEqual([outOfScopeClasses[0]!.id])
+    expect(fetches()).toBe(1)
+  })
+
+  it('stamps the marker for a student initialized only by existing rows before dropping their last class', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, log: { warn: () => {} } })
+    const accept = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: adminRepository,
+      ensureEnrollments: ensure,
+    })
+    await addRequest({ id: 'req-drop-rows', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+
+    expect((await accept(ADMIN_ID, 'req-drop-rows')).kind).toBe('ok')
+    // Existing rows already meant initialized, so ensure did not need Sigarra.
+    expect(fetches()).toBe(0)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+    expect(await markerOf(STUDENT_ID)).not.toBeNull()
+
+    const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
+    expect((await getSchedule(STUDENT_ID)).map((entry) => entry.classId)).toEqual([outOfScopeClasses[0]!.id])
+    expect(fetches()).toBe(0)
+  })
+
+  it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {
+    await addRequest({
+      id: 'req-no-classes',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: emptyOccurrence, enrolling: true },
+      ],
+    })
+
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-no-classes')).toEqual({
+      kind: 'occurrence-has-no-classes',
+    })
+
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-no-classes' }).first()
+    expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+  })
+
+  it('decides only the options in my scope and leaves the rest to the other admin', async () => {
+    await makeOtherAdmin()
+    await addRequest({
+      id: 'req-mixed-decision',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: outOfScopeOccurrence, enrolling: true },
+      ],
+    })
+
+    // The first admin accepts their occurrence; the other option still waits.
+    const partial = await acceptEnrollmentRequest(ADMIN_ID, 'req-mixed-decision')
+    expect(partial).toMatchObject({
       kind: 'ok',
-      request: { id, status: 'PARTIALLY_ACCEPTED', adminState: 'TREATED' },
+      request: { id: 'req-mixed-decision', status: 'PENDING', adminState: 'PARTIALLY_TREATED' },
+    })
+    if (partial.kind !== 'ok') return
+    expect(partial.request.options).toMatchObject([{ occurrence: { id: scopeOccurrence.id }, adminState: 'TREATED' }])
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+
+    // The second admin finishes their own occurrence: the request is accepted.
+    const completed = await acceptEnrollmentRequest(OTHER_STUDENT_ID, 'req-mixed-decision')
+    expect(completed).toMatchObject({
+      kind: 'ok',
+      request: { id: 'req-mixed-decision', status: 'ACCEPTED', adminState: 'TREATED' },
+    })
+    if (completed.kind !== 'ok') return
+    // Each decision response shows only the options inside that admin's scope.
+    expect(completed.request.options).toMatchObject([
+      { occurrence: { id: outOfScopeOccurrence.id }, adminState: 'TREATED' },
+    ])
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual(
+      [{ classId: scopeClasses[0]!.id }, { classId: outOfScopeClasses[0]!.id }].sort((a, b) => a.classId - b.classId),
+    )
+  })
+
+  it('lets a SUPERUSER decide options outside any scope', async () => {
+    await addRequest({ id: 'req-super', options: [{ occurrence: outOfScopeOccurrence, enrolling: true }] })
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'SUPERUSER' })
+
+    const accepted = await acceptEnrollmentRequest(ADMIN_ID, 'req-super')
+    expect(accepted).toMatchObject({
+      kind: 'ok',
+      request: { status: 'ACCEPTED', adminState: 'TREATED' },
+    })
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+  })
+
+  it('returns every option to a SUPERUSER in a decision response', async () => {
+    await addRequest({
+      id: 'req-super-mixed',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: outOfScopeOccurrence, enrolling: false },
+      ],
+    })
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'SUPERUSER' })
+
+    const accepted = await acceptEnrollmentRequest(ADMIN_ID, 'req-super-mixed')
+    expect(accepted.kind).toBe('ok')
+    if (accepted.kind !== 'ok') return
+    expect(accepted.request.options.map((option) => option.occurrence.id).sort()).toEqual(
+      [scopeOccurrence.id, outOfScopeOccurrence.id].sort(),
+    )
+  })
+
+  it('lets the two admins end the same request as PARTIALLY_ACCEPTED', async () => {
+    await makeOtherAdmin()
+    await addRequest({
+      id: 'req-split',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: outOfScopeOccurrence, enrolling: true },
+      ],
+    })
+
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-split')).toMatchObject({
+      kind: 'ok',
+      request: { id: 'req-split', status: 'PENDING', adminState: 'PARTIALLY_TREATED' },
+    })
+    expect(await rejectEnrollmentRequest(OTHER_STUDENT_ID, 'req-split')).toMatchObject({
+      kind: 'ok',
+      request: { id: 'req-split', status: 'PARTIALLY_ACCEPTED', adminState: 'TREATED' },
+    })
+  })
+
+  it('rejects my options, closing the request and leaving enrollments untouched', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await addRequest({ id: 'req-reject', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const decision = await rejectEnrollmentRequest(ADMIN_ID, 'req-reject')
+
+    expect(decision.kind).toBe('ok')
+    if (decision.kind !== 'ok') return
+    expect(decision.request).toMatchObject({ id: 'req-reject', status: 'REJECTED', adminState: 'TREATED' })
+    expect(decision.request.options).toMatchObject([{ adminState: 'REJECTED' }])
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+
+    expect(await rejectEnrollmentRequest(ADMIN_ID, 'req-reject')).toEqual({ kind: 'not-pending' })
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-reject')).toEqual({ kind: 'not-pending' })
+  })
+
+  it('cancels a waiting option and closes the request when the last one goes', async () => {
+    await addRequest({
+      id: 'req-cancel',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: outOfScopeOccurrence, enrolling: true },
+      ],
+    })
+
+    const first = await cancelEnrollmentRequestOption(
+      STUDENT_ID,
+      'req-cancel',
+      scopeOccurrence.id,
+      scopeOccurrence.year,
+    )
+    expect(first).toMatchObject({
+      kind: 'ok',
+      request: { id: 'req-cancel', status: 'PENDING', adminState: 'UNTREATED' },
+    })
+    if (first.kind !== 'ok') return
+    expect(first.request.options).toMatchObject([
+      { occurrence: { id: scopeOccurrence.id }, adminState: 'CANCELLED' },
+      { occurrence: { id: outOfScopeOccurrence.id }, adminState: 'UNTREATED' },
+    ])
+
+    const second = await cancelEnrollmentRequestOption(
+      STUDENT_ID,
+      'req-cancel',
+      outOfScopeOccurrence.id,
+      outOfScopeOccurrence.year,
+    )
+    expect(second).toMatchObject({ kind: 'ok', request: { id: 'req-cancel', status: 'CANCELLED' } })
+
+    // Nothing waits for a decision anymore, so the admins cannot act on it.
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-cancel')).toEqual({ kind: 'not-pending' })
+  })
+
+  it('refuses to cancel a decided option and to withdraw a partially decided request', async () => {
+    await makeOtherAdmin()
+    await addRequest({
+      id: 'req-partial',
+      options: [
+        { occurrence: scopeOccurrence, enrolling: true },
+        { occurrence: outOfScopeOccurrence, enrolling: true },
+      ],
+    })
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-partial')).toMatchObject({ kind: 'ok' })
+
+    // The accepted occurrence is final for the student.
+    expect(
+      await cancelEnrollmentRequestOption(STUDENT_ID, 'req-partial', scopeOccurrence.id, scopeOccurrence.year),
+    ).toEqual({ kind: 'option-already-decided' })
+    // And the whole request cannot be called "cancelled" anymore.
+    expect(await withdrawEnrollmentRequest(STUDENT_ID, 'req-partial')).toEqual({ kind: 'partially-decided' })
+
+    // The option that still waits can be cancelled on its own.
+    expect(
+      await cancelEnrollmentRequestOption(
+        STUDENT_ID,
+        'req-partial',
+        outOfScopeOccurrence.id,
+        outOfScopeOccurrence.year,
+      ),
+    ).toMatchObject({
+      kind: 'ok',
+      request: { status: 'ACCEPTED', adminState: 'TREATED' },
     })
   })
 
   it('frees a decided occurrence for a new request', async () => {
-    const id = await createRequest({ options: [inScope] })
-    expect(await acceptEnrollmentRequest(ADMIN_ID, id)).toMatchObject({ kind: 'ok' })
+    await addRequest({ id: 'req-free', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-free')).toMatchObject({ kind: 'ok' })
 
     // The decided option no longer blocks a new intent for the occurrence, so
     // the student can ask to drop the course unit they were accepted into.
     const outcome = await studentRequests.create({
       userId: STUDENT_ID,
-      options: [{ occurrenceId: inScope.id, occurrenceYear: inScope.year, enrolling: false }],
+      options: [{ occurrenceId: scopeOccurrence.id, occurrenceYear: scopeOccurrence.year, enrolling: false }],
     })
     expect(outcome.kind).toBe('created')
   })
 
   it('removes every class of a dropped occurrence on accept', async () => {
-    const id = await createRequest({ options: [{ ...inScope, enrolling: false }] })
-    await db.orm.public.Enrollment.createAll(inScopeClassIds.map((classId) => ({ userId: STUDENT_ID, classId })))
+    await addRequest({
+      id: 'req-drop-all',
+      options: [{ occurrence: scopeOccurrence, enrolling: false }],
+    })
+    await db.orm.public.Enrollment.createAll(
+      scopeClasses.map((classRow) => ({ userId: STUDENT_ID, classId: classRow.id })),
+    )
 
-    const accepted = await acceptEnrollmentRequest(ADMIN_ID, id)
+    const accepted = await acceptEnrollmentRequest(ADMIN_ID, 'req-drop-all')
 
-    expect(accepted).toMatchObject({ kind: 'ok', request: { id, status: 'ACCEPTED', adminState: 'TREATED' } })
-    expect(await db.orm.public.Enrollment.where({ userId: STUDENT_ID }).all()).toEqual([])
+    expect(accepted).toMatchObject({
+      kind: 'ok',
+      request: { status: 'ACCEPTED', adminState: 'TREATED' },
+    })
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+  })
+
+  it('answers forbidden before not-pending for an out-of-scope decided request', async () => {
+    await addRequest({
+      id: 'req-out-decided',
+      status: 'ACCEPTED',
+      adminState: 'TREATED',
+      options: [{ occurrence: outOfScopeOccurrence, enrolling: true }],
+    })
+
+    expect(await adminRepository.resolveDecisionTarget(ADMIN_ID, 'req-out-decided')).toEqual({ kind: 'forbidden' })
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-out-decided')).toEqual({ kind: 'forbidden' })
+    expect(await rejectEnrollmentRequest(ADMIN_ID, 'req-out-decided')).toEqual({ kind: 'forbidden' })
+  })
+
+  it('denies decisions after the admin is demoted even though their scope rows remain', async () => {
+    await addRequest({ id: 'req-demoted', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'USER' })
+
+    expect(await adminRepository.resolveDecisionTarget(ADMIN_ID, 'req-demoted')).toEqual({ kind: 'forbidden' })
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-demoted')).toEqual({ kind: 'forbidden' })
+    expect(await rejectEnrollmentRequest(ADMIN_ID, 'req-demoted')).toEqual({ kind: 'forbidden' })
+
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-demoted' }).first()
+    expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+  })
+
+  it('answers not-found for an unknown request and not-pending after a decision', async () => {
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'missing')).toEqual({ kind: 'not-found' })
+    expect(await rejectEnrollmentRequest(ADMIN_ID, 'missing')).toEqual({ kind: 'not-found' })
+
+    await addRequest({
+      id: 'req-done',
+      status: 'ACCEPTED',
+      adminState: 'TREATED',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+
+    expect(await acceptEnrollmentRequest(ADMIN_ID, 'req-done')).toEqual({ kind: 'not-pending' })
+    expect(await rejectEnrollmentRequest(ADMIN_ID, 'req-done')).toEqual({ kind: 'not-pending' })
+  })
+
+  it('accepts cross-scoped admin requests concurrently without deadlocking', async () => {
+    await makeOtherAdmin()
+    await db.orm.public.AdminOccurrence.create({
+      userId: OTHER_STUDENT_ID,
+      occurrenceId: scopeOccurrence.id,
+      occurrenceYear: scopeOccurrence.year,
+    })
+    await addRequest({
+      id: 'req-from-other-admin',
+      userId: OTHER_STUDENT_ID,
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-from-admin',
+      userId: ADMIN_ID,
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+
+    const [first, second] = await Promise.all([
+      acceptEnrollmentRequest(ADMIN_ID, 'req-from-other-admin'),
+      acceptEnrollmentRequest(OTHER_STUDENT_ID, 'req-from-admin'),
+    ])
+
+    expect(first.kind).toBe('ok')
+    expect(second.kind).toBe('ok')
+  })
+
+  it('serializes an enrollment decision with a concurrent role change to the acting superuser', async () => {
+    await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, OTHER_STUDENT_ID])).updateAndCount({
+      role: 'SUPERUSER',
+    })
+    await addRequest({ id: 'req-race-role', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const [roleChange, decision] = await Promise.all([
+      adminUsers.changeRole({ actorId: OTHER_STUDENT_ID, targetUserId: ADMIN_ID, role: 'USER' }),
+      acceptEnrollmentRequest(ADMIN_ID, 'req-race-role'),
+    ])
+
+    expect(roleChange.kind).toBe('ok')
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-race-role' }).first()
+    if (decision.kind === 'ok') {
+      expect(request).toMatchObject({ status: 'ACCEPTED', adminState: 'TREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    } else {
+      expect(decision).toEqual({ kind: 'forbidden' })
+      expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+    }
+  })
+
+  it('serializes an enrollment decision with a concurrent occurrence scope removal from the acting superuser', async () => {
+    await db.orm.public.User.where((user) => user.id.in([ADMIN_ID, OTHER_STUDENT_ID])).updateAndCount({
+      role: 'SUPERUSER',
+    })
+    await addRequest({ id: 'req-race-scope', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const [revoke, decision] = await Promise.all([
+      adminUsers.revokeOccurrenceScope({
+        actorId: OTHER_STUDENT_ID,
+        targetUserId: ADMIN_ID,
+        occurrenceId: scopeOccurrence.id,
+        occurrenceYear: scopeOccurrence.year,
+      }),
+      acceptEnrollmentRequest(ADMIN_ID, 'req-race-scope'),
+    ])
+
+    expect(revoke).toEqual({ kind: 'ok' })
+    const scopeRows = await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).all()
+    expect(scopeRows.some((row) => row.occurrenceId === scopeOccurrence.id)).toBe(false)
+    const request = await db.orm.public.EnrollmentRequest.where({ id: 'req-race-scope' }).first()
+    if (decision.kind === 'ok') {
+      expect(request).toMatchObject({ status: 'ACCEPTED', adminState: 'TREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+    } else {
+      expect(decision).toEqual({ kind: 'forbidden' })
+      expect(request).toMatchObject({ status: 'PENDING', adminState: 'UNTREATED' })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+    }
+  })
+
+  it('serializes an enrollment decision with a concurrent role change to the student', async () => {
+    await db.orm.public.User.where({ id: OTHER_STUDENT_ID }).update({ role: 'SUPERUSER' })
+    await addRequest({ id: 'req-race-student-role', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+
+    const [roleChange, decision] = await Promise.all([
+      adminUsers.changeRole({ actorId: OTHER_STUDENT_ID, targetUserId: STUDENT_ID, role: 'ADMIN' }),
+      acceptEnrollmentRequest(ADMIN_ID, 'req-race-student-role'),
+    ])
+
+    expect(roleChange.kind).toBe('ok')
+    expect(decision.kind).toBe('ok')
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
   })
 })

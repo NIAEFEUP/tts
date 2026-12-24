@@ -73,7 +73,8 @@ describe('enrollment requests routes', () => {
           occurrence: {
             id: 587177,
             year: 2025,
-            courseUnit: { id: 42, acronym: 'BD', name: 'Bases de Dados', semester: 1 },
+            semester: 1,
+            courseUnit: { id: 42, acronym: 'BD', name: 'Bases de Dados' },
           },
           enrolling: true,
         },

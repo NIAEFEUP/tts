@@ -12,7 +12,8 @@ Thank you for contributing to **[TTS — Time Table Selector](https://tts.niaefe
 - [Milestones & Issues](#milestones--issues)
 - [Branching](#branching)
 - [Commits](#commits)
-- [Opening a Pull Request](#opening-a-pull-request)
+- [PR Titles](#pr-titles)
+- [Pull Request Workflow](#pull-request-workflow)
 - [Code Standards](#code-standards)
 - [Useful Commands](#useful-commands)
 - [Getting Help](#getting-help)
@@ -158,9 +159,15 @@ We follow the [Conventional Commits](https://www.conventionalcommits.org/) stand
 | `fix`      | A bug fix                                         |
 | `refactor` | Code restructuring without changing behavior      |
 | `style`    | Formatting, CSS changes with no logic alterations |
-| `chore`    | Build tasks, package updates, configuration       |
+| `perf`     | A change that improves performance                |
+| `chore`    | Tooling, package updates, configuration           |
+| `build`    | Build system or external dependency changes       |
+| `ci`       | CI configuration and workflow changes             |
 | `docs`     | Documentation changes only                        |
 | `test`     | Adding or updating tests                          |
+| `revert`   | Reverts a previous commit                         |
+
+The PR title check accepts exactly this list, so a type that is valid in a commit is valid in a title.
 
 ### Scopes
 
@@ -185,6 +192,50 @@ fix(db): correct foreign key constraint on exchange requests
 
 - Write in the **imperative, present tense** ("add" instead of "added" or "adds").
 - Keep the subject line concise (under 72 characters).
+
+---
+
+## PR Titles
+
+PR titles must use the **same Conventional Commits format as commits**. This is enforced, not cosmetic: an organization-level ruleset (`Enforce PR Name`) requires the `Validate PR Title` workflow to pass, and a non-conforming title fails the `check-title` check and blocks the merge.
+
+The rule applies to **PRs targeting `beta`**, the default branch. PRs into `develop` are not gated, but keep the format anyway — the title becomes the squash commit message.
+
+```text
+<type>(<scope>): <subject>
+```
+
+| Part        | Required | Rules                                                          |
+| ----------- | -------- | -------------------------------------------------------------- |
+| `<type>`    | yes      | Lowercase, one of the [commit types](#commit-types) above      |
+| `<scope>`   | no       | Free-form; use the [scopes](#scopes) above (`fe`, `be`, `db`…) |
+| `<subject>` | yes      | Imperative, present tense, under 72 characters                 |
+
+- The colon and the single space after it are mandatory: `feat(be): add …`, not `feat(be):add …`.
+- **Breaking changes** use `!` before the colon, because a title is a single line: `feat(be)!: drop the v0 planner payload`.
+- The subject is not case-checked, but we write it lowercase to match the history.
+
+**Valid:**
+
+```text
+feat(fe): migrate student lookup to v1
+fix(be): keep the schedule refresh inside the proxy timeout
+docs: document the PR title convention
+ci: run database tests on pull requests
+```
+
+**Rejected:**
+
+```text
+[FE] Feat: Migrate student lookup to v1   # [FE] prefix → no release type found
+[BE] Test: Replace fake-driven tests      # [BE] prefix → no release type found
+Feat: Migrate student lookup to v1        # Feat        → unknown release type
+feat(be) add the students endpoint        # no ": "     → no release type found
+```
+
+> The area belongs in the scope, inside the parentheses — never as a `[FE]` / `[BE]` prefix. A prefix stops the title from parsing at all, which is why the failing run reports _no release type found_ rather than an unknown type. The full list of accepted types is printed in the failed run's log.
+
+> Renaming a PR does not reliably re-trigger the check, so `check-title` can stay green while the title is invalid. If you rename a PR, re-run **Validate PR Title** from the Actions tab.
 
 ---
 
@@ -245,6 +296,7 @@ infrastructure/  ← Database repositories, external service adapters
 - Follow the project's `oxlint` and `oxfmt` configuration — run `bun run lint` and `bun run format` from the repo root.
 - Use the Prisma client (`db` from `infrastructure/database/prisma.ts`) — avoid raw SQL unless strictly necessary.
 - After editing `contract.prisma`, **always** run `bun run contract:emit` in `apps/backend`. The generated `contract.json` and `contract.d.ts` are git-ignored.
+- After editing either app's `.env.schema`, run `bun run env:check` from the repo root to regenerate and verify the generated `env.d.ts` files. Do not edit `env.d.ts` by hand.
 - New API endpoints must follow existing naming patterns in `src/interface/routes/`.
 - Document new endpoints in `apps/backend/docs/endpoints.md`.
 
@@ -259,9 +311,10 @@ infrastructure/  ← Database repositories, external service adapters
 ### Tests
 
 - **Backend**: Add or update tests in `apps/backend/tests/`. Run with `bun run test`.
-- **Frontend**: Add or update tests in `apps/frontend/src/` (co-located `.test.tsx` files). Run with `bun run test`.
+- **Frontend**: No test suite is configured yet.
+- **Regression tests**: bugs should include a `regression #<issue>` test; `bun run test:regression` in `apps/backend` fails if no tests match the tag.
 - Backend test layout, shared helpers, and conventions: see [tech-stack.md §10 Testing](../apps/backend/docs/tech-stack.md#10-testing-bun-test) and [AGENTS.md § Testing](../AGENTS.md#testing).
-- Run the test suite before pushing.
+- Run the test suite before pushing. PR CI runs parallel `static`, `unit`, `db-tests`, and `prod-smoke` jobs gated by `ci-ok` (displayed as `Required`); docs-only PRs skip the code jobs.
 
 ### Do's and Don'ts
 
@@ -284,11 +337,13 @@ bun run lint             # lint all apps (oxlint)
 bun run lint:fix         # lint + auto-fix
 bun run format           # format all apps (oxfmt)
 bun run format:check     # check formatting
+bun run env:check        # verify generated env.d.ts files match .env.schema
 
 # backend (apps/backend)
 bun run dev              # start dev server with hot reload
 bun run start            # start production server
 bun run test             # run tests
+bun run test:regression  # run regression tests tagged regression #<issue>
 bun run typecheck        # emit contract + typecheck
 bun run contract:emit    # generate Prisma contract (required after schema changes)
 bun run db:init          # create database tables (empty DB only)

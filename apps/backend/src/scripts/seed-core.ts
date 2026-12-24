@@ -87,6 +87,9 @@ const EXCHANGE_CLOSES = Temporal.Instant.from('2026-12-20T23:59:59Z')
 /** How many of a course's occurrences each student is enrolled in. */
 const ENROLLMENTS_PER_STUDENT = 4
 
+/** Weekdays the demo timetable can use without overlapping an enrollment. */
+const DEMO_WEEKDAYS = 4
+
 // --- Reset ------------------------------------------------------------------
 
 async function reset(tx: Tx): Promise<void> {
@@ -102,8 +105,8 @@ async function reset(tx: Tx): Promise<void> {
       "ExchangeCycle", "ExchangeCycleAdminAction", "ExchangeCycleSource",
       "ExchangeItem", "ExchangeParticipant", "ExchangePeriod",
       "ExchangeRequest", "Faculty", "FacultyCourse", "Occurrence",
-      "PlannerState", "Professor", "ScheduleSlot", "Session", "SlotClass",
-      "SlotProfessor", "StudentCourseMetadata", "User"
+      "PlannerState", "Professor", "ScheduleSlot", "Session", "Setting", "SlotClass",
+      "SlotProfessor", "StudentCourseMetadata", "User", "UserAdminChange"
     RESTART IDENTITY CASCADE
   `
     .affectedCount()
@@ -138,15 +141,17 @@ async function seedCatalog(tx: Tx): Promise<void> {
   )
 
   // CourseUnit ids are autoincrement, so create them one by one and remember
-  // the generated id for each fixture key.
+  // the generated id for each fixture key. Every fixture unit carries a
+  // sigarra id; the column stays nullable for databases brought forward from
+  // pre-v4 dumps, whose existing rows have no id to stamp.
   const unitIdByKey = new Map<string, number>()
   for (const unit of fixture.courseUnits) {
     const row = await tx.orm.public.CourseUnit.select('id').create({
       courseId: unit.courseId,
       acronym: unit.acronym,
       name: unit.name,
-      semester: unit.semester,
       courseUnitYear: unit.courseUnitYear,
+      sigarraUcId: unit.sigarraUcId,
     })
     unitIdByKey.set(unit.key, row.id)
   }
@@ -162,12 +167,21 @@ async function seedCatalog(tx: Tx): Promise<void> {
         courseUnitId,
         courseId: o.courseId,
         year: o.year,
+        semester: o.semester,
         ects: o.ects,
         url: o.url,
         hash: o.hash,
       }
     }),
   )
+
+  // The active term is manual (no clock derivation). The demo catalog is
+  // 2026/27, so seed that as the term the app serves.
+  await tx.orm.public.Setting.create({
+    key: 'activeTerm',
+    value: JSON.stringify({ year: 2026, semester: 1 }),
+    updatedBy: null,
+  })
 }
 
 // --- Demo exchange data -----------------------------------------------------
@@ -268,6 +282,65 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     occurrencesByCourse.set(o.courseId, list)
   }
 
+  // 4b. Give every demo class a TP + PL week so the timetable renders. The
+  //     weekday follows the same sorted per-course list used for enrollment,
+  //     so the first `ENROLLMENTS_PER_STUDENT` units never overlap — even if
+  //     the fixture order changes. Extend the cycle before raising the count.
+  if (ENROLLMENTS_PER_STUDENT > DEMO_WEEKDAYS) {
+    throw new Error(
+      `The demo timetable has ${DEMO_WEEKDAYS} non-overlapping weekdays; keep ENROLLMENTS_PER_STUDENT <= ${DEMO_WEEKDAYS}.`,
+    )
+  }
+
+  const occurrenceIndexByCourse = new Map<number, number>()
+  for (const list of occurrencesByCourse.values()) {
+    list.forEach((o, i) => occurrenceIndexByCourse.set(o.id, i))
+  }
+
+  const slotRows: Array<{
+    id: number
+    lessonType: string
+    dayOfWeek: number
+    startMinute: number
+    durationMin: number
+    location: string
+  }> = []
+  const slotClassRows: Array<{ slotId: number; classId: number }> = []
+  let nextSlotId = 1
+
+  for (const o of demoOccurrences) {
+    const idx = occurrenceIndexByCourse.get(o.id) ?? 0
+
+    const ids = classIdsByOcc.get(o.id)!
+    const dayOfWeek = 1 + (idx % DEMO_WEEKDAYS) // 1 = Monday … 7 = Sunday
+    const location = `B${101 + (idx % 20)}`
+    const classStarts = [
+      { classId: ids.a, startMinute: 8 * 60 },
+      { classId: ids.b, startMinute: 11 * 60 },
+    ]
+
+    for (const { classId, startMinute } of classStarts) {
+      for (const [lessonType, offset] of [
+        ['TP', 0],
+        ['PL', 3 * 60],
+      ] as const) {
+        const slotId = nextSlotId++
+        slotRows.push({
+          id: slotId,
+          lessonType,
+          dayOfWeek,
+          startMinute: startMinute + offset,
+          durationMin: 120,
+          location,
+        })
+        slotClassRows.push({ slotId, classId })
+      }
+    }
+  }
+
+  await tx.orm.public.ScheduleSlot.createAll(slotRows)
+  await tx.orm.public.SlotClass.createAll(slotClassRows)
+
   const enrollRows: Array<{ userId: string; classId: number }> = []
   const enrollmentsByStudent = new Map<string, Array<{ occurrenceId: number; classId: number }>>()
   const nextStudentIndex = new Map<number, number>()
@@ -286,6 +359,16 @@ async function seedDemo(tx: Tx): Promise<DemoSummary> {
     })
     enrollmentsByStudent.set(s.nmec, mine)
   }
+
+  // The demo admin is the account a developer actually logs into (`ADMIN_UP`),
+  // so give it a schedule too: without enrollments the exchange page has no
+  // units to show. It reuses the first L.EIC occurrences and is not added to
+  // any exchange cycle, so the authored demo exchanges stay untouched.
+  const adminScheduleOccurrences = (occurrencesByCourse.get(22841) ?? []).slice(0, ENROLLMENTS_PER_STUDENT)
+  for (const o of adminScheduleOccurrences) {
+    enrollRows.push({ userId: ADMIN_ID, classId: classIdsByOcc.get(o.id)!.a })
+  }
+
   await tx.orm.public.Enrollment.createAll(enrollRows)
 
   // Participants per occurrence, sorted by NMEC for determinism.

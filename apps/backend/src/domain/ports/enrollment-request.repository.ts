@@ -2,6 +2,8 @@
 // requests. Routes and use-cases depend on this interface; the Prisma
 // implementation lives in `infrastructure/database/repositories/`.
 
+import type { CourseUnitSemester } from './course-unit.repository'
+
 /** Lifecycle of a request. `CANCELLED` means the student withdrew every option. */
 export type EnrollmentRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'PARTIALLY_ACCEPTED' | 'CANCELLED'
 
@@ -32,11 +34,12 @@ export type EnrollmentRequestOption = {
   occurrence: {
     id: number
     year: number
+    /** 1 = first semester, 2 = second. Lives on the occurrence, not the unit. */
+    semester: CourseUnitSemester
     courseUnit: {
       id: number
       acronym: string
       name: string
-      semester: number
     }
   }
   /** `true` = enroll in the occurrence, `false` = drop it. */

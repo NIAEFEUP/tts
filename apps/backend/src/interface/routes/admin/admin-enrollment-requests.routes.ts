@@ -4,6 +4,7 @@ import {
   createAcceptAdminEnrollmentRequest,
   createRejectAdminEnrollmentRequest,
 } from '@/application/use-cases/admin-enrollment-requests/decide-admin-enrollment-request'
+import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import type {
   AdminEnrollmentRequestDecision,
@@ -12,7 +13,8 @@ import type {
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import {
   adminEnrollmentRequestListItemSchema,
   adminEnrollmentRequestSchema,
@@ -40,6 +42,7 @@ type AdminDependencies = {
 
 export type AdminRoutesDeps = {
   sessions: SessionRepository
+  ensureEnrollments: EnsureEnrollments
 }
 
 /** Turns a decision outcome into the response body, or the matching HTTP error. */
@@ -63,15 +66,29 @@ function toDecisionResponse(result: AdminEnrollmentRequestDecision, id: string) 
         `Enrollment request ${id} cannot be accepted: an occurrence to enroll in has no classes`,
         409,
       )
+    case 'schedule-classes-not-found': {
+      const classes = result.missing.map(({ className, occurrenceId }) => `${className} (${occurrenceId})`).join(', ')
+      throw new HttpError(
+        'schedule-classes-not-found',
+        `Sigarra returned classes that are not in the local catalog: ${classes}. Sync the catalog and retry.`,
+        409,
+      )
+    }
+    case 'schedule-sync-failed':
+      throw new HttpError(
+        'schedule-sync-failed',
+        `Enrollment request ${id} cannot be accepted: the student's schedule could not be initialized from Sigarra (${result.message})`,
+        502,
+      )
   }
 }
 
-export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
+export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: AdminRoutesDeps) =>
   new Elysia<'/v1/admin/enrollment-requests', AdminDependencies>({
     prefix: '/v1/admin/enrollment-requests',
   })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     .model({
       EnrollmentRequestPage: t.Object({
         requests: t.Array(adminEnrollmentRequestListItemSchema),
@@ -107,7 +124,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
       {
         query: adminEnrollmentRequestQuerySchema,
         response: { 200: 'EnrollmentRequestPage', 400: 'ApiError', 401: 'ApiError', 403: 'ApiError', 422: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'List enrollment requests in my occurrence scope' },
+        detail: apiDetail({
+          tag: 'admin-enrollment-requests',
+          summary: 'List enrollment requests in my occurrence scope',
+          operationId: 'adminListEnrollmentRequests',
+        }),
       },
     )
     .post(
@@ -118,8 +139,9 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
 
         const acceptEnrollmentRequest = createAcceptAdminEnrollmentRequest({
           adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+          ensureEnrollments,
         })
-        const result = await acceptEnrollmentRequest(user.id, params.id, user.role === 'SUPERUSER')
+        const result = await acceptEnrollmentRequest(user.id, params.id)
         return toDecisionResponse(result, params.id)
       },
       {
@@ -130,8 +152,13 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
           403: 'ApiError',
           404: 'ApiError',
           409: 'ApiError',
+          502: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Accept an enrollment request' },
+        detail: apiDetail({
+          tag: 'admin-enrollment-requests',
+          summary: 'Accept an enrollment request',
+          operationId: 'adminAcceptEnrollmentRequest',
+        }),
       },
     )
     .post(
@@ -142,8 +169,9 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
 
         const rejectEnrollmentRequest = createRejectAdminEnrollmentRequest({
           adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+          ensureEnrollments,
         })
-        const result = await rejectEnrollmentRequest(user.id, params.id, user.role === 'SUPERUSER')
+        const result = await rejectEnrollmentRequest(user.id, params.id)
         return toDecisionResponse(result, params.id)
       },
       {
@@ -155,6 +183,10 @@ export const adminEnrollmentRequestRoutes = ({ sessions }: AdminRoutesDeps) =>
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['admin'], summary: 'Reject an enrollment request' },
+        detail: apiDetail({
+          tag: 'admin-enrollment-requests',
+          summary: 'Reject an enrollment request',
+          operationId: 'adminRejectEnrollmentRequest',
+        }),
       },
     )

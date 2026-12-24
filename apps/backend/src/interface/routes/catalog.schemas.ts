@@ -22,25 +22,26 @@ export const courseSchema = t.Object({
 })
 
 /** An abstract, year-agnostic course unit ("BD" — Bases de Dados). It owns no
- * classes, periods, or enrollments — those belong to an `occurrence`.
- * `courseUnitYear` is the curricular year in the course plan (1..6), distinct
- * from `occurrence.year`, the academic year it is taught in. */
+ * classes, periods, semesters, or enrollments — those belong to an
+ * `occurrence`. `courseUnitYear` is the curricular year in the course plan
+ * (1..6), distinct from `occurrence.year`, the academic year it is taught in. */
 export const courseUnitSchema = t.Object({
   id: t.Number(),
   courseId: t.Number(),
   acronym: t.String(),
   name: t.String(),
-  semester: t.Union([t.Literal(1), t.Literal(2)]),
   courseUnitYear: t.Integer({ minimum: 1, maximum: 6 }),
 })
 
-/** A concrete occurrence of a course unit: the (unit, course, year) tuple
- * where the unit is actually taught. `id` is unique per academic year. */
+/** A concrete occurrence of a course unit: the (unit, course, year, semester)
+ * tuple where the unit is actually taught. `id` is unique per academic year.
+ * A unit taught in both semesters has two occurrences in the same year. */
 export const occurrenceSchema = t.Object({
   id: t.Number(),
   courseUnitId: t.Number(),
   courseId: t.Number(),
   year: t.Number(),
+  semester: t.Union([t.Literal(1), t.Literal(2)]),
   ects: t.Number(),
   url: t.String(),
   hash: t.String(),

@@ -2,9 +2,11 @@
 // course unit. Routes depend on this interface; the Prisma implementation
 // lives in `infrastructure/database/repositories/`.
 //
-// An occurrence is the (course unit, course, academic year) tuple: the place
-// where a course unit is actually taught. It owns the classes, schedule,
-// exchange periods, and admin scope that the abstract `CourseUnit` does not.
+// An occurrence is the (course unit, course, academic year, semester) tuple:
+// the place where a course unit is actually taught. It owns the classes,
+// schedule, semester, exchange periods, and admin scope that the abstract
+// `CourseUnit` does not. A unit taught in both semesters has one occurrence per
+// semester, even within the same academic year.
 
 import type { CourseUnitSemester, CourseUnitYear } from './course-unit.repository'
 
@@ -17,6 +19,7 @@ export type Occurrence = {
   courseUnitId: number
   courseId: number
   year: number
+  semester: CourseUnitSemester
   ects: number
   url: string
   hash: string
@@ -42,9 +45,22 @@ export type OccurrenceWithUnit = Occurrence & {
  */
 export type OccurrenceFilter = {
   year?: number
-  /** 1 = first semester, 2 = second semester */
-  /** Which semester to keep — same union as `CourseUnit.semester`. */
+  /**
+   * Which semester to keep. `semester` lives on `Occurrence`, so this filters
+   * the occurrence row directly — a unit taught in both semesters has one
+   * occurrence per semester.
+   */
   semester?: CourseUnitSemester
+}
+
+/** How much catalog data exists for one `(year, semester)` term. */
+export type TermReadiness = {
+  /** Distinct courses with at least one occurrence in the term. */
+  courses: number
+  /** Total occurrences in the catalog for the term. */
+  occurrences: number
+  /** Occurrences with a non-null classesSyncedAt (classes/schedule already synced). */
+  classesSynced: number
 }
 
 /**
@@ -78,4 +94,10 @@ export type OccurrenceRepository = {
    * separate query.
    */
   findById(id: number, year: number): Promise<OccurrenceWithUnit | null>
+
+  /** Hashes for every matching (id, year), ordered by id and then newest year. */
+  findHashesByIds(ids: number[]): Promise<Pick<Occurrence, 'id' | 'year' | 'hash'>[]>
+
+  /** Catalog coverage for one academic term: distinct courses and occurrences. */
+  countForTerm(year: number, semester: CourseUnitSemester): Promise<TermReadiness>
 }

@@ -11,7 +11,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.6.2",
-    "fern-api": "5.144.3",
+    "fern-api": "5.252.4",
     "typescript": "^6.0.3"
   }
 }

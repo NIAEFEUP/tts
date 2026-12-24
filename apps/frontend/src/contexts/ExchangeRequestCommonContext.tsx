@@ -1,15 +1,17 @@
 import { Context, Dispatch, SetStateAction } from 'react'
 import { createContext } from 'react'
-import { ClassDescriptor, DirectExchangeRequest, MarketplaceRequest } from '../@types'
+import { ClassDescriptor, DirectExchangeRequest, MarketplaceRequest, V1MarketplaceRequest } from '../@types'
 import { StudentRequestCardStatus } from '../utils/requests'
 
+export type CommonExchangeRequest = MarketplaceRequest | V1MarketplaceRequest | DirectExchangeRequest
+
 interface ExchangeRequestCommonContext {
-  request: MarketplaceRequest | DirectExchangeRequest
-  setRequest: Dispatch<SetStateAction<MarketplaceRequest | DirectExchangeRequest>>
-  hiddenRequests: Set<number>
-  setHiddenRequests: Dispatch<SetStateAction<Set<number>>>
-  chosenRequest: MarketplaceRequest | DirectExchangeRequest | null
-  setChosenRequest: Dispatch<SetStateAction<MarketplaceRequest | DirectExchangeRequest | null>>
+  request: CommonExchangeRequest
+  setRequest: Dispatch<SetStateAction<CommonExchangeRequest>>
+  hiddenRequests: Set<string | number>
+  setHiddenRequests: Dispatch<SetStateAction<Set<string | number>>>
+  chosenRequest: CommonExchangeRequest | null
+  setChosenRequest: Dispatch<SetStateAction<CommonExchangeRequest | null>>
   exchangeSchedule: Array<ClassDescriptor>
   selectAll: boolean
   setSelectAll: Dispatch<SetStateAction<boolean>>

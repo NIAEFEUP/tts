@@ -13,8 +13,11 @@ import type { SlotRepository } from '@/domain/ports/slot.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { ExchangePeriodsRepository } from '@/domain/ports/exchange-period.repository'
 import type { AdminRepository } from '@/domain/ports/admin.repository'
+import type { AdminUserRepository } from '@/domain/ports/admin-user.repository'
 import type { EnrollmentRequestRepository } from '@/domain/ports/enrollment-request.repository'
 import type { AdminEnrollmentRequestRepository } from '@/domain/ports/admin-enrollment-request.repository'
+import type { AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
+import type { SettingsRepository } from '@/domain/ports/settings.repository'
 
 import { createExchangePeriodsRepository } from './prisma-exchange-periods.repository'
 import { createCourseRepository } from './prisma-course.repository'
@@ -30,8 +33,11 @@ import { createClassRepository } from './prisma-class.repository'
 import { createSlotRepository } from './prisma-slot.repository'
 import { createExchangeRepository } from './prisma-exchange.repository'
 import { createAdminRepository } from './prisma-admin.repository'
+import { createPrismaAdminUserRepository } from './prisma-admin-user.repository'
 import { createEnrollmentRequestRepository } from './prisma-enrollment-request.repository'
 import { createPrismaAdminEnrollmentRequestRepository } from './prisma-admin-enrollment-request.repository'
+import { createPrismaAdminExchangeRepository } from './prisma-admin-exchange.repository'
+import { createSettingsRepository } from './prisma-settings.repository'
 
 export type Repositories = {
   courseRepository: CourseRepository
@@ -48,8 +54,11 @@ export type Repositories = {
   exchangeRepository: ExchangeRepository
   exchangePeriodsRepository: ExchangePeriodsRepository
   adminRepository: AdminRepository
+  adminUserRepository: AdminUserRepository
   enrollmentRequestRepository: EnrollmentRequestRepository
   adminEnrollmentRequestRepository: AdminEnrollmentRequestRepository
+  settingsRepository: SettingsRepository
+  adminExchangeRepository: AdminExchangeRepository
 }
 
 export function createRepositories(db: Db): Repositories {
@@ -68,7 +77,10 @@ export function createRepositories(db: Db): Repositories {
     exchangeRepository: createExchangeRepository({ db }),
     exchangePeriodsRepository: createExchangePeriodsRepository({ db }),
     adminRepository: createAdminRepository({ db }),
+    adminUserRepository: createPrismaAdminUserRepository({ db }),
     enrollmentRequestRepository: createEnrollmentRequestRepository({ db }),
     adminEnrollmentRequestRepository: createPrismaAdminEnrollmentRequestRepository({ db }),
+    adminExchangeRepository: createPrismaAdminExchangeRepository({ db }),
+    settingsRepository: createSettingsRepository({ db }),
   }
 }

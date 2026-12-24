@@ -60,11 +60,11 @@ export const enrollmentRequestOptionSchema = t.Object({
   occurrence: t.Object({
     id: t.Integer(),
     year: t.Integer(),
+    semester: t.Union([t.Literal(1), t.Literal(2)]),
     courseUnit: t.Object({
       id: t.Integer(),
       acronym: t.String(),
       name: t.String(),
-      semester: t.Number(),
     }),
   }),
   enrolling: t.Boolean(),

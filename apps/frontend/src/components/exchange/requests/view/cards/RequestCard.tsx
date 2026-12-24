@@ -1,18 +1,20 @@
 import { useContext, useState, useEffect } from 'react'
 import { Button } from '../../../../ui/new/button'
 import { Card, CardContent, CardFooter } from '../../../../ui/card'
-import { Checkbox } from '../../../../ui/new/checkbox'
 import { Divider } from '../../../../ui/new/divider'
 import { ListRequestChanges, OptionOrder } from './ListRequestChanges'
 import ExchangeRequestCommonContext from '../../../../../contexts/ExchangeRequestCommonContext'
 import { CommonCardHeader } from './CommonCardHeader'
 import ConflictsContext from '../../../../../contexts/ConflictsContext'
 import { toast } from '../../../../ui/new/toaster'
-import { exchangeErrorToText } from '../../../../../utils/error'
 import useMarketplaceAcceptExchange from '../../../../../hooks/useMarketplaceAcceptExchange'
 import { MoonLoader } from 'react-spinners'
 
-export const RequestCard = () => {
+type Props = {
+  onClaimed?: () => void
+}
+
+export const RequestCard = ({ onClaimed }: Props) => {
   const {
     chosenRequest,
     hiddenRequests,
@@ -21,19 +23,18 @@ export const RequestCard = () => {
     setOpen,
     selectedOptions,
     setSelectedOptions,
-    selectAll,
     setSelectAll,
     hide,
     togglePreview,
+    setHiddenRequests,
   } = useContext(ExchangeRequestCommonContext)
 
   const [hovered, setHovered] = useState<boolean>(false)
 
   const { conflictSeverity } = useContext(ConflictsContext)
 
-  const { trigger: requestExchangeProposal, isMutating: isProcessingExchangeProposal } = useMarketplaceAcceptExchange(
-    request,
-    selectedOptions,
+  const { trigger: claimOffer, isMutating: isProcessingExchangeProposal } = useMarketplaceAcceptExchange(
+    String(request.id),
   )
 
   useEffect(() => {
@@ -42,41 +43,24 @@ export const RequestCard = () => {
     }
   }, [chosenRequest])
 
-  const handleSelectAll = () => {
-    const newState = !selectAll
-    setSelectAll(newState)
-
-    for (const key of selectedOptions.keys()) {
-      selectedOptions.set(key, newState)
-    }
-
-    const newSelectedOptions = new Map(selectedOptions)
-    setSelectedOptions(newSelectedOptions)
-    togglePreview(newSelectedOptions)
-  }
-
   const submitExchange = async (e) => {
     e.preventDefault()
 
     try {
-      const response = await requestExchangeProposal()
-      if (response && response.ok) {
-        toast({
-          title: 'Troca proposta com sucesso!',
-          description:
-            'A proposta de troca foi realizada com sucesso. Podes confirmar a troca no email institucional ou na aba "recebidos" da página dos pedidos.',
-        })
-      } else {
-        toast({
-          title: 'Erro ao propor troca.',
-          description: exchangeErrorToText[(await response.json())['error']],
-          variant: 'negative',
-        })
-      }
+      await claimOffer()
+      toast({
+        title: 'Troca proposta com sucesso!',
+        description:
+          'Aceita a troca na aba "Recebidos". Fica pendente até a outra pessoa a aceitar e a administração a aprovar.',
+      })
+      // Closing restores the schedule before the card is hidden and refetched away.
+      setOpen(false)
+      setHiddenRequests((hidden) => new Set(hidden).add(request.id))
+      onClaimed?.()
     } catch (error) {
       toast({
         title: 'Erro ao propor a troca.',
-        description: `Houve um erro desconhecido: ${error.message}`,
+        description: error.message,
         variant: 'negative',
       })
     }
@@ -106,12 +90,13 @@ export const RequestCard = () => {
           <CardContent className={`p-0 px-4 ${open ? '' : 'hidden'}`}>
             {request.options?.map((option) => (
               <ListRequestChanges
-                key={crypto.randomUUID()}
+                key={`${request.id}-${option.course_info?.id ?? option.course_unit_id}`}
                 option={option}
                 selectedOptionsHook={[selectedOptions, setSelectedOptions]}
                 setSelectAll={setSelectAll}
                 togglePreview={togglePreview}
                 type={'marketplaceexchange'}
+                showChooseCheckbox={false}
                 optionOrder={OptionOrder.FROM_TO}
               />
             ))}
@@ -123,12 +108,6 @@ export const RequestCard = () => {
           )}
           <CardFooter className={open ? '' : 'hidden'}>
             <div className="flex flex-col w-full space-y-3">
-              <div className="flex flex-row items-center justify-center gap-x-2">
-                <Checkbox id={`select-all-${request.id}`} checked={selectAll} onChange={handleSelectAll} />
-                <label htmlFor={`select-all-${request.id}`} className="text-sm cursor-pointer select-none">
-                  Selecionar todas
-                </label>
-              </div>
               <form className="flex justify-center">
                 <Button
                   type="submit"
@@ -139,7 +118,7 @@ export const RequestCard = () => {
                       ? 'bg-red-400 cursor-not-allowed opacity-50'
                       : 'bg-green-600 text-white hover:bg-green-700 w-full'
                   }
-                  disabled={conflictSeverity}
+                  disabled={conflictSeverity || isProcessingExchangeProposal}
                 >
                   {isProcessingExchangeProposal ? <MoonLoader size={20} /> : <span>Propôr troca</span>}
                 </Button>

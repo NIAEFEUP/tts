@@ -12,7 +12,8 @@ import type { OccurrenceRepository } from '@/domain/ports/occurrence.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { createEnrollmentRequestSchema, enrollmentRequestSchema } from './enrollment-requests.schemas'
 import { toEnrollmentRequestResponse } from './enrollment-requests.presenter'
 
@@ -79,7 +80,7 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
     // Named model resolved per instance, like the other route groups: a route
     // that references `'ApiError'` in its response map needs it registered here.
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     // GET /v1/enrollment-requests
     .get(
       '/',
@@ -90,7 +91,11 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
       },
       {
         response: { 200: t.Array(enrollmentRequestSchema), 401: 'ApiError' },
-        detail: { tags: ['enrollment-requests'], summary: 'List my enrollment requests' },
+        detail: apiDetail({
+          tag: 'enrollment-requests',
+          summary: 'List my enrollment requests',
+          operationId: 'listMyEnrollmentRequests',
+        }),
       },
     )
     // POST /v1/enrollment-requests
@@ -119,7 +124,11 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
           401: 'ApiError',
           404: 'ApiError',
         },
-        detail: { tags: ['enrollment-requests'], summary: 'Submit an enrollment or drop request' },
+        detail: apiDetail({
+          tag: 'enrollment-requests',
+          summary: 'Submit an enrollment or drop request',
+          operationId: 'createEnrollmentRequest',
+        }),
       },
     )
     // GET /v1/enrollment-requests/:id
@@ -145,7 +154,11 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
       {
         params: t.Object({ id: t.String({ minLength: 1 }) }),
         response: { 200: enrollmentRequestSchema, 401: 'ApiError', 403: 'ApiError', 404: 'ApiError' },
-        detail: { tags: ['enrollment-requests'], summary: 'Get one of my enrollment requests' },
+        detail: apiDetail({
+          tag: 'enrollment-requests',
+          summary: 'Get one of my enrollment requests',
+          operationId: 'getEnrollmentRequest',
+        }),
       },
     )
     // DELETE /v1/enrollment-requests/:id
@@ -189,7 +202,11 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
           404: 'ApiError',
           409: 'ApiError',
         },
-        detail: { tags: ['enrollment-requests'], summary: 'Withdraw an enrollment request' },
+        detail: apiDetail({
+          tag: 'enrollment-requests',
+          summary: 'Withdraw an enrollment request',
+          operationId: 'withdrawEnrollmentRequest',
+        }),
       },
     )
     // DELETE /v1/enrollment-requests/:id/options/:occurrenceId/:occurrenceYear

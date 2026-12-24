@@ -133,7 +133,7 @@ const rows = await db.runtime().query(plan)
 **Rules:**
 
 - One `db` singleton exported from `src/infrastructure/database/prisma.ts`
-- Never import `contract.json` or `contract.d.ts` directly outside `prisma.ts`
+- Never import `contract.json` or `contract.d.ts` directly outside `prisma.ts`. Exception: `scripts/migrate.ts` (`db:deploy`) imports `contract.json` for the control client, since `prisma.ts` opens a runtime client and needs the varlock-resolved `ENV`
 - Map `db` query results to domain entities in repositories — don't let Prisma types leak into `domain/`
 
 > **Note — Prisma Studio in v8:** Prisma 8 doesn't ship its own Studio, but you can launch the Prisma 7 Studio pointed directly at your database via `bun run db:studio`. It spins up `prisma@prev studio --url $DATABASE_URL` under the hood and gives you the same visual inspector.
@@ -356,25 +356,26 @@ tests/
 │   └── main.test.ts                    # composition root
 ├── core/
 │   └── nmec.test.ts                    # pure helpers
-├── frontend-integration.test.ts        # cross-origin/CORS regression guard
-└── interface/
-    ├── middleware/
-    │   └── error-handler.test.ts
-    ├── plugins/
-    │   └── openapi.test.ts
-    └── routes/
-        ├── support/                    # shared helpers, not test suites
-        │   ├── auth-test-utils.ts      # test user, config, session/IdP fakes
-        │   └── catalog-test-utils.ts   # catalog fixtures, fake repos, createCatalogApp()
-        ├── auth/
-        │   ├── auth.routes.test.ts
-        │   └── auth-compat.routes.test.ts
-        ├── catalog/
-        │   ├── courses.test.ts
-        │   ├── faculties.test.ts
-        │   ├── course-units.test.ts
-        │   └── occurrences.test.ts     # planned
-        └── ...                         # one folder per route group (users, exchanges, admin, …)
+├── interface/
+│   ├── middleware/
+│   │   └── error-handler.test.ts
+│   ├── plugins/
+│   │   └── openapi.test.ts
+│   └── routes/
+│       ├── support/                    # shared helpers, not test suites
+│       │   ├── auth-test-utils.ts      # test user, config, session/IdP fakes
+│       │   └── catalog-test-utils.ts   # catalog fixtures, fake repos, createCatalogApp()
+│       ├── auth/
+│       │   ├── auth.routes.test.ts
+│       │   └── auth-compat.routes.test.ts
+│       ├── catalog/
+│       │   ├── courses.test.ts
+│       │   ├── faculties.test.ts
+│       │   ├── course-units.test.ts
+│       │   └── occurrences.test.ts     # planned
+│       └── ...                         # one folder per route group (users, exchanges, admin, …)
+└── regression/                         # cross-cutting regressions only, not layer tests
+    └── frontend-integration.test.ts    # CORS guard for the frontend origin (#823)
 ```
 
 Route tests are grouped by feature under `tests/interface/routes/`. That grouping is ahead of `src/interface/routes/`, which still keeps catalog routes flat (`courses.routes.ts`, `faculties.routes.ts`), so don't read the two trees as a 1:1 mirror. Shared fixtures and fakes go in `support/` (files are not named `*.test.ts`, so Bun never runs them as suites). One `describe` per file, `it` per case.
@@ -402,16 +403,53 @@ describe('courses routes', () => {
 })
 ```
 
+**Test layers and ownership:**
+
+Route tests and repository tests answer different questions; don't let one pretend to be the other.
+
+| Layer             | Lives in                                          | Owns                                                                                                                |
+| ----------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Route / HTTP      | `tests/interface/**` (fake repositories)          | status codes, request validation, response shapes, auth, and which repository method is called with which arguments |
+| Repository / DB   | `tests/integration/**` (real PostgreSQL)          | filters, joins, ordering, pagination, transactions, locks, rollback, and cascades                                   |
+| Domain / use-case | `tests/domain/**`, `tests/application/**` (stubs) | business rules and branch decisions, without HTTP or SQL                                                            |
+
+A fake in `tests/interface/routes/support/*` must not be the only proof of a rule that belongs to a repository. If a fake implements filtering, ordering, dedupe, joins, or a state transition, the real rule needs a DB test — or the fake must stop implementing it. Route tests should assert that the route forwards the right input and serialises the result; they do not re-prove the fake's query semantics.
+
+Repository suites are opt-in: `bun run test` skips them, `bun run test:db` runs them against a seeded Postgres (`bun run db:seed:demo`), and CI's `db-tests` job runs the same command. Shared DB fixtures live in `tests/integration/support/db-test-utils.ts`.
+
 Full conventions — runner, structure, shared helpers, and what not to duplicate — live in `AGENTS.md` → Testing.
+
+**Regression tests:** an ordinary `bun:test` suite that protects a _fixed bug_ instead of a unit. A normal test states intended behaviour; a regression test is pinned to the issue that broke it and must fail before the fix — revert only `apps/backend/src/`, watch it go red, restore. `bun run test` runs them like everything else; the tag exists so the subset can be run on its own.
+
+- **Where:** the test's normal layer folder (`tests/domain`, `tests/application`, `tests/interface`, `tests/infrastructure`). Do not add a parallel `tests/regression/` entry for a layer test — that folder is reserved for cross-cutting tests that boot the whole app (CORS, boot wiring), e.g. `tests/regression/frontend-integration.test.ts`.
+- **Naming:** `regression #<issue>` — a nested `describe` when the case is a whole suite, or an `it('regression #<issue>: …')` title when one case in a suite is the regression. Link the issue in a comment and keep the file's top-level `describe` named after the unit under test.
+
+**Example:**
+
+```typescript
+// tests/interface/routes/exchanges/withdraw-claim.test.ts
+describe('exchange withdraw-claim routes', () => {
+  describe('regression #868', () => {
+    // https://github.com/NIAEFEUP/tts/issues/868 — a repeated withdrawal answered
+    // 403, because once the claim is gone the claimer is no longer the claimer.
+    it('answers 409, not 403, when the claimer withdraws twice', async () => {
+      // ...
+    })
+  })
+})
+```
+
+`bun run test:regression` runs only the tagged tests and exits non-zero when no tagged tests match (the run has no passing regression tests, e.g. if the filter is broken or every `regression #` tag is missing). CI runs it in the `unit` job after the full suite so the regression subset can never silently match nothing; it does not catch an individual test that lost its tag while other tagged tests still pass. Extra arguments are forwarded to `bun test`, so `bun run test:regression tests/foo.test.ts` narrows the run to a file.
 
 **Scripts:**
 
 ```json
 {
   "scripts": {
-    "test": "bun test",
-    "test:watch": "bun test --watch",
-    "test:coverage": "bun test --coverage"
+    "test": "varlock run -- bun test",
+    "test:watch": "varlock run -- bun test --watch",
+    "test:coverage": "varlock run -- bun test --coverage",
+    "test:regression": "varlock run -- bun scripts/run-regression-tests.ts"
   }
 }
 ```

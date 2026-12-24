@@ -6,7 +6,8 @@ import type { AdminRepository } from '@/domain/ports/admin.repository'
 import type { SessionRepository } from '@/domain/ports/session.repository'
 import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
-import { apiError } from '@/interface/middleware/error-handler'
+import { openApiModels } from '@/interface/openapi/models'
+import { apiDetail } from '@/interface/openapi/operation'
 import { courseSchema, occurrenceWithUnitSchema } from '../catalog.schemas'
 
 // Two read-only views of what the signed-in admin can manage:
@@ -16,6 +17,8 @@ import { courseSchema, occurrenceWithUnitSchema } from '../catalog.schemas'
 //
 // No session gives 401 (auth middleware). A signed-in user who is not an
 // admin gets 403. No scope gives an empty list.
+
+const adminOccurrenceSchema = t.Composite([occurrenceWithUnitSchema, t.Object({ courseAcronym: t.String() })])
 
 type AdminDependencies = {
   decorator: {
@@ -35,7 +38,7 @@ export type AdminRoutesDeps = {
 export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
   new Elysia<'/v1/admin', AdminDependencies>({ prefix: '/v1/admin' })
     .use(createRequiredAuthMiddleware({ resolveSession: sessions.resolve }))
-    .model({ ApiError: apiError })
+    .model(openApiModels)
     // GET /v1/admin/courses
     // Only reads AdminCourse. Being admin of a course says nothing about
     // its occurrences.
@@ -49,7 +52,11 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
       },
       {
         response: { 200: t.Array(courseSchema), 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'List courses I can administer' },
+        detail: apiDetail({
+          tag: 'admin-scopes',
+          summary: 'List courses I can administer',
+          operationId: 'adminListCourses',
+        }),
       },
     )
     // GET /v1/admin/occurrences
@@ -64,7 +71,11 @@ export const adminScopeRoutes = ({ sessions }: AdminRoutesDeps) =>
         return repositories.adminRepository.findOccurrencesByAdmin(user.id)
       },
       {
-        response: { 200: t.Array(occurrenceWithUnitSchema), 401: 'ApiError', 403: 'ApiError' },
-        detail: { tags: ['admin'], summary: 'List occurrences I can administer' },
+        response: { 200: t.Array(adminOccurrenceSchema), 401: 'ApiError', 403: 'ApiError' },
+        detail: apiDetail({
+          tag: 'admin-scopes',
+          summary: 'List occurrences I can administer',
+          operationId: 'adminListOccurrences',
+        }),
       },
     )

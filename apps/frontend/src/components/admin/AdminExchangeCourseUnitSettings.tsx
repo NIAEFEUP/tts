@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import useAdminOccurrences from '../../hooks/admin/useAdminOccurrences'
 import useOccurrencePeriods from '../../hooks/admin/useOccurrencePeriods'
-import exchangeRequestService from '../../api/services/exchangeRequestService'
+import adminService from '../../api/services/adminService'
 import { AdminExchangePeriodDeleteConfirmation } from './AdminExchangePeriodDeleteConfirmation'
 import { ExchangePeriodForm } from './AdminExchangePeriodForm'
 import { ExchangePeriodTable } from './AdminExchangePeriodTable'
@@ -28,8 +28,6 @@ export const AdminExchangeCourseUnitSettings = () => {
     isLoading: periodsLoading,
     mutate,
   } = useOccurrencePeriods(selectedOccurrence)
-  // shortcut: the legacy write calls below still take this id, replaced by /v1/occurrences/:id/periods in #954
-  const selectedCourseUnit = selectedOccurrence?.id ?? null
 
   const [addingPeriod, setAddingPeriod] = useState<boolean>(false)
   const [startDate, setStartDate] = useState<Date>()
@@ -60,31 +58,32 @@ export const AdminExchangeCourseUnitSettings = () => {
     setDeleteDialogOpen(false)
   }, [occurrences.length, occurrencesError, occurrencesLoading])
 
+  const closeEdit = () => {
+    setEditingPeriodId(null)
+    setEditingStartDate(undefined)
+    setEditingEndDate(undefined)
+  }
+
+  // Any successful load without the edited period leaves edit mode, otherwise no other row could be edited.
   useEffect(() => {
-    if (!addingPeriod && editingPeriodId === null) {
-      setErrorMessage(null)
-    }
-  }, [addingPeriod, editingPeriodId])
+    if (periodsLoading || periodsError || editingPeriodId === null) return
+    if (!periods.some((period) => period.id === editingPeriodId)) closeEdit()
+  }, [periods, periodsLoading, periodsError, editingPeriodId])
 
   const handleAddPeriod = async (e) => {
     e.preventDefault()
-    if (!startDate || !endDate || !selectedCourseUnit) return
+    if (!startDate || !endDate || !selectedOccurrence) return
     try {
       setIsLoading(true)
       setErrorMessage(null)
-      const response = await exchangeRequestService.addCourseUnitExchangePeriod(startDate, endDate, selectedCourseUnit)
-      if (!response.ok) {
-        const data = await response.json()
-        setErrorMessage(data.error || 'Erro ao adicionar período.')
-        return
-      }
+      await adminService.createPeriod(selectedOccurrence, { startsAt: startDate, endsAt: endDate })
       setAddingPeriod(false)
       setStartDate(undefined)
       setEndDate(undefined)
       mutate()
     } catch (error) {
       console.error('Failed to add exchange period:', error)
-      setErrorMessage('Erro de rede ao adicionar o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao adicionar o período.')
     } finally {
       setIsLoading(false)
     }
@@ -92,43 +91,47 @@ export const AdminExchangeCourseUnitSettings = () => {
 
   const handleEditPeriod = async (e) => {
     e.preventDefault()
-    if (!editingStartDate || !editingEndDate || !selectedCourseUnit || editingPeriodId === null) return
+    if (!editingStartDate || !editingEndDate || editingPeriodId === null) return
+    const period = periods.find((candidate) => candidate.id === editingPeriodId)
     try {
       setIsLoading(true)
       setErrorMessage(null)
-      const response = await exchangeRequestService.editCourseUnitExchangePeriod(
-        editingStartDate,
-        editingEndDate,
-        selectedCourseUnit,
-        editingPeriodId,
-      )
-      if (!response.ok) {
-        const data = await response.json()
-        setErrorMessage(data.error || 'Erro ao atualizar período.')
+      if (!period) {
+        setErrorMessage('Este período de troca já não existe.')
+        await mutate()
         return
       }
-      setEditingPeriodId(null)
-      setEditingStartDate(undefined)
-      setEditingEndDate(undefined)
+      await adminService.updatePeriod(period.occurrenceId, period.id, {
+        startsAt: editingStartDate,
+        endsAt: editingEndDate,
+      })
+      closeEdit()
       mutate()
     } catch (error) {
       console.error('Failed to update exchange period:', error)
-      setErrorMessage('Erro de rede ao atualizar o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao atualizar o período.')
+      await mutate()
     } finally {
       setIsLoading(false)
     }
   }
 
   const handleDeletePeriod = async (periodId: string) => {
-    if (!selectedCourseUnit) return
+    const period = periods.find((candidate) => candidate.id === periodId)
     try {
       setIsLoading(true)
-      const response = await exchangeRequestService.deleteCourseUnitExchangePeriod(selectedCourseUnit, periodId)
-      if (!response.ok) setErrorMessage('Erro ao remover período.')
+      setErrorMessage(null)
+      if (!period) {
+        setErrorMessage('Este período de troca já não existe.')
+        await mutate()
+        return
+      }
+      await adminService.deletePeriod(period.occurrenceId, period.id)
       mutate()
     } catch (error) {
       console.error('Failed to delete exchange period:', error)
-      setErrorMessage('Erro de rede ao remover o período.')
+      setErrorMessage(error instanceof Error ? error.message : 'Erro de rede ao remover o período.')
+      await mutate()
     } finally {
       setIsLoading(false)
     }
@@ -151,9 +154,7 @@ export const AdminExchangeCourseUnitSettings = () => {
   }
 
   const onCancelEdit = () => {
-    setEditingPeriodId(null)
-    setEditingStartDate(undefined)
-    setEditingEndDate(undefined)
+    closeEdit()
     setErrorMessage(null)
   }
 
@@ -171,7 +172,10 @@ export const AdminExchangeCourseUnitSettings = () => {
         <Card className="col-span-2 rounded-2xl shadow-md">
           <CardHeader>
             <div className="flex flex-row justify-between items-center">
-              <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
+              <div>
+                <CardTitle className="text-xl">Períodos de troca ativos</CardTitle>
+                {selectedOccurrence && <p className="text-sm text-muted-foreground">{selectedOccurrence.name}</p>}
+              </div>
               <Button
                 onClick={() => {
                   setAddingPeriod((prev) => {
@@ -180,7 +184,7 @@ export const AdminExchangeCourseUnitSettings = () => {
                   })
                   setEditingPeriodId(null)
                 }}
-                disabled={selectedCourseUnit === null}
+                disabled={selectedOccurrence === null}
                 size="md"
                 square
                 className="hover:bg-accent/90"
@@ -190,11 +194,7 @@ export const AdminExchangeCourseUnitSettings = () => {
             </div>
           </CardHeader>
           <CardContent>
-            {errorMessage && (
-              <div className="text-sm text-red-600 px-2 py-1 rounded-md bg-red-100 border border-red-300 mb-4">
-                {errorMessage}
-              </div>
-            )}
+            {errorMessage && <div className="text-sm text-red-600 px-2 py-1 mb-4">{errorMessage}</div>}
             {addingPeriod && (
               <ExchangePeriodForm
                 startDate={startDate}
@@ -227,35 +227,40 @@ export const AdminExchangeCourseUnitSettings = () => {
             />
           </CardContent>
         </Card>
-        <Card className="rounded-2xl shadow-md">
-          <CardHeader>
+        <Card className="flex h-[40rem] min-w-0 flex-col rounded-2xl shadow-md">
+          <CardHeader className="shrink-0">
             <CardTitle className="text-lg">Cadeiras responsáveis</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-2">
+          <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto">
             {occurrencesLoading && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner size="sm" /> A carregar cadeiras…
-              </p>
+              <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner size="sm" aria-hidden="true" /> A carregar cadeiras…
+              </div>
             )}
             {occurrencesError && <p className="text-sm text-red-600">Erro ao carregar as cadeiras.</p>}
             {!occurrencesLoading && !occurrencesError && occurrences.length === 0 && (
               <p className="text-sm text-muted-foreground">Nenhuma cadeira disponível.</p>
             )}
-            {occurrences.map((occurrence) => (
-              <Button
-                key={keyOf(occurrence)}
-                variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
-                className="justify-start"
-                onClick={() => setSelectedKey(keyOf(occurrence))}
-              >
-                {occurrence.name}
-              </Button>
-            ))}
+            {occurrences.map((occurrence) => {
+              const label = `${occurrence.acronym} · ${occurrence.courseAcronym ?? occurrence.courseId} · ${occurrence.year}`
+              return (
+                <Button
+                  key={keyOf(occurrence)}
+                  variant={selectedOccurrence === occurrence ? 'primary' : 'ghost'}
+                  className="w-full min-w-0 justify-start overflow-hidden"
+                  title={occurrence.name}
+                  onClick={() => setSelectedKey(keyOf(occurrence))}
+                >
+                  <span className="truncate">{label}</span>
+                </Button>
+              )
+            })}
           </CardContent>
         </Card>
       </div>
       <AdminExchangePeriodDeleteConfirmation
         open={deleteDialogOpen}
+        isLoading={isLoading}
         onOpenChange={setDeleteDialogOpen}
         onConfirm={confirmDelete}
       />

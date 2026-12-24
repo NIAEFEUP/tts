@@ -1,6 +1,8 @@
+import { Temporal } from 'temporal-polyfill'
 import { and } from '@prisma/orm-postgres/orm-client'
 
 import type {
+  AdminEnrollmentDecisionTarget,
   AdminEnrollmentDecisionWrite,
   AdminEnrollmentRequest,
   AdminEnrollmentRequestDecision,
@@ -15,6 +17,11 @@ import type { Db } from '@/infrastructure/database/prisma'
 import { REQUEST_COLUMNS, loadEnrollmentRequests, type RequestRow } from './prisma-enrollment-request.utils'
 
 type OrmClient = { orm: Db['orm'] }
+
+type ScopeLink = { occurrenceId: number; occurrenceYear: number }
+
+const inScope = (links: ScopeLink[] | null, occurrenceId: number, occurrenceYear: number) =>
+  links === null || links.some((link) => link.occurrenceId === occurrenceId && link.occurrenceYear === occurrenceYear)
 
 // Adds the student name, one query for the whole page.
 async function withUserNames(client: OrmClient, requests: EnrollmentRequest[]): Promise<AdminEnrollmentRequest[]> {
@@ -120,7 +127,7 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
               (link) => `${link.occurrenceId}:${link.occurrenceYear}`,
             ),
           )
-      const inScope = (option: { occurrence: { id: number; year: number } }) =>
+      const optionInScope = (option: { occurrence: { id: number; year: number } }) =>
         scopedKeys === null || scopedKeys.has(`${option.occurrence.id}:${option.occurrence.year}`)
 
       const total = totalRow.total
@@ -131,10 +138,10 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         // still waits for a decision: each admin decides their own options.
         requests: page.map((request) => ({
           ...request,
-          options: request.options.filter(inScope),
+          options: request.options.filter(optionInScope),
           canDecide:
             isDecidableAdminEnrollmentRequest(request) &&
-            request.options.some((option) => option.adminState === 'UNTREATED' && inScope(option)),
+            request.options.some((option) => option.adminState === 'UNTREATED' && optionInScope(option)),
         })),
         page: filters.page,
         pageSize: filters.pageSize,
@@ -160,6 +167,41 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
       }))
     },
 
+    async resolveDecisionTarget(adminUserId, id): Promise<AdminEnrollmentDecisionTarget> {
+      const row = await db.orm.public.EnrollmentRequest.where({ id })
+        .select(...REQUEST_COLUMNS)
+        .first()
+      if (!row) return { kind: 'not-found' }
+
+      const admin = await db.orm.public.User.where({ id: adminUserId }).select('id', 'role').first()
+      if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
+
+      const options = await db.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
+      const links =
+        admin.role === 'SUPERUSER' ? null : await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
+      const scopedOptions = options.filter((option) => inScope(links, option.occurrenceId, option.occurrenceYear))
+      // Scope first, so an admin outside the scope cannot learn the state of the request.
+      if (options.length === 0 || scopedOptions.length === 0) return { kind: 'forbidden' }
+      if (!isDecidableAdminEnrollmentRequest(row)) return { kind: 'not-pending' }
+      if (!scopedOptions.some((option) => option.adminState === 'UNTREATED')) return { kind: 'not-pending' }
+
+      const [request] = await hydrate(db, [row])
+      if (!request) throw new Error(`Enrollment request ${id} could not be hydrated`)
+
+      return {
+        kind: 'ok',
+        userId: row.userId,
+        request,
+        scope:
+          links === null
+            ? null
+            : links.map((link) => ({
+                occurrenceId: link.occurrenceId,
+                occurrenceYear: link.occurrenceYear,
+              })),
+      }
+    },
+
     async findClassIds(occurrenceId, occurrenceYear) {
       const classes = await db.orm.public.Class.where((classRow) => classRow.occurrenceId.eq(occurrenceId))
         .where((classRow) => classRow.occurrenceYear.eq(occurrenceYear))
@@ -180,15 +222,64 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
 
     async applyDecision(write: AdminEnrollmentDecisionWrite): Promise<AdminEnrollmentRequestDecision> {
       return db.transaction(async (tx) => {
-        // Lock the request row so two admins deciding different options in
-        // parallel each see the other's write when they recompute the request.
+        // Read the owner before locking, so the admin and the student can be
+        // locked together in ascending id order. Role changes, scope changes
+        // and enrollment decisions all take user locks in this same order, so
+        // they serialize without deadlocking and a decision cannot commit after
+        // losing its authority.
+        const initial = await tx.orm.public.EnrollmentRequest.where({ id: write.requestId })
+          .select('id', 'userId')
+          .first()
+        if (!initial) return { kind: 'not-found' }
+        const userId = initial.userId
+
+        const lockedUsers = await tx.orm.public.User.where((user) => user.id.in([write.adminUserId, userId]))
+          .orderBy((user) => user.id.asc())
+          .forNoKeyUpdate()
+          .select('id', 'role', 'enrollmentsSyncedAt')
+          .all()
+        const admin = lockedUsers.find((user) => user.id === write.adminUserId)
+        if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
+        const student = lockedUsers.find((user) => user.id === userId)
+        if (!student) throw new Error(`User ${userId} not found`)
+
+        // Lock the request so two admins deciding different options in parallel
+        // each see the other's write when they recompute the request.
         // `forNoKeyUpdate` still allows the option/enrollment writes, which take
         // a key-share lock on this row through their foreign keys.
-        const locked = await tx.orm.public.EnrollmentRequest.where({ id: write.requestId }).forNoKeyUpdate().first()
-        if (!locked) return { kind: 'not-found' }
-        if (!isDecidableAdminEnrollmentRequest(locked)) return { kind: 'not-pending' }
+        const row = await tx.orm.public.EnrollmentRequest.where({ id: write.requestId })
+          .forNoKeyUpdate()
+          .select(...REQUEST_COLUMNS)
+          .first()
+        if (!row) return { kind: 'not-found' }
+
+        const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: write.requestId }).all()
+        const links =
+          admin.role === 'SUPERUSER'
+            ? null
+            : await tx.orm.public.AdminOccurrence.where({ userId: write.adminUserId }).all()
+        const scopedOptions = options.filter((option) => inScope(links, option.occurrenceId, option.occurrenceYear))
+        // Scope first, so an admin outside the scope cannot learn the state of the request.
+        if (options.length === 0 || scopedOptions.length === 0) return { kind: 'forbidden' }
+        if (!write.options.every((option) => inScope(links, option.occurrenceId, option.occurrenceYear))) {
+          return { kind: 'forbidden' }
+        }
+        if (!isDecidableAdminEnrollmentRequest(row)) return { kind: 'not-pending' }
+
+        // Capture whether the student's schedule was already initialized before
+        // an accepted drop can delete their last enrollment row. A student with
+        // rows but no marker is still initialized (hasSyncedEnrollments treats
+        // rows as loaded). Only stamp when an acceptance changes an initialized
+        // schedule; stamping a never-loaded student would make their first
+        // schedule page skip Sigarra and show only this change.
+        const existingEnrollment =
+          student.enrollmentsSyncedAt === null
+            ? await tx.orm.public.Enrollment.where({ userId }).select('classId').first()
+            : null
+        const wasInitialized = student.enrollmentsSyncedAt !== null || existingEnrollment !== null
 
         let applied = 0
+        let appliedAccept = false
         for (const option of write.options) {
           // Conditional on UNTREATED: an option another admin already decided
           // is skipped instead of overwritten.
@@ -197,32 +288,50 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
             occurrenceId: option.occurrenceId,
             occurrenceYear: option.occurrenceYear,
           })
-            .where((row) => row.adminState.eq('UNTREATED'))
+            .where((optionRow) => optionRow.adminState.eq('UNTREATED'))
             .updateAndCount({ adminState: option.decision === 'accept' ? 'TREATED' : 'REJECTED' })
           if (affected !== 1) continue
           applied += 1
+          if (option.decision === 'accept') appliedAccept = true
 
           if (option.removeClassIds.length > 0) {
-            await tx.orm.public.Enrollment.where({ userId: write.userId })
+            await tx.orm.public.Enrollment.where({ userId })
               .where((enrollment) => enrollment.classId.in(option.removeClassIds))
               .deleteAndCount()
           }
 
           if (option.addClassIds.length > 0) {
-            const existing = await tx.orm.public.Enrollment.where({ userId: write.userId })
-              .where((enrollment) => enrollment.classId.in(option.addClassIds))
+            // Check the whole occurrence, not only the target class: a
+            // concurrent schedule sync may have added another class of this
+            // occurrence while the use-case was planning, and one class per
+            // occurrence is enough.
+            const occurrenceClasses = await tx.orm.public.Class.where((classRow) =>
+              classRow.occurrenceId.eq(option.occurrenceId),
+            )
+              .where((classRow) => classRow.occurrenceYear.eq(option.occurrenceYear))
+              .select('id')
+              .all()
+            const occurrenceClassIds = occurrenceClasses.map((classRow) => classRow.id)
+            const checkIds = occurrenceClassIds.length > 0 ? occurrenceClassIds : option.addClassIds
+            const existing = await tx.orm.public.Enrollment.where({ userId })
+              .where((enrollment) => enrollment.classId.in(checkIds))
               .select('classId')
               .all()
-            const held = new Set(existing.map((enrollment) => enrollment.classId))
-            const missing = option.addClassIds.filter((classId) => !held.has(classId))
-            if (missing.length > 0) {
-              await tx.orm.public.Enrollment.createAll(missing.map((classId) => ({ userId: write.userId, classId })))
+            if (existing.length === 0) {
+              await tx.orm.public.Enrollment.createAll(option.addClassIds.map((classId) => ({ userId, classId })))
             }
           }
         }
 
         // Another admin decided every option first: nothing left for this call.
         if (applied === 0) return { kind: 'not-pending' }
+
+        // The accepted decision owns the student's local enrollment state now,
+        // even when it leaves zero rows (a drop). Only stamp when the schedule
+        // was already initialized (the use-case syncs a brand-new student first).
+        if (appliedAccept && wasInitialized) {
+          await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+        }
 
         // The request is the aggregate of its options, so recompute it from
         // what each admin decided instead of assuming the whole request moved.
@@ -234,13 +343,25 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         // `summariseEnrollmentRequest` is the single source of truth shared with
         // the student cancellation path: status carries the outcome, adminState
         // only says whether every option was handled.
-        const state = summariseEnrollmentRequest(states, locked.adminState)
+        const state = summariseEnrollmentRequest(states, row.adminState)
 
         await tx.orm.public.EnrollmentRequest.where({ id: write.requestId })
           .where((request) => request.status.eq('PENDING'))
           .updateAndCount({ adminState: state.adminState, status: state.status })
 
-        const request = await hydrateOne(tx, write.requestId)
+        const hydrated = await hydrateOne(tx, write.requestId)
+        // The decision response follows the same scope rule as the list: an
+        // admin only sees the options of occurrences they manage. A SUPERUSER
+        // (`links === null`) gets every option.
+        const request =
+          links === null
+            ? hydrated
+            : {
+                ...hydrated,
+                options: hydrated.options.filter((option) =>
+                  inScope(links, option.occurrence.id, option.occurrence.year),
+                ),
+              }
         return { kind: 'ok', request }
       })
     },

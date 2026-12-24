@@ -60,6 +60,9 @@ COPY --from=backend-build /usr/src/tts/tsconfig.base.json /usr/src/tts/
 COPY --from=backend-build /usr/src/tts/apps/backend/package.json /usr/src/tts/apps/backend/bunfig.toml /usr/src/tts/apps/backend/tsconfig*.json /usr/src/tts/apps/backend/.env.schema ./
 # Includes the generated Prisma contract
 COPY --from=backend-build /usr/src/tts/apps/backend/src/ src/
+# Applied by the deploy's init container: `bun run db:deploy`
+COPY --from=backend-build /usr/src/tts/apps/backend/migrations/ migrations/
+COPY apps/backend/scripts/migrate.ts scripts/
 
 USER bun
 
@@ -81,7 +84,6 @@ COPY apps/frontend/bunfig.toml apps/frontend/tsconfig*.json apps/frontend/.env.s
 COPY apps/frontend/*.config.js apps/frontend/*.config.ts ./
 COPY apps/frontend/public/ public/
 COPY apps/frontend/src/ src/
-COPY apps/frontend/tests/ tests/
 COPY apps/frontend/index.html ./
 
 # frontend-dev

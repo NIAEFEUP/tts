@@ -1,3 +1,7 @@
+import {
+  DECIDABLE_ADMIN_STATES,
+  isDecidableAdminEnrollmentRequest,
+} from '@/domain/ports/admin-enrollment-request.repository'
 import type {
   CancelEnrollmentRequestOptionOutcome,
   CreateEnrollmentRequestOutcome,
@@ -14,12 +18,11 @@ import { REQUEST_COLUMNS, loadEnrollmentRequests } from './prisma-enrollment-req
 type OrmClient = { orm: Db['orm'] }
 
 /**
- * The first incoming option that still waits for a decision on one of the
- * student's non-cancelled requests. Withdrawn requests and options are excluded
- * so cancelling frees the occurrence for a new request, and a decided option
- * does not block a new one either: once the admin answered, the student may
- * submit a drop (or ask again). `enrolling` is ignored: one live intent per
- * occurrence is enough.
+ * The first incoming option that already exists on one of the student's
+ * pending, still-decidable requests. Withdrawn and final requests no longer
+ * hold a live intent (even if an older writer left their options `UNTREATED`),
+ * so they neither block resubmission nor let a decision be undone. `enrolling`
+ * is ignored: one live intent per occurrence is enough.
  */
 async function findActiveDuplicate(
   client: OrmClient,
@@ -27,7 +30,8 @@ async function findActiveDuplicate(
   options: NewEnrollmentRequestOption[],
 ): Promise<{ occurrenceId: number; occurrenceYear: number } | null> {
   const activeRequests = await client.orm.public.EnrollmentRequest.where((request) => request.userId.eq(userId))
-    .where((request) => request.status.neq('CANCELLED'))
+    .where((request) => request.status.eq('PENDING'))
+    .where((request) => request.adminState.in([...DECIDABLE_ADMIN_STATES]))
     .select('id')
     .all()
 
@@ -121,9 +125,9 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
         // enrollment writes, which take a key-share lock through the FK.
         const locked = await tx.orm.public.EnrollmentRequest.where({ id })
           .forNoKeyUpdate()
-          .select('id', 'status')
+          .select('id', 'status', 'adminState')
           .first()
-        if (!locked || locked.status !== 'PENDING') return 'not-pending'
+        if (!locked || !isDecidableAdminEnrollmentRequest(locked)) return 'not-pending'
 
         const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).select('adminState').all()
 
@@ -147,7 +151,7 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
           .select('id', 'status', 'adminState')
           .first()
         if (!locked) return { kind: 'not-found' }
-        if (locked.status !== 'PENDING') return { kind: 'not-pending' }
+        if (!isDecidableAdminEnrollmentRequest(locked)) return { kind: 'not-pending' }
 
         // Conditional on UNTREATED, like the admin decision: a concurrent
         // cancel or decision cannot be overwritten.

@@ -1,0 +1,66 @@
+[
+  {
+    "id": "table.Setting",
+    "label": "Create table \"Setting\"",
+    "summary": "Creates table \"Setting\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Setting"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Setting\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": ["\"public\".\"Setting\""]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Setting\"",
+        "sql": "CREATE TABLE \"public\".\"Setting\" (\n  \"key\" text NOT NULL,\n  \"updatedAt\" timestamptz NOT NULL,\n  \"updatedBy\" text,\n  \"value\" text NOT NULL,\n  PRIMARY KEY (\"key\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Setting\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": ["\"public\".\"Setting\""]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.seed-Setting-activeTerm",
+    "label": "Data transform: seed-Setting-activeTerm",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check seed-Setting-activeTerm has work to do",
+        "sql": "SELECT EXISTS (\n            SELECT 1 AS missing\n             WHERE NOT EXISTS (\n               SELECT 1 FROM \"public\".\"Setting\" WHERE \"key\" = 'activeTerm'\n             )\n          ) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run seed-Setting-activeTerm",
+        "sql": "\n            INSERT INTO \"public\".\"Setting\" (\"key\", \"value\", \"updatedAt\", \"updatedBy\")\n            VALUES ('activeTerm', '{\"year\":2026,\"semester\":1}', now(), NULL)\n            ON CONFLICT (\"key\") DO NOTHING\n          ",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify seed-Setting-activeTerm resolved all violations",
+        "sql": "SELECT NOT EXISTS (\n            SELECT 1 AS missing\n             WHERE NOT EXISTS (\n               SELECT 1 FROM \"public\".\"Setting\" WHERE \"key\" = 'activeTerm'\n             )\n          ) AS ok",
+        "params": []
+      }
+    ]
+  }
+]

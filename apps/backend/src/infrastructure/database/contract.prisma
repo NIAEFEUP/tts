@@ -21,13 +21,16 @@
 //                  is visible — so the PK is a synthetic serial. Multiple
 //                  courses (e.g. LEIC + MIEIC) can share one CourseUnit row.
 //
-//   Occurrence  → "this subject, this year, in this course":
+//   Occurrence  → "this subject, this year, in this course, in this semester":
 //                  BD at LEIC 2025/26, BD at MIEIC 2025/26, ...
 //                  PK is the Sigarra `pv_ocorrencia_id`. Sigarra reuses the
 //                  same occurrence id across academic years, so the PK is the
-//                  composite (id, year) and the natural key
-//                  (courseUnitId, year, courseId) rejects duplicate inserts
-//                  within a single sync run.
+//                  composite (id, year). Sigarra can also create more than one
+//                  occurrence for the same (course unit, course, academic
+//                  year) — one per semester for a unit taught in both — so
+//                  `semester` is a per-occurrence fact and uniqueness is per
+//                  (courseUnitId, year, courseId, semester): at most one
+//                  occurrence per semester.
 //                  Classes / periods / admin / offers and exchange items all
 //                  hang off Occurrence, not CourseUnit.
 //
@@ -55,6 +58,14 @@ model User {
 
   createdAt DateTime @default(now())
 
+  // First-visit enrollment backfill marker, not a cache TTL: null means the
+  // student's schedule has never been initialized locally, so the next
+  // schedule/eligibility read may import it from Sigarra. Any authoritative
+  // local write (auto-fill, manual refresh, accepted admin request) stamps it,
+  // including when the write leaves zero rows, so a legitimately empty
+  // schedule is never mistaken for an uninitialized account and restored.
+  enrollmentsSyncedAt DateTime?
+
   enrollments            Enrollment[]
   exchangesCreated       ExchangeRequest[]     @relation("ExchangeCreator")
   exchangesTargeted      ExchangeRequest[]     @relation("ExchangeTarget")
@@ -62,11 +73,66 @@ model User {
   exchangeParticipations ExchangeParticipant[]
   enrollmentRequests     EnrollmentRequest[]
   sessions               Session[]
+  adminChangesReceived   UserAdminChange[]     @relation("UserAdminChangesReceived")
+  adminChangesMade       UserAdminChange[]     @relation("UserAdminChangesMade")
   adminCourses           AdminCourse[]
   adminOccurrences       AdminOccurrence[]
   courseMetadata         StudentCourseMetadata[]
   plannerStates          PlannerState[]
   exchangeCycleAdminActions ExchangeCycleAdminAction[]
+}
+
+// Append-only audit trail for superuser user administration: global role
+// changes and course/occurrence admin-scope grants/revocations. Every
+// successful mutation writes one immutable row in the same transaction as the
+// role/scope write. Rows are never updated or deleted; both FKs are Restrict so
+// an audit row cannot silently lose its actor (`changedById`) or subject
+// (`userId`). `kind` selects which nullable columns carry the payload:
+//   ROLE             fromRole -> toRole (action, course/occurrence null)
+//   COURSE_SCOPE     action GRANT/REVOKE, courseId
+//   OCCURRENCE_SCOPE action GRANT/REVOKE, occurrenceId + occurrenceYear
+// Reads order by (createdAt, id).
+enum UserAdminChangeKind {
+  ROLE
+  COURSE_SCOPE
+  OCCURRENCE_SCOPE
+}
+
+enum UserAdminChangeAction {
+  GRANT
+  REVOKE
+}
+
+model UserAdminChange {
+  id             String                 @id @default(uuid())
+  userId         String
+  user           User                   @relation("UserAdminChangesReceived", fields: [userId], references: [id], onDelete: Restrict)
+  changedById    String
+  changedBy      User                   @relation("UserAdminChangesMade", fields: [changedById], references: [id], onDelete: Restrict)
+  kind           UserAdminChangeKind
+  action         UserAdminChangeAction?
+  fromRole       UserRole?
+  toRole         UserRole?
+  courseId       Int?
+  occurrenceId   Int?
+  occurrenceYear Int?
+  createdAt      DateTime               @default(now())
+
+  @@index([userId, createdAt])
+  @@index([changedById, createdAt])
+  @@index([createdAt, id])
+  @@check(
+    expression: "kind <> 'ROLE' OR (action IS NULL AND \"fromRole\" IS NOT NULL AND \"toRole\" IS NOT NULL AND \"courseId\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
+    name: "UserAdminChange_role_payload_check"
+  )
+  @@check(
+    expression: "kind <> 'COURSE_SCOPE' OR (action IS NOT NULL AND \"courseId\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"occurrenceId\" IS NULL AND \"occurrenceYear\" IS NULL)",
+    name: "UserAdminChange_course_payload_check"
+  )
+  @@check(
+    expression: "kind <> 'OCCURRENCE_SCOPE' OR (action IS NOT NULL AND \"occurrenceId\" IS NOT NULL AND \"occurrenceYear\" IS NOT NULL AND \"fromRole\" IS NULL AND \"toRole\" IS NULL AND \"courseId\" IS NULL)",
+    name: "UserAdminChange_occurrence_payload_check"
+  )
 }
 
 // Opaque random token in an httpOnly cookie. Chosen over JWT so sessions are
@@ -103,7 +169,12 @@ model Course {
   id         Int      @id // Sigarra course id (already per academic year)
   acronym    String // "L.EIC"
   name       String
-  courseType String // "L" | "M" | "P"
+  // Sigarra's `pv_tipo_cur_sigla` — the degree cycle the course belongs to:
+  // "L" (licenciatura), "MI" (mestrado integrado), "M" (mestrado) or
+  // "D" (doutoramento). Degree cycles only. The old "P" value never existed
+  // in Sigarra's export (#891), and the committed fixture's "B" for L.EIC
+  // was a scraper regression the v4 scraper fixes.
+  courseType String // "L" | "MI" | "M" | "D"
   year       Int // academic year, e.g. 2025
   // Sigarra course page URL. No current FE component reads it (the Major type
   // declares it), kept for the rewrite — linking a course page from the
@@ -133,7 +204,7 @@ model FacultyCourse {
 }
 
 // Abstract course unit (year-agnostic). The yearly, course-scoped facts
-// (classes, schedule, periods, admin scope) live on Occurrence.
+// (semester, classes, schedule, periods, admin scope) live on Occurrence.
 model CourseUnit {
   // Synthetic: Sigarra exposes no stable course-unit id on the URLs the
   // sync hits — only `pv_ocorrencia_id` (the occurrence id) is visible.
@@ -145,11 +216,20 @@ model CourseUnit {
 
   acronym  String // "BD"
   name     String
-  semester Int // 1 | 2
+  // `semester` moved to Occurrence: Sigarra legitimately creates one
+  // occurrence per semester for a unit taught in both, so it is a fact about
+  // the occurrence, not the abstract unit.
   // Curricular year of the unit in its course plan (1..6) — "BD is a 2nd-year
   // unit". A plan-level position, distinct from `Occurrence.year`, which is the
   // academic year the unit is taught in.
   courseUnitYear Int
+  // Sigarra's stable course-unit id (`pv_ucurr_id`), emitted by the scraper
+  // since its v4 SQLite dump. Nullable because rows created before that dump
+  // (the committed fixture, pre-v4 databases) have none. Deliberately NOT
+  // unique: CourseUnit stays per-course, so a subject shared by two courses
+  // legitimately repeats the id — collapsing those rows is a recorded
+  // follow-up, not a schema guarantee.
+  sigarraUcId Int?
   // `year` (the academic year) and `ects` moved to Occurrence: `year` is
   // per-occurrence and `ects` can vary across courses sharing a CourseUnit (BD
   // for LEIC and BD for MIEIC carry different weights in the plans).
@@ -162,13 +242,15 @@ model CourseUnit {
   occurrences Occurrence[]
 
   @@index([courseId])
+  @@index([sigarraUcId])
 }
 
-// One row per (CourseUnit, Course, academic year) tuple in the Sigarra
-// catalog. `id` is Sigarra's `pv_ocorrencia_id`. The PK is the composite
-// (id, year) because Sigarra reuses the same occurrence id across academic
-// years; the unique (courseUnitId, year, courseId) rejects duplicate
-// inserts inside a single sync run.
+// One row per Sigarra occurrence in the catalog. `id` is Sigarra's
+// `pv_ocorrencia_id`. The PK is the composite (id, year) because Sigarra
+// reuses the same occurrence id across academic years. There is at most one
+// occurrence per (courseUnit, course, academic year, semester): Sigarra
+// creates one occurrence per semester for a unit taught in both, and duplicate
+// occurrences within one semester are a data error.
 model Occurrence {
   id          Int
   courseUnitId Int
@@ -177,12 +259,24 @@ model Occurrence {
   course      Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   year     Int // academic year, e.g. 2025
+  semester Int // 1 = first semester, 2 = second — Sigarra creates one occurrence per semester for units taught in both
   ects     Float
   // Sigarra occurrence page URL (ucurr_geral.ficha_uc_view?pv_ocorrencia_id=…).
   url      String
   // Backs GET /occurrence/hash?ids=... — lets the planner detect timetable
   // changes without re-fetching every occurrence.
   hash String @default("")
+
+  // Lazy class/schedule freshness (#1069). `classesSyncedAt` is the TTL anchor,
+  // stamped by a successful non-empty sync (applySchedule or the lazy refresh).
+  // `classesSyncAttemptedAt` records every attempt (success/empty/failure) so
+  // failures and not-yet-published timetables back off instead of refetching.
+  // `classesSyncLockedUntil` is a crash-safe lease claimed with a conditional
+  // UPDATE so concurrent requests and instances cause one Sigarra fetch per
+  // occurrence per TTL.
+  classesSyncedAt        DateTime?
+  classesSyncAttemptedAt DateTime?
+  classesSyncLockedUntil DateTime?
 
   classes      Class[]
   admins       AdminOccurrence[]
@@ -192,7 +286,8 @@ model Occurrence {
   items        ExchangeItem[]
 
   @@id([id, year])
-  @@unique([courseUnitId, year, courseId])
+  @@unique([courseUnitId, year, courseId, semester])
+  @@index([courseUnitId, year])
   @@index([courseId, year])
 }
 
@@ -569,14 +664,13 @@ model ExchangeItem {
 // The approved swap: at least two participants, each contributing their move.
 // Created when an offer is claimed or assigned, or by the two students of a
 // direct exchange; an unclaimed offer never gets one. Cycle-level fields that
-// used to live on the request: `adminState` (admin decision), `hash` (email
-// verification) and `lastValidatedAt` (revalidation).
+// used to live on the request: `adminState` (admin decision) and
+// `lastValidatedAt` (revalidation).
 model ExchangeCycle {
   id              String               @id @default(uuid())
   status          ExchangeCycleStatus  @default(PENDING)
   adminState      AdminValidationState @default(UNTREATED)
   origin          ExchangeCycleOrigin
-  hash            String?
   lastValidatedAt DateTime?
   createdAt       DateTime             @default(now())
   updatedAt       temporal.updatedAt()
@@ -588,7 +682,6 @@ model ExchangeCycle {
 
   @@index([status, createdAt])
   @@index([adminState, createdAt])
-  @@index([hash])
 }
 
 // One row per student in the swap. The moves themselves live on ExchangeItem,
@@ -604,6 +697,8 @@ model ExchangeParticipant {
   // timestamp is ExchangeItem.acceptedAt — this one must mirror it, never
   // diverge from it; #992 decides whether it is still needed.
   acceptedAt DateTime?
+  // The current email link's digest. Keep it after acceptance for repeat clicks.
+  verificationTokenHash String? @unique
 
   @@id([cycleId, userId])
   @@index([userId])
@@ -717,7 +812,28 @@ model StudentCourseMetadata {
 }
 
 // ===========================================================================
-// 8. PLANNER STATE — UI choice, kept as a free-form blob
+// 8. RUNTIME SETTINGS (editable without a deploy)
+// ===========================================================================
+
+// Small key/value store for configuration an admin changes at runtime, so it
+// does not live in the environment (which would require a redeploy, and for
+// `VITE_*` a frontend rebuild). `value` is JSON validated by the application
+// layer. Current key:
+//
+//   activeTerm -> {"year":2026,"semester":1}
+//
+// Year and semester live in one value so they can never disagree. `updatedAt`
+// is the database timestamp of the last write; `updatedBy` is the User.id of
+// the admin who made it, or null for seeded/system writes.
+model Setting {
+  key       String @id
+  value     String
+  updatedAt temporal.updatedAt()
+  updatedBy String?
+}
+
+// ===========================================================================
+// 9. PLANNER STATE (UI choice, kept as a free-form blob)
 // ===========================================================================
 
 // The student's cross-device planner: which course units they've picked,

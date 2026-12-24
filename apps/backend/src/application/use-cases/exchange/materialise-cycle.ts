@@ -10,6 +10,8 @@ import type { UserRepository } from '@/domain/ports/user.repository'
 import type { ExchangePermutationViolation } from '@/domain/services/exchange-permutation'
 import { findExchangePermutationViolation } from '@/domain/services/exchange-permutation'
 
+import type { EnrollmentFreshnessFailure, VerifyFreshEnrollments } from './enrollment-freshness'
+
 /**
  * Why an offer could not be turned into a cycle. Consumers map
  * `offer-not-found` and `second-participant-not-found` to `404`,
@@ -17,6 +19,7 @@ import { findExchangePermutationViolation } from '@/domain/services/exchange-per
  * `409`, and the remaining kinds to `400`.
  */
 export type MaterialiseCycleFailure =
+  | { kind: 'forbidden' }
   | { kind: 'offer-not-found' }
   | { kind: 'offer-not-open'; status: Exclude<ExchangeOfferStatus, 'OPEN'> }
   | { kind: 'already-materialised' }
@@ -26,6 +29,7 @@ export type MaterialiseCycleFailure =
   | { kind: 'second-participant-not-found' }
   | { kind: 'second-participant-not-enrolled' }
   | { kind: 'invalid-permutation'; violation: ExchangePermutationViolation }
+  | EnrollmentFreshnessFailure
 
 /** The cycle a claim or assignment produced, still awaiting admin review. */
 export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | MaterialiseCycleFailure
@@ -54,10 +58,8 @@ export type MaterialiseCycleResult = { kind: 'ok'; cycle: ExchangeCycle } | Mate
  * approval-gate revalidation stays with #981, the on-demand endpoint with
  * #869.
  *
- * A cancelled cycle does not block a later re-claim, but only after the
- * cancellation flow (#1018) resets the offer's status back to `OPEN`: a
- * `MATCHED` offer is treated as materialised regardless of its cycles, so the
- * reset is that flow's obligation, not this one's.
+ * A `MATCHED` offer is treated as materialised regardless of its cycles. A
+ * cancelled cycle only allows a re-claim when the offer is still `OPEN`.
  *
  * The resulting items are validated as a closed permutation with the same
  * domain rule direct exchange creation uses (#867): the classes given up by one
@@ -70,6 +72,7 @@ export function createMaterialiseCycle(deps: {
   exchanges: ExchangeRepository
   enrollments: EnrollmentRepository
   users: UserRepository
+  verifyFreshEnrollments: VerifyFreshEnrollments
 }) {
   return async function materialiseCycle(input: MaterialiseCycleRequest): Promise<MaterialiseCycleResult> {
     const offer = await deps.exchanges.findById(input.offerId)
@@ -78,9 +81,8 @@ export function createMaterialiseCycle(deps: {
     if (offer.type !== input.origin) return { kind: 'origin-mismatch', offerType: offer.type }
     if (offer.creatorId === input.secondParticipantId) return { kind: 'self-participant' }
 
-    // A matched offer, or one whose live cycle survived a status reset, has
-    // already been materialised. A cancelled cycle does not block a re-claim,
-    // but only once #1018 has reset the offer's status back to OPEN.
+    // A matched offer, or an open one that still has a live cycle, has already
+    // been materialised. A cancelled cycle does not block a re-claim.
     if (offer.status === 'MATCHED' || (offer.cycle !== null && offer.cycle.status !== 'CANCELLED')) {
       return { kind: 'already-materialised' }
     }
@@ -124,15 +126,24 @@ export function createMaterialiseCycle(deps: {
     ])
     if (violation) return { kind: 'invalid-permutation', violation }
 
+    const fresh = await deps.verifyFreshEnrollments([
+      { userId: offer.creatorId, classIds: [offer.fromClassId] },
+      { userId: input.secondParticipantId, classIds: [offer.toClassId] },
+    ])
+    if (fresh.kind !== 'ok') return fresh
+
     const outcome = await deps.exchanges.materialiseCycle({
       offerId: input.offerId,
       secondParticipantId: input.secondParticipantId,
       origin: input.origin,
+      ...(input.adminUserId !== undefined ? { adminUserId: input.adminUserId } : {}),
     })
 
     switch (outcome.kind) {
       case 'created':
         return { kind: 'ok', cycle: outcome.cycle }
+      case 'forbidden':
+        return { kind: 'forbidden' }
       case 'offer-not-found':
         return { kind: 'offer-not-found' }
       case 'cycle-already-exists':

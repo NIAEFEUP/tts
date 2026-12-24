@@ -22,5 +22,27 @@ export const readEdenError = (error: unknown): ApiErrorBody | null => {
   return { error: body.error, code: body.code }
 }
 
-/** Shared fallback for callers that only need a readable message. */
-export const edenErrorMessage = (error: unknown, fallback: string): string => readEdenError(error)?.error ?? fallback
+const API_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sessão expirou. É necessário iniciar sessão novamente.',
+  forbidden: 'Sem permissão para realizar esta ação.',
+  'validation-error': 'Os dados enviados não são válidos.',
+  'internal-error': 'Ocorreu um erro inesperado.',
+  'invalid-period-range': 'A data de início deve ser anterior à data de fim.',
+  'exchange-period-overlap': 'Este período de troca sobrepõe-se a outro período existente.',
+  'exchange-period-has-pending-requests':
+    'Não é possível alterar ou remover este período porque existem pedidos de troca pendentes.',
+  'exchange-period-not-found': 'Este período de troca já não existe.',
+  'course-not-found': 'O curso selecionado já não existe.',
+  'occurrence-not-found': 'A cadeira selecionada já não existe.',
+}
+
+/**
+ * Portuguese message for an API error. The backend's `error` text is English,
+ * so a code without copy uses the caller's `fallback`.
+ */
+export const edenErrorMessage = (error: unknown, fallback: string, overrides: Record<string, string> = {}): string => {
+  const apiError = readEdenError(error)
+  if (!apiError) return fallback
+
+  return overrides[apiError.code] ?? API_ERROR_MESSAGES[apiError.code] ?? fallback
+}

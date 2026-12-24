@@ -15,6 +15,7 @@ export default function RefreshScheduleButton({
   return (
     <Button
       square
+      disabled={isRefreshingStudentSchedule}
       className="bg-lightish hover:bg-lightish/90 text-black dark:bg-darkish dark:text-white"
       onClick={() => {
         forceRefreshStudentSchedule()
