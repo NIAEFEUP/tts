@@ -24,7 +24,7 @@ export default (filtersContext: RequestFiltersContextContent, pageIndex: number,
     return res.json()
   }
 
-  const { data, error, mutate } = useSWR(
+  const { data, error, mutate, isValidating } = useSWR(
     buildUrlWithFilterParams(
       `${api.BACKEND_URL}/course_unit/enrollment/?page=${pageIndex}&page_size=${pageSize}`,
       filtersContext,
@@ -41,6 +41,7 @@ export default (filtersContext: RequestFiltersContextContent, pageIndex: number,
     totalPages,
     error: error ?? null,
     loading: !data && !error,
+    isValidating,
     mutate,
   }
 }

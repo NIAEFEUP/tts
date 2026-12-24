@@ -3,7 +3,7 @@ import adminService, { type AdminExchangeStatistics } from '../../api/services/a
 import { ADMIN_EXCHANGES_SWR_KEY } from '../../utils/admin/exchanges'
 
 export default () => {
-  const { data, error, mutate } = useSWR<AdminExchangeStatistics, Error>(
+  const { data, error, mutate, isValidating } = useSWR<AdminExchangeStatistics, Error>(
     [ADMIN_EXCHANGES_SWR_KEY, 'statistics'],
     adminService.getExchangeStatistics,
     { shouldRetryOnError: false },
@@ -13,6 +13,7 @@ export default () => {
     adminStatistics: data ?? null,
     error: error ?? null,
     loading: !data && !error,
+    isValidating,
     mutate,
   }
 }

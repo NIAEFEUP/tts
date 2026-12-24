@@ -27,7 +27,7 @@ const StatCard = ({
 )
 
 export const AdminStatisticsView = () => {
-  const { adminStatistics, error, loading, mutate } = useAdminExchangeStatistics()
+  const { adminStatistics, error, loading, mutate, isValidating } = useAdminExchangeStatistics()
 
   const totalPedidos = adminStatistics?.total ?? 'N/A'
   const aceites = adminStatistics?.byAdminState.TREATED ?? 'N/A'
@@ -40,8 +40,12 @@ export const AdminStatisticsView = () => {
         <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
         <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error.message || 'Erro ao carregar estatísticas.'}</span>
-          <button className="underline" onClick={() => void mutate()}>
-            Tentar novamente
+          <button
+            className="underline disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={() => void mutate()}
+            disabled={isValidating}
+          >
+            {isValidating ? 'A tentar…' : 'Tentar novamente'}
           </button>
         </div>
       </div>
