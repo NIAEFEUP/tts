@@ -100,7 +100,8 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
                 <span>
                   Não foi possível carregar os dados de{' '}
                   {unresolved.map(({ occurrence }) => occurrence.courseUnit.acronym).join(', ')}. A pré-visualização do
-                  horário e as ligações para o Sigarra podem estar incompletas.
+                  horário e as ligações para o Sigarra podem estar incompletas, por isso não é possível aceitar o
+                  pedido.
                 </span>
                 <button className="underline" onClick={() => void mutate(isAdminEnrollmentKey)}>
                   Tentar novamente
@@ -124,6 +125,7 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
           requestType={AdminRequestType.ENROLLMENT}
           requestId={enrollment.id}
           canDecide={isDecidableEnrollment(enrollmentState)}
+          canAccept={unresolved.length === 0}
           onStateChange={({ adminState }) => setEnrollmentState((prev) => ({ ...prev, adminState }))}
           courseId={courses.map(({ course }) => course)}
           courseInfo={courses.map(({ course, acronym }) => ({ id: course, acronym }))}

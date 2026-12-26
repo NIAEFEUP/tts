@@ -34,6 +34,8 @@ type Props = {
   cycleId?: string | null
   showTreatButton?: boolean
   canDecide?: boolean
+  /** Blocks only Accept, e.g. when the preview is incomplete. */
+  canAccept?: boolean
   canEmail?: boolean
   onStateChange?: (update: AdminStateUpdate) => void
   courseId: Array<number>
@@ -47,6 +49,7 @@ const decideRequest = async (
   cycleId?: string | null,
 ) => {
   if (requestType === AdminRequestType.ENROLLMENT) {
+    if (action === 'awaiting-information') throw new Error('Ação não suportada em pedidos de inscrição.')
     const { adminState } =
       action === 'accept'
         ? await adminService.acceptEnrollmentRequest(id)
@@ -92,6 +95,7 @@ export const AdminRequestCardFooter = ({
   cycleId,
   showTreatButton = true,
   canDecide = true,
+  canAccept = true,
   canEmail = true,
   onStateChange,
   courseId,
@@ -152,7 +156,11 @@ export const AdminRequestCardFooter = ({
           Rejeitar
         </Button>
 
-        <Button variant="primary" disabled={!canDecide || busy !== null} onClick={() => runDecision('accept')}>
+        <Button
+          variant="primary"
+          disabled={!canDecide || !canAccept || busy !== null}
+          onClick={() => runDecision('accept')}
+        >
           Marcar como aceite
         </Button>
 
