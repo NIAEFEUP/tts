@@ -35,15 +35,21 @@ export const AdminStatisticsView = () => {
   const recusados = adminStatistics?.byAdminState.REJECTED ?? 'N/A'
   const pendentes = adminStatistics?.pending ?? 'N/A'
 
-  if (error) {
+  const errorBanner = error && (
+    <AdminErrorBanner
+      message={error.message || 'Erro ao carregar estatísticas.'}
+      onRetry={mutate}
+      retrying={isValidating}
+    />
+  )
+
+  // Nothing loaded yet: the error is all there is to show. If a later refresh fails,
+  // SWR keeps the previous statistics, so they stay visible below the banner instead
+  if (error && !adminStatistics) {
     return (
       <div className="p-4">
         <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
-        <AdminErrorBanner
-          message={error.message || 'Erro ao carregar estatísticas.'}
-          onRetry={mutate}
-          retrying={isValidating}
-        />
+        {errorBanner}
       </div>
     )
   }
@@ -60,6 +66,8 @@ export const AdminStatisticsView = () => {
   return (
     <div className="flex flex-col gap-y-8 p-4">
       <h1 className="text-3xl font-bold">Estatísticas Administrativas</h1>
+
+      {errorBanner}
 
       <div className="text-base text-muted-foreground">
         <p>Visão geral dos pedidos de troca</p>
