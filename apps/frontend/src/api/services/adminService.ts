@@ -21,6 +21,10 @@ type AdminExchangeStatistics = NonNullable<Awaited<ReturnType<typeof client.v1.a
 type AdminExchangeType = AdminExchangeListItem['type']
 type AdminExchangeState = AdminExchangeCycleSummary['adminState']
 type AdminExchangeAction = 'accept' | 'reject' | 'awaiting-information'
+type AdminEnrollmentRequestPage = NonNullable<
+  Awaited<ReturnType<(typeof client.v1.admin)['enrollment-requests']['get']>>['data']
+>
+type AdminEnrollmentRequest = AdminEnrollmentRequestPage['requests'][number]
 type CatalogCourseOccurrence = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.courses>['occurrences']['get']>>['data']
 >[number]
@@ -82,6 +86,19 @@ const ADMIN_EXCHANGE_ERROR_MESSAGES: Record<string, string> = {
   'own-offer': 'Não é possível atribuir um pedido ao próprio criador.',
   'not-enrolled': 'O estudante não está inscrito na turma pedida.',
   'invalid-permutation': 'A troca não é válida.',
+  'invalid-active-states': 'Os estados de filtro selecionados não são válidos.',
+  'validation-error': 'Os dados enviados não são válidos.',
+}
+
+const ADMIN_ENROLLMENT_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: 'A sua sessão expirou. Inicie sessão novamente.',
+  forbidden: 'Não tem permissão para gerir todas as unidades curriculares deste pedido.',
+  'enrollment-request-not-found': 'Este pedido já não existe.',
+  'enrollment-request-not-pending': 'Este pedido já foi decidido ou cancelado.',
+  'occurrence-has-no-classes': 'Uma das unidades curriculares do pedido não tem turmas.',
+  'schedule-classes-not-found':
+    'O horário do estudante no Sigarra tem turmas que não existem no catálogo. Sincronize o catálogo e tente novamente.',
+  'schedule-sync-failed': 'Não foi possível carregar o horário do estudante do Sigarra. Tente novamente mais tarde.',
   'invalid-active-states': 'Os estados de filtro selecionados não são válidos.',
   'validation-error': 'Os dados enviados não são válidos.',
 }
@@ -194,6 +211,38 @@ const assignUrgentExchange = async (id: string, studentId: string) => {
   const { data, error } = await client.v1.admin.exchanges({ id }).assign.post({ studentId })
   if (error)
     throw new Error(edenErrorMessage(error, 'Erro ao atribuir o pedido urgente.', ADMIN_EXCHANGE_ERROR_MESSAGES))
+  return data
+}
+
+/** Scoped enrollment requests — `GET /v1/admin/enrollment-requests`. */
+const getEnrollmentRequests = async ({
+  page,
+  pageSize,
+  ...filters
+}: AdminExchangeScopeFilters & { page: number; pageSize: number }): Promise<AdminEnrollmentRequestPage> => {
+  const { data, error } = await client.v1.admin['enrollment-requests'].get({
+    query: { page, page_size: pageSize, ...toScopeQuery(filters) },
+  })
+  if (error)
+    throw new Error(
+      edenErrorMessage(error, 'Erro ao carregar os pedidos de inscrição.', ADMIN_ENROLLMENT_ERROR_MESSAGES),
+    )
+  return data
+}
+
+/** Applies every option to the student's schedule — `POST /v1/admin/enrollment-requests/:id/accept`. */
+const acceptEnrollmentRequest = async (id: string): Promise<AdminEnrollmentRequest> => {
+  const { data, error } = await client.v1.admin['enrollment-requests']({ id }).accept.post()
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao aceitar o pedido de inscrição.', ADMIN_ENROLLMENT_ERROR_MESSAGES))
+  return data
+}
+
+/** Final, leaves the schedule unchanged — `POST /v1/admin/enrollment-requests/:id/reject`. */
+const rejectEnrollmentRequest = async (id: string): Promise<AdminEnrollmentRequest> => {
+  const { data, error } = await client.v1.admin['enrollment-requests']({ id }).reject.post()
+  if (error)
+    throw new Error(edenErrorMessage(error, 'Erro ao rejeitar o pedido de inscrição.', ADMIN_ENROLLMENT_ERROR_MESSAGES))
   return data
 }
 
@@ -421,6 +470,9 @@ const adminService = {
   getExchangeOffer,
   decideExchange,
   assignUrgentExchange,
+  getEnrollmentRequests,
+  acceptEnrollmentRequest,
+  rejectEnrollmentRequest,
   listUsers,
   listAllChanges,
   changeUserRole,
@@ -438,6 +490,8 @@ export type {
   AdminChangeKind,
   AdminChangePage,
   AdminCourse,
+  AdminEnrollmentRequest,
+  AdminEnrollmentRequestPage,
   AdminExchangeAction,
   AdminExchangeCycleSummary,
   AdminExchangeListItem,
