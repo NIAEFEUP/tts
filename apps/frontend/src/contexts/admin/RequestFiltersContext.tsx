@@ -33,8 +33,6 @@ export const activeStatesPossibleValues = [
   AdminRequestState.REJECTED,
 ]
 
-export const requestFilterProperties = ['activeCourse', 'activeCurricularYear', 'activeStates']
-
 export interface RequestFiltersContextContent {
   activeCourse: number | undefined
   setActiveCourse: Dispatch<SetStateAction<number | undefined>>

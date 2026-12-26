@@ -1,43 +1,30 @@
-import { useMemo } from 'react'
-import api from '../../api/backend'
 import useSWR from 'swr'
-import { RequestFiltersContextContent } from '../../contexts/admin/RequestFiltersContext'
-import { buildUrlWithFilterParams } from '../../utils/admin/filters'
+import { getAdminEnrollmentPage, type AdminEnrollmentPageView } from '../../api/services/adminEnrollmentView'
+import type { RequestFiltersContextContent } from '../../contexts/admin/RequestFiltersContext'
+import { ADMIN_ENROLLMENTS_SWR_KEY } from '../../utils/admin/enrollments'
+import { adminStatesToApi } from '../../utils/admin/filters'
 
 /**
- * Gets the exchanges that a student made not involving any other student.
+ * Gets the enrollment requests in the admin's scope.
  */
-export default (filtersContext: RequestFiltersContextContent, pageIndex: number, pageSize: number) => {
-  const getEnrollments = async (url: string) => {
-    try {
-      const res = await fetch(url, {
-        credentials: 'include',
-      })
+export default (
+  { activeCourse, activeCurricularYear, activeStates }: RequestFiltersContextContent,
+  page: number,
+  pageSize: number,
+) => {
+  const filters = { activeCourse, activeCurricularYear, activeStates: adminStatesToApi(activeStates) }
 
-      if (res.ok) {
-        return await res.json()
-      }
-    } catch (error) {
-      console.error(error)
-    }
-  }
-
-  const { data, error, mutate } = useSWR(
-    buildUrlWithFilterParams(
-      `${api.BACKEND_URL}/course_unit/enrollment/?page=${pageIndex}&page_size=${pageSize}`,
-      filtersContext,
-    ),
-    getEnrollments,
+  const { data, error, mutate } = useSWR<AdminEnrollmentPageView, Error>(
+    [ADMIN_ENROLLMENTS_SWR_KEY, page, pageSize, filters],
+    () => getAdminEnrollmentPage({ page, pageSize, ...filters }),
+    { shouldRetryOnError: false },
   )
 
-  const enrollments = useMemo(() => (data ? [].concat(...data['enrollments']) : null), [data])
-  const totalPages = useMemo(() => (data ? data['total_pages'] : null), [data])
-
   return {
-    enrollments,
-    totalPages,
-    error,
-    loading: !data,
+    enrollments: data?.requests ?? null,
+    totalPages: data?.totalPages ?? null,
+    error: error ?? null,
+    loading: !data && !error,
     mutate,
   }
 }

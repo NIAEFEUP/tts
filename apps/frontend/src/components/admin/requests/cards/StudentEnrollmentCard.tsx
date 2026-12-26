@@ -1,9 +1,9 @@
 import { Check, ChevronDownIcon, ChevronUpIcon, X } from 'lucide-react'
-import { ClassDescriptor, CourseUnitEnrollment } from '../../../../@types'
+import type { AdminEnrollmentView } from '../../../../api/services/adminEnrollmentView'
 import { Button } from '../../../ui/new/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card'
 import { Person } from './Person'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AdminPreviewSchedule } from '../AdminPreviewSchedule'
 import { AdminRequestCardFooter } from './AdminRequestCardFooter'
 import useStudentsSchedule from '../../../../hooks/admin/useStudentsSchedule'
@@ -11,9 +11,10 @@ import { RequestDate } from './RequestDate'
 import { AdminRequestType } from '../../../../utils/exchange'
 import { ExchangeStatus } from './ExchangeStatus'
 import { listEmailEnrollments } from '../../../../utils/mail'
+import { enrollmentPreviewClasses, isDecidableEnrollment } from '../../../../utils/admin/enrollments'
 
 type Props = {
-  enrollment: CourseUnitEnrollment
+  enrollment: AdminEnrollmentView
 }
 
 /**
@@ -23,7 +24,12 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
   const [open, setOpen] = useState<boolean>(false)
   const [enrollmentState, setEnrollmentState] = useState(enrollment)
 
-  const { schedule } = useStudentsSchedule(enrollment.user_nmec)
+  useEffect(() => {
+    setEnrollmentState(enrollment)
+  }, [enrollment])
+
+  const { schedule } = useStudentsSchedule(enrollment.userId)
+  const courses = enrollment.options.flatMap(({ course }) => (course ? [course] : []))
 
   return (
     <Card>
@@ -34,17 +40,17 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
               <CardTitle>
                 <span className="font-bold">{`#${enrollment.id}`}</span>
               </CardTitle>
-              <ExchangeStatus exchange={enrollmentState} />
+              <ExchangeStatus exchange={{ admin_state: enrollmentState.adminState }} />
             </div>
 
-            {!open && <RequestDate date={enrollment.date} />}
+            {!open && <RequestDate date={enrollment.createdAt} />}
           </div>
           {!open && (
             <>
               <Person
-                key={'enrollment-person-' + enrollment.user_name}
-                name={enrollment.user_name}
-                nmec={enrollment.user_nmec}
+                key={'enrollment-person-' + enrollment.userName}
+                name={enrollment.userName}
+                nmec={enrollment.userId}
               />
             </>
           )}
@@ -57,23 +63,17 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
       </CardHeader>
       <CardContent className={`w-full ${open ? 'pt-0 pb-4 px-9' : 'p-0'}`}>
         {open && (
-          <div className="flex flex-col gap-y-8" key={crypto.randomUUID()}>
+          <div className="flex flex-col gap-y-8">
             <div className="flex flex-row justify-between">
-              <Person name={enrollment.user_name} nmec={enrollment.user_nmec} />
+              <Person name={enrollment.userName} nmec={enrollment.userId} />
               <div className="flex flex-row gap-x-2">
                 {[...enrollment.options]
-                  .sort((a, b) => {
-                    const acronymComparison = a.course_unit.acronym.localeCompare(b.course_unit.acronym)
-                    if (acronymComparison !== 0) {
-                      return acronymComparison
-                    }
-                    return a.course_unit.id - b.course_unit.id
-                  })
-                  .map((option) => (
-                    <div key={option.id}>
+                  .sort((a, b) => a.occurrence.courseUnit.acronym.localeCompare(b.occurrence.courseUnit.acronym))
+                  .map(({ occurrence, enrolling }) => (
+                    <div key={`${occurrence.id}-${occurrence.year}`}>
                       <div className="flex flex-row gap-x-2 items-center border-gray-200 border-2 rounded-md p-2 px-4">
-                        <span className="font-bold text-lg">{option.course_unit?.acronym || 'N/A'}</span>
-                        {option.enrolling ? <Check className="text-green-400" /> : <X className="text-red-400" />}
+                        <span className="font-bold text-lg">{occurrence.courseUnit.acronym}</span>
+                        {enrolling ? <Check className="text-green-400" /> : <X className="text-red-400" />}
                       </div>
                     </div>
                   ))}{' '}
@@ -81,13 +81,7 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
               <div>
                 <AdminPreviewSchedule
                   originalSchedule={schedule}
-                  classesToAdd={enrollment.options.map((option): ClassDescriptor => {
-                    return {
-                      classInfo: option.class_user_goes_to,
-                      courseInfo: option.course_unit,
-                      slotInfo: null,
-                    }
-                  })}
+                  classesToAdd={enrollmentPreviewClasses(enrollment.options, schedule)}
                 />
               </div>
             </div>
@@ -97,29 +91,20 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
 
       {open && (
         <AdminRequestCardFooter
-          nmecs={[enrollment.user_nmec]}
+          nmecs={[enrollment.userId]}
           exchangeMessage={listEmailEnrollments(
-            enrollment.options.map((option) => ({
-              participant_name: enrollment.user_name,
-              participant_nmec: enrollment.user_nmec,
-              goes_to: option.course_unit.name,
-              course: option.course,
-              course_unit: option.course_unit,
+            enrollment.options.map(({ occurrence }) => ({
+              participant_name: enrollment.userName,
+              participant_nmec: enrollment.userId,
+              course_unit: occurrence.courseUnit,
             })),
           )}
           requestType={AdminRequestType.ENROLLMENT}
           requestId={enrollment.id}
-          onStateChange={(update) =>
-            setEnrollmentState((prev) => ({
-              ...prev,
-              admin_state: update.adminState.toLowerCase().replace(/_/g, '-'),
-            }))
-          }
-          courseId={enrollment.options.map((option) => option.course_unit.course)}
-          courseInfo={enrollment.options.map((option) => ({
-            id: option.course_unit.course,
-            acronym: option.course.acronym,
-          }))}
+          canDecide={isDecidableEnrollment(enrollmentState)}
+          onStateChange={({ adminState }) => setEnrollmentState((prev) => ({ ...prev, adminState }))}
+          courseId={courses.map(({ course }) => course)}
+          courseInfo={courses.map(({ course, acronym }) => ({ id: course, acronym }))}
         />
       )}
     </Card>
