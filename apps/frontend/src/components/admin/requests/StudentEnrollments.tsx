@@ -4,6 +4,7 @@ import { StudentEnrollmentCard } from './cards/StudentEnrollmentCard'
 import RequestFiltersContext from '../../../contexts/admin/RequestFiltersContext'
 import { useContext, useEffect } from 'react'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
+import { AdminErrorBanner } from '../AdminErrorBanner'
 
 export const StudentEnrollments = () => {
   const filterContext = useContext(RequestFiltersContext)
@@ -25,18 +26,8 @@ export const StudentEnrollments = () => {
     <>
       {loading && <BarLoader className="w-full" />}
 
-      {error && (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <span>Erro ao carregar as inscrições.</span>
-          <button
-            className="underline disabled:cursor-not-allowed disabled:opacity-60"
-            onClick={() => void mutate()}
-            disabled={isValidating}
-          >
-            {isValidating ? 'A tentar…' : 'Tentar novamente'}
-          </button>
-        </div>
-      )}
+      {/* Fixed copy: the legacy fetcher's error.message is a raw HTTP status and body, unlike adminService's readable messages */}
+      {error && <AdminErrorBanner message="Erro ao carregar as inscrições." onRetry={mutate} retrying={isValidating} />}
 
       {!loading && !error && (!enrollments || enrollments.length === 0) && (
         <h2>Nenhuma inscrição encontrada de momento</h2>

@@ -2,6 +2,7 @@ import useAdminExchangeStatistics from '../../hooks/admin/useAdminExchangeStatis
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { PackageIcon, CheckIcon, XIcon, FileClockIcon } from 'lucide-react'
 import { BarLoader } from 'react-spinners'
+import { AdminErrorBanner } from './AdminErrorBanner'
 
 const StatCard = ({
   label,
@@ -38,16 +39,11 @@ export const AdminStatisticsView = () => {
     return (
       <div className="p-4">
         <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
-        <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <span>{error.message || 'Erro ao carregar estatísticas.'}</span>
-          <button
-            className="underline disabled:cursor-not-allowed disabled:opacity-60"
-            onClick={() => void mutate()}
-            disabled={isValidating}
-          >
-            {isValidating ? 'A tentar…' : 'Tentar novamente'}
-          </button>
-        </div>
+        <AdminErrorBanner
+          message={error.message || 'Erro ao carregar estatísticas.'}
+          onRetry={mutate}
+          retrying={isValidating}
+        />
       </div>
     )
   }

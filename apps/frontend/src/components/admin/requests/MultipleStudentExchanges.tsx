@@ -4,6 +4,7 @@ import { MultipleStudentExchangeCard } from './cards/MultipleStudentExchangeCard
 import RequestFiltersContext from '../../../contexts/admin/RequestFiltersContext'
 import { useContext, useEffect } from 'react'
 import AdminPaginationContext from '../../../contexts/admin/AdminPaginationContext'
+import { AdminErrorBanner } from '../AdminErrorBanner'
 
 export const MultipleStudentExchanges = () => {
   const filterContext = useContext(RequestFiltersContext)
@@ -28,16 +29,11 @@ export const MultipleStudentExchanges = () => {
         {loading && <BarLoader className="w-full" />}
 
         {error && (
-          <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
-            <span>{error.message || 'Erro ao carregar os pedidos.'}</span>
-            <button
-              className="underline disabled:cursor-not-allowed disabled:opacity-60"
-              onClick={() => void mutate()}
-              disabled={isValidating}
-            >
-              {isValidating ? 'A tentar…' : 'Tentar novamente'}
-            </button>
-          </div>
+          <AdminErrorBanner
+            message={error.message || 'Erro ao carregar os pedidos.'}
+            onRetry={mutate}
+            retrying={isValidating}
+          />
         )}
 
         {!loading && !error && exchanges.length === 0 && <h2>Nenhum pedido encontrado de momento</h2>}
