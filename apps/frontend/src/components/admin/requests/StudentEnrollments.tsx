@@ -25,7 +25,7 @@ export const StudentEnrollments = () => {
     <>
       {loading && <BarLoader className="w-full" />}
 
-      {error && (!enrollments || enrollments.length === 0) && (
+      {error && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>Erro ao carregar as inscrições.</span>
           <button
