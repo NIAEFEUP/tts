@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import api from '../../api/backend'
+import { fetchJson } from '../../api/fetcher'
 import useSWR from 'swr'
 import { RequestFiltersContextContent } from '../../contexts/admin/RequestFiltersContext'
 import { buildUrlWithFilterParams } from '../../utils/admin/filters'
@@ -8,26 +9,13 @@ import { buildUrlWithFilterParams } from '../../utils/admin/filters'
  * Gets the exchanges that a student made not involving any other student.
  */
 export default (filtersContext: RequestFiltersContextContent, pageIndex: number, pageSize: number) => {
-  const getEnrollments = async (url: string) => {
-    try {
-      const res = await fetch(url, {
-        credentials: 'include',
-      })
-
-      if (res.ok) {
-        return await res.json()
-      }
-    } catch (error) {
-      console.error(error)
-    }
-  }
-
-  const { data, error, mutate } = useSWR(
+  const { data, error, mutate, isValidating } = useSWR(
     buildUrlWithFilterParams(
       `${api.BACKEND_URL}/course_unit/enrollment/?page=${pageIndex}&page_size=${pageSize}`,
       filtersContext,
     ),
-    getEnrollments,
+    fetchJson,
+    { shouldRetryOnError: false },
   )
 
   const enrollments = useMemo(() => (data ? [].concat(...data['enrollments']) : null), [data])
@@ -36,8 +24,9 @@ export default (filtersContext: RequestFiltersContextContent, pageIndex: number,
   return {
     enrollments,
     totalPages,
-    error,
-    loading: !data,
+    error: error ?? null,
+    loading: !data && !error,
+    isValidating,
     mutate,
   }
 }

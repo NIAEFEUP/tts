@@ -1,6 +1,7 @@
 import useAdminExchangeStatistics from '../../hooks/admin/useAdminExchangeStatistics'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { PackageIcon, CheckIcon, XIcon, FileClockIcon } from 'lucide-react'
+import { BarLoader } from 'react-spinners'
 
 const StatCard = ({
   label,
@@ -26,7 +27,7 @@ const StatCard = ({
 )
 
 export const AdminStatisticsView = () => {
-  const { adminStatistics, error } = useAdminExchangeStatistics()
+  const { adminStatistics, error, loading, mutate, isValidating } = useAdminExchangeStatistics()
 
   const totalPedidos = adminStatistics?.total ?? 'N/A'
   const aceites = adminStatistics?.byAdminState.TREATED ?? 'N/A'
@@ -37,9 +38,25 @@ export const AdminStatisticsView = () => {
     return (
       <div className="p-4">
         <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
-        <div className="text-red-600 px-4 py-3 rounded-md bg-red-100 border border-red-300">
-          Erro ao carregar estatísticas. Tente novamente mais tarde
+        <div className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error.message || 'Erro ao carregar estatísticas.'}</span>
+          <button
+            className="underline disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={() => void mutate()}
+            disabled={isValidating}
+          >
+            {isValidating ? 'A tentar…' : 'Tentar novamente'}
+          </button>
         </div>
+      </div>
+    )
+  }
+
+  if (loading) {
+    return (
+      <div className="p-4">
+        <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
+        <BarLoader className="w-full" />
       </div>
     )
   }
