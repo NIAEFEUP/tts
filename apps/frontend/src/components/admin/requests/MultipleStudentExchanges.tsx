@@ -18,7 +18,9 @@ export const MultipleStudentExchanges = () => {
 
   useEffect(() => {
     if (totalPages !== null) setTotalPages(totalPages)
-  }, [totalPages, setTotalPages])
+    // On failure there is no page count: clear the shared one so the previous tab's pages don't stay clickable
+    else if (error) setTotalPages(0)
+  }, [totalPages, error, setTotalPages])
 
   return (
     <>
