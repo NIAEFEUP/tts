@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
 import { ClassDescriptor } from '../../../@types'
 import ScheduleContext from '../../../contexts/ScheduleContext'
+import { isSameOccurrence } from '../../../utils/admin/enrollments'
 import ExchangeSchedule from '../../exchange/schedule/ExchangeSchedule'
 import { Button } from '../../ui/new/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../../ui/dialog'
@@ -14,22 +14,13 @@ type Props = {
  * This is the component that will show the schedule of a student if request is accepted.
  */
 export const AdminPreviewSchedule = ({ originalSchedule, classesToAdd }: Props) => {
-  const [schedule, setSchedule] = useState<Array<ClassDescriptor>>(originalSchedule)
-
-  useEffect(() => {
-    if (!originalSchedule) return
-
-    const prevSchedule = originalSchedule
-      .filter((classDescriptor) => classDescriptor.classInfo && classDescriptor.courseInfo)
-      .filter(
-        (classDescriptor) => !classesToAdd.some((newClass) => newClass.courseInfo.id === classDescriptor.courseInfo.id),
-      )
-
-    setSchedule([
-      ...prevSchedule,
-      ...classesToAdd.filter((classDescriptor) => classDescriptor.classInfo && classDescriptor.courseInfo),
-    ])
-  }, [originalSchedule])
+  const currentSchedule = originalSchedule?.filter(({ classInfo, courseInfo }) => classInfo && courseInfo)
+  const schedule = currentSchedule && [
+    ...currentSchedule.filter(
+      ({ courseInfo }) => !classesToAdd.some((newClass) => isSameOccurrence(newClass.courseInfo, courseInfo)),
+    ),
+    ...classesToAdd.filter(({ classInfo, courseInfo }) => classInfo && courseInfo),
+  ]
 
   return (
     <Dialog>
@@ -42,11 +33,9 @@ export const AdminPreviewSchedule = ({ originalSchedule, classesToAdd }: Props) 
         </DialogHeader>
         <ScheduleContext.Provider
           value={{
-            originalExchangeSchedule: originalSchedule?.filter(
-              (classDescriptor) => classDescriptor.classInfo && classDescriptor.courseInfo,
-            ),
+            originalExchangeSchedule: currentSchedule,
             exchangeSchedule: schedule,
-            setExchangeSchedule: setSchedule,
+            setExchangeSchedule: () => {},
             enrolledCourseUnits: [],
             loadingSchedule: false,
           }}

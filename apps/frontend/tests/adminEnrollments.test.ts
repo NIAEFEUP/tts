@@ -5,10 +5,10 @@ import { enrollmentPreviewClasses, isDecidableEnrollment } from '../src/utils/ad
 
 type Options = Parameters<typeof enrollmentPreviewClasses>[0]
 
-const course = { id: 10, classes: [{ id: 3 }, { id: 1 }, { id: 2 }] }
+const course = { id: 10, occurrenceYear: 2026, classes: [{ id: 3 }, { id: 1 }, { id: 2 }] }
 const option = (enrolling: boolean, value: unknown = course) => [{ enrolling, course: value }] as unknown as Options
-const schedule = (courseId: number) =>
-  [{ classInfo: { id: 9 }, courseInfo: { id: courseId } }] as unknown as Array<ClassDescriptor>
+const schedule = (id: number, occurrenceYear = 2026) =>
+  [{ classInfo: { id: 9 }, courseInfo: { id, occurrenceYear } }] as unknown as Array<ClassDescriptor>
 
 describe('admin enrollment requests', () => {
   it('only allows decisions on pending requests with a non-final admin state', () => {
@@ -25,6 +25,10 @@ describe('admin enrollment requests', () => {
 
   it('keeps the current class when the student is already enrolled', () => {
     expect(enrollmentPreviewClasses(option(true), schedule(10))).toEqual([])
+  })
+
+  it('does not mistake the same occurrence id in another year for a current enrollment', () => {
+    expect(enrollmentPreviewClasses(option(true), schedule(10, 2025))[0].classInfo.id).toBe(1)
   })
 
   it('previews a drop as a course unit without a class', () => {

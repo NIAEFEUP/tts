@@ -4,6 +4,7 @@ import { Button } from '../../../ui/new/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card'
 import { Person } from './Person'
 import { useEffect, useState } from 'react'
+import { useSWRConfig } from 'swr'
 import { AdminPreviewSchedule } from '../AdminPreviewSchedule'
 import { AdminRequestCardFooter } from './AdminRequestCardFooter'
 import useStudentsSchedule from '../../../../hooks/admin/useStudentsSchedule'
@@ -11,7 +12,11 @@ import { RequestDate } from './RequestDate'
 import { AdminRequestType } from '../../../../utils/exchange'
 import { ExchangeStatus } from './ExchangeStatus'
 import { listEmailEnrollments } from '../../../../utils/mail'
-import { enrollmentPreviewClasses, isDecidableEnrollment } from '../../../../utils/admin/enrollments'
+import {
+  enrollmentPreviewClasses,
+  isAdminEnrollmentKey,
+  isDecidableEnrollment,
+} from '../../../../utils/admin/enrollments'
 
 type Props = {
   enrollment: AdminEnrollmentView
@@ -29,6 +34,8 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
   }, [enrollment])
 
   const { schedule } = useStudentsSchedule(enrollment.userId)
+  const { mutate } = useSWRConfig()
+  const unresolved = enrollment.options.filter(({ course }) => !course)
   const courses = enrollment.options.flatMap(({ course }) => (course ? [course] : []))
 
   return (
@@ -85,6 +92,21 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
                 />
               </div>
             </div>
+            {unresolved.length > 0 && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                <span>
+                  Não foi possível carregar os dados de{' '}
+                  {unresolved.map(({ occurrence }) => occurrence.courseUnit.acronym).join(', ')}. A pré-visualização do
+                  horário e as ligações para o Sigarra podem estar incompletas.
+                </span>
+                <button className="underline" onClick={() => void mutate(isAdminEnrollmentKey)}>
+                  Tentar novamente
+                </button>
+              </div>
+            )}
           </div>
         )}
       </CardContent>

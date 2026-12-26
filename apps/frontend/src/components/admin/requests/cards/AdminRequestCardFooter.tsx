@@ -113,6 +113,10 @@ export const AdminRequestCardFooter = ({
     try {
       const update = await decideRequest(requestType, action, String(requestId), cycleId)
       if (update) onStateChange?.(update)
+      if (requestType === AdminRequestType.ENROLLMENT && action === 'accept') {
+        // Accepting changes the enrollments, and other cards of the same student preview on top of them.
+        for (const nmec of nmecs) void mutate(['v1/students', nmec, 'schedule']).catch((error) => console.error(error))
+      }
 
       if (action === 'accept' || action === 'reject') {
         const link = document.createElement('a')
