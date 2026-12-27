@@ -5,6 +5,7 @@ import { edenErrorMessage, readEdenError } from '../errors'
 import { exchangeErrorToText } from '../../utils/error'
 import { getAcademicYear } from '../../utils'
 import { toCourseInfoWithClasses } from './occurrenceService'
+import exchangeService, { CreateExchangeBody } from './exchangeService'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   for (const request of requests) {
@@ -18,30 +19,29 @@ const submitExchangeRequest = async (
   requests: Map<number, CreateRequestData>,
   urgentMessage: string = '',
   replace: boolean = false,
-) => {
-  const formData = new FormData()
-
-  for (const request of requests.values()) {
-    formData.append('exchangeChoices[]', JSON.stringify(request))
+): Promise<void> => {
+  if (requests.size === 0) {
+    throw new Error('Seleciona pelo menos uma unidade curricular para submeter a troca.')
   }
 
-  if (urgentMessage !== '') formData.append('urgentMessage', urgentMessage)
+  for (const request of requests.values()) {
+    const { occurrenceId, occurrenceYear, fromClassId, toClassId } = request
+    if (
+      !Number.isInteger(occurrenceId) ||
+      !Number.isInteger(occurrenceYear) ||
+      !Number.isInteger(fromClassId) ||
+      !Number.isInteger(toClassId)
+    ) {
+      throw new Error('Seleciona a turma de origem e a turma de destino em todas as unidades curriculares.')
+    }
 
-  formData.append('replace', replace.toString())
+    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    const body: CreateExchangeBody =
+      urgentMessage !== ''
+        ? { type: 'URGENT', message: urgentMessage, items: [move] }
+        : { type: 'MARKETPLACE', items: [move] }
 
-  try {
-    const res = await fetch(`${api.BACKEND_URL}/exchange/marketplace/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'X-CSRFToken': api.getCSRFToken(),
-      },
-      body: formData,
-    })
-    return res
-  } catch (error) {
-    console.error(error)
-    throw new Error('Network error')
+    await exchangeService.createExchange(body, { replace })
   }
 }
 

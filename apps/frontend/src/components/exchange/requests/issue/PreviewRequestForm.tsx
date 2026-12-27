@@ -65,21 +65,9 @@ const PreviewRequestForm = ({
         return
       }
 
-      const res = await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
-
-      if (res.ok) {
-        setHasDuplicate(false)
-        setCurrentView(CurrentView.ACCEPTANCE)
-      } else {
-        const error = (await res.json())['error']
-
-        if (error === 'duplicate-request') {
-          setHasDuplicate(true)
-        } else {
-          setCurrentView(CurrentView.FAILURE)
-          setError(exchangeErrorToText[error] || 'Erro desconhecido')
-        }
-      }
+      await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
+      setHasDuplicate(false)
+      setCurrentView(CurrentView.ACCEPTANCE)
     } catch (e) {
       const apiError = readEdenError(e)
       if (apiError?.code === 'duplicate-request') {
