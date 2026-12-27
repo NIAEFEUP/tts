@@ -77,7 +77,7 @@ const PreviewRequestForm = ({
         setCurrentView(CurrentView.FAILURE)
         setError(
           apiError
-            ? (exchangeErrorToText[apiError.code] ?? apiError.error)
+            ? (exchangeErrorToText[apiError.code] ?? 'Ocorreu um erro inesperado. Tenta novamente.')
             : e instanceof Error
               ? e.message
               : 'Erro desconhecido',

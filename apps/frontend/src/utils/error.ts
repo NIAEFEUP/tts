@@ -21,6 +21,11 @@ export const exchangeErrorToText: Record<string, string> = {
   forbidden: 'Não tens permissão para fazer isto neste pedido.',
   'not-found': 'Este pedido já não existe.',
   'invalid-permutation': 'Esta troca não é válida.',
+  'invalid-class': 'A turma de origem e a turma de destino têm de pertencer à mesma unidade curricular.',
+  'invalid-participants': 'Uma troca direta tem de ser realizada entre ti e exatamente outro estudante.',
+  'participant-not-found': 'O estudante selecionado já não existe.',
+  'occurrence-not-found': 'A unidade curricular selecionada já não está disponível.',
+  'type-not-supported': 'Este tipo de troca não é suportado.',
   'validation-error': 'O pedido não é válido.',
   unauthorized: 'A tua sessão expirou. Inicia sessão novamente.',
 }
