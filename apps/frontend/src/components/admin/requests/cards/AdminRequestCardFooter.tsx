@@ -2,8 +2,8 @@ import { useContext, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import type { AdminExchangeAction, AdminExchangeState } from '../../../../api/services/adminService'
 import adminService from '../../../../api/services/adminService'
-import exchangeRequestService from '../../../../api/services/exchangeRequestService'
 import { AdminRequestType } from '../../../../utils/exchange'
+import { isAdminEnrollmentKey } from '../../../../utils/admin/enrollments'
 import { isAdminExchangeKey } from '../../../../utils/admin/exchanges'
 import { mailtoStringBuilder } from '../../../../utils/mail'
 import { Button } from '../../../ui/new/button'
@@ -34,6 +34,8 @@ type Props = {
   cycleId?: string | null
   showTreatButton?: boolean
   canDecide?: boolean
+  /** Blocks only Accept, e.g. when the preview is incomplete. */
+  canAccept?: boolean
   canEmail?: boolean
   onStateChange?: (update: AdminStateUpdate) => void
   courseId: Array<number>
@@ -47,16 +49,12 @@ const decideRequest = async (
   cycleId?: string | null,
 ) => {
   if (requestType === AdminRequestType.ENROLLMENT) {
-    // Legacy enrollment cards still carry Django integer ids; #956 migrates
-    // them to v1 UUIDs and switches this branch to the v1 enrollment service.
-    await exchangeRequestService.adminUpdateEnrollmentRequest(id, action)
-    return {
-      adminState: (action === 'accept'
-        ? 'TREATED'
-        : action === 'reject'
-          ? 'REJECTED'
-          : 'AWAITING_INFORMATION') as AdminExchangeState,
-    }
+    if (action === 'awaiting-information') throw new Error('Ação não suportada em pedidos de inscrição.')
+    const { adminState } =
+      action === 'accept'
+        ? await adminService.acceptEnrollmentRequest(id)
+        : await adminService.rejectEnrollmentRequest(id)
+    return { adminState }
   }
 
   if (!cycleId) throw new Error('A troca não tem um ciclo revisto. Atualize a página e tente novamente.')
@@ -97,6 +95,7 @@ export const AdminRequestCardFooter = ({
   cycleId,
   showTreatButton = true,
   canDecide = true,
+  canAccept = true,
   canEmail = true,
   onStateChange,
   courseId,
@@ -106,7 +105,11 @@ export const AdminRequestCardFooter = ({
   const { mutate } = useSWRConfig()
   const [busy, setBusy] = useState<AdminExchangeAction | null>(null)
 
-  const revalidateAdminCaches = () => mutate(isAdminExchangeKey, undefined, { revalidate: true, populateCache: false })
+  const revalidateAdminCaches = () =>
+    mutate(requestType === AdminRequestType.ENROLLMENT ? isAdminEnrollmentKey : isAdminExchangeKey, undefined, {
+      revalidate: true,
+      populateCache: false,
+    })
 
   const runDecision = async (action: AdminExchangeAction) => {
     if (!canDecide || busy !== null) return
@@ -114,6 +117,10 @@ export const AdminRequestCardFooter = ({
     try {
       const update = await decideRequest(requestType, action, String(requestId), cycleId)
       if (update) onStateChange?.(update)
+      if (requestType === AdminRequestType.ENROLLMENT && action === 'accept') {
+        // Accepting changes the enrollments, and other cards of the same student preview on top of them.
+        for (const nmec of nmecs) void mutate(['v1/students', nmec, 'schedule']).catch((error) => console.error(error))
+      }
 
       if (action === 'accept' || action === 'reject') {
         const link = document.createElement('a')
@@ -149,7 +156,11 @@ export const AdminRequestCardFooter = ({
           Rejeitar
         </Button>
 
-        <Button variant="primary" disabled={!canDecide || busy !== null} onClick={() => runDecision('accept')}>
+        <Button
+          variant="primary"
+          disabled={!canDecide || !canAccept || busy !== null}
+          onClick={() => runDecision('accept')}
+        >
           Marcar como aceite
         </Button>
 
@@ -173,7 +184,10 @@ export const AdminRequestCardFooter = ({
                 : 'Pedido de Inscrição em Unidades Curriculares'
             }
             message={exchangeMessage}
-            onClick={() => runDecision('awaiting-information')}
+            // The v1 API has no awaiting-information decision for enrollments, so there it only opens the email.
+            onClick={
+              requestType === AdminRequestType.ENROLLMENT ? undefined : () => runDecision('awaiting-information')
+            }
           />
         ) : (
           <Button variant="primary" size="md" disabled title="Disponível quando os detalhes da troca carregarem.">
