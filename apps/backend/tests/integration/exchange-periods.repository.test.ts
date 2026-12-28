@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
+import { and } from '@prisma/orm-postgres/orm-client'
 import { Temporal } from 'temporal-polyfill'
 
 import { db } from '@/infrastructure/database/prisma'
@@ -8,8 +9,11 @@ import {
   createTestUsers,
   deleteTestUsers,
   describeDb,
+  holdTransactionLock,
   listOccurrenceDetails,
   listOccurrenceRows,
+  raceWithoutDeadlock,
+  waitForLockWaiters,
   type OccurrenceDetails,
   type OccurrenceKey,
 } from './support/db-test-utils'
@@ -109,6 +113,22 @@ describeDb('exchange period repository writes against the database', () => {
         endsAt: instant(bounds.endsAt),
       }).deleteAll()
     }
+  }
+
+  async function testWindowsOf(target: OccurrenceDetails) {
+    const windowKeys = new Set(TEST_WINDOWS.map((bounds) => `${bounds.startsAt.getTime()}:${bounds.endsAt.getTime()}`))
+    return (await periods.findByOccurrence(target.id, target.year)).filter((period) =>
+      windowKeys.has(`${period.startsAt.getTime()}:${period.endsAt.getTime()}`),
+    )
+  }
+
+  function holdOccurrenceLock(target: OccurrenceDetails) {
+    return holdTransactionLock(async (tx) => {
+      await tx.orm.public.Occurrence.where((row) => and(row.id.eq(target.id), row.year.eq(target.year)))
+        .forNoKeyUpdate()
+        .select('id')
+        .first()
+    })
   }
 
   async function addPendingRequest(target: OccurrenceDetails, createdAt: Date): Promise<void> {
@@ -361,6 +381,116 @@ describeDb('exchange period repository writes against the database', () => {
         occurrenceYear: otherOccurrence.year,
       }),
     ).toEqual({ kind: 'not-found' })
+  })
+
+  it('serializes concurrent overlapping creates so only one period is stored', async () => {
+    const holder = await holdOccurrenceLock(occurrence)
+    const primary = periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    const inside = periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...INSIDE_PRIMARY,
+    })
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both period creates never blocked on the occurrence lock',
+    })
+    holder.release()
+    const [, primaryOutcome, insideOutcome] = await raceWithoutDeadlock([holder.result, primary, inside] as const)
+
+    expect([primaryOutcome.kind, insideOutcome.kind].sort()).toEqual(['created', 'overlap'])
+    const winnerWindow = primaryOutcome.kind === 'created' ? PRIMARY : INSIDE_PRIMARY
+    const winnerOutcome = primaryOutcome.kind === 'created' ? primaryOutcome : insideOutcome
+    const loserOutcome = primaryOutcome.kind === 'created' ? insideOutcome : primaryOutcome
+    expect(winnerOutcome.kind).toBe('created')
+    if (winnerOutcome.kind !== 'created') return
+    expect(loserOutcome).toEqual({ kind: 'overlap' })
+    expect(await testWindowsOf(occurrence)).toEqual([
+      expect.objectContaining({
+        id: winnerOutcome.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        startsAt: winnerWindow.startsAt,
+        endsAt: winnerWindow.endsAt,
+      }),
+    ])
+  })
+
+  it('serializes a create racing an update that moves a period onto the same window', async () => {
+    const existing = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PRIMARY,
+    })
+    if (existing.kind !== 'created') throw new Error('the create should succeed')
+
+    const holder = await holdOccurrenceLock(occurrence)
+    const creating = periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...SECOND,
+    })
+    const updating = periods.update({
+      id: existing.period.id,
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...SECOND,
+    })
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'period create and update never both blocked on the occurrence lock',
+    })
+    holder.release()
+    const [, createOutcome, updateOutcome] = await raceWithoutDeadlock([holder.result, creating, updating] as const)
+
+    if (createOutcome.kind === 'created') {
+      expect(updateOutcome).toEqual({ kind: 'overlap' })
+      expect(await periods.findById(existing.period.id)).toMatchObject({
+        id: existing.period.id,
+        startsAt: PRIMARY.startsAt,
+        endsAt: PRIMARY.endsAt,
+      })
+      const rows = await testWindowsOf(occurrence)
+      expect(rows).toHaveLength(2)
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: existing.period.id,
+            startsAt: PRIMARY.startsAt,
+            endsAt: PRIMARY.endsAt,
+          }),
+          expect.objectContaining({
+            id: createOutcome.period.id,
+            startsAt: SECOND.startsAt,
+            endsAt: SECOND.endsAt,
+          }),
+        ]),
+      )
+    } else {
+      expect(createOutcome).toEqual({ kind: 'overlap' })
+      expect(updateOutcome).toMatchObject({
+        kind: 'updated',
+        period: { id: existing.period.id, startsAt: SECOND.startsAt, endsAt: SECOND.endsAt },
+      })
+      expect(await periods.findById(existing.period.id)).toMatchObject({
+        id: existing.period.id,
+        startsAt: SECOND.startsAt,
+        endsAt: SECOND.endsAt,
+      })
+      const rows = await testWindowsOf(occurrence)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        id: existing.period.id,
+        startsAt: SECOND.startsAt,
+        endsAt: SECOND.endsAt,
+      })
+    }
   })
 
   it('opens one period per occurrence of a course', async () => {
