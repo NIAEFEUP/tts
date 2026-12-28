@@ -21,8 +21,11 @@ import {
   createTestUsers,
   deleteTestUsers,
   describeDb,
+  holdTransactionLock,
   listClasses,
   listOccurrenceDetails,
+  raceWithoutDeadlock,
+  waitForLockWaiters,
   type ClassRow,
   type OccurrenceDetails,
 } from './support/db-test-utils'
@@ -90,6 +93,12 @@ describeDb('admin exchange repository against the database', () => {
     return db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(sources.map((source) => source.cycleId)))
       .select('status', 'adminState')
       .first()
+  }
+
+  function holdOfferLock(offerId: string) {
+    return holdTransactionLock(async (tx) => {
+      await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
+    })
   }
 
   async function deleteTestOffers(): Promise<void> {
@@ -852,6 +861,160 @@ describeDb('admin exchange repository against the database', () => {
     const outcome = await repository.acceptForAdmin(ADMIN_ID, 'accepted-undecided')
 
     expect(outcome).toMatchObject({ kind: 'ok', cycle: { status: 'ACCEPTED', adminState: 'TREATED' } })
+  })
+
+  it('keeps an accepted cycle consistent when admin approval races a participant accept', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'admin-vs-accept',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+    const first = await exchanges.acceptCycle({ offerId: 'admin-vs-accept', userId: CREATOR_ID })
+    expect(first.kind).toBe('accepted')
+
+    const holder = await holdOfferLock('admin-vs-accept')
+    const adminDecision = repository.acceptForAdmin(ADMIN_ID, 'admin-vs-accept')
+    const participantAccept = exchanges.acceptCycle({ offerId: 'admin-vs-accept', userId: TARGET_ID })
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'admin approval and participant accept never both blocked on the offer lock',
+    })
+    holder.release()
+    const [adminOutcome, participantOutcome] = await raceWithoutDeadlock([adminDecision, participantAccept] as const)
+
+    expect(adminOutcome.kind).toBe('ok')
+    expect(participantOutcome.kind).toBe('accepted')
+    if (adminOutcome.kind !== 'ok' || participantOutcome.kind !== 'accepted') return
+    expect(adminOutcome.cycle.adminState).toBe('TREATED')
+    expect(participantOutcome.cycle.status).toBe('ACCEPTED')
+
+    const source = await db.orm.public.ExchangeCycleSource.where({ requestId: 'admin-vs-accept' })
+      .select('cycleId')
+      .first()
+    expect(source).toBeDefined()
+    const cycleId = source!.cycleId
+    const cycle = await db.orm.public.ExchangeCycle.where({ id: cycleId })
+      .select('status', 'adminState', 'lastValidatedAt')
+      .first()
+    const items = await db.orm.public.ExchangeItem.where({ cycleId })
+      .select('userId', 'status', 'acceptedAt', 'statusReason')
+      .all()
+    const actions = await db.orm.public.ExchangeCycleAdminAction.where({ cycleId })
+      .select('adminId', 'fromState', 'toState')
+      .all()
+    const enrollments = (
+      await db.orm.public.Enrollment.where((enrollment) => enrollment.userId.in([CREATOR_ID, TARGET_ID]))
+        .select('userId', 'classId')
+        .all()
+    ).sort((first, second) => first.userId.localeCompare(second.userId) || first.classId - second.classId)
+
+    expect(cycle).toMatchObject({ status: 'ACCEPTED', adminState: 'TREATED' })
+    expect(cycle?.lastValidatedAt).not.toBeNull()
+    expect(items).toHaveLength(2)
+    expect(items.every((item) => item.status === 'ACCEPTED' && item.acceptedAt !== null)).toBe(true)
+    expect(actions).toEqual([{ adminId: ADMIN_ID, fromState: 'UNTREATED', toState: 'TREATED' }])
+    expect(enrollments).toEqual([
+      { userId: CREATOR_ID, classId: primaryClasses[1]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[0]!.id },
+    ])
+    expect(await db.orm.public.ExchangeRequest.where({ creatorId: CREATOR_ID }).select('id').all()).toHaveLength(1)
+    expect(
+      await db.orm.public.ExchangeCycleSource.where({ requestId: 'admin-vs-accept' }).select('cycleId').all(),
+    ).toHaveLength(1)
+    expect(await db.orm.public.ExchangeParticipant.where({ cycleId }).select('userId').all()).toHaveLength(2)
+  })
+
+  it('serializes admin approval with a participant cancellation', async () => {
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+      { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+    ])
+    await addOffer({
+      id: 'admin-vs-cancel',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+
+    const holder = await holdOfferLock('admin-vs-cancel')
+    const adminDecision = repository.acceptForAdmin(ADMIN_ID, 'admin-vs-cancel')
+    const cancellation = exchanges.cancelOffer({
+      offerId: 'admin-vs-cancel',
+      reason: 'Cancelled by the offer creator',
+    })
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'admin approval and participant cancellation never both blocked on the offer lock',
+    })
+    holder.release()
+    const [adminOutcome, cancelOutcome] = await raceWithoutDeadlock([adminDecision, cancellation] as const)
+
+    const source = await db.orm.public.ExchangeCycleSource.where({ requestId: 'admin-vs-cancel' })
+      .select('cycleId')
+      .first()
+    expect(source).toBeDefined()
+    const cycleId = source!.cycleId
+    const cycle = await db.orm.public.ExchangeCycle.where({ id: cycleId })
+      .select('status', 'adminState', 'lastValidatedAt')
+      .first()
+    const items = await db.orm.public.ExchangeItem.where({ cycleId })
+      .select('userId', 'status', 'acceptedAt', 'statusReason')
+      .all()
+    const actions = await db.orm.public.ExchangeCycleAdminAction.where({ cycleId })
+      .select('adminId', 'fromState', 'toState')
+      .all()
+    const enrollments = (
+      await db.orm.public.Enrollment.where((enrollment) => enrollment.userId.in([CREATOR_ID, TARGET_ID]))
+        .select('userId', 'classId')
+        .all()
+    ).sort((first, second) => first.userId.localeCompare(second.userId) || first.classId - second.classId)
+
+    if (adminOutcome.kind === 'no-pending-cycle') {
+      expect(cancelOutcome).toMatchObject({ kind: 'cancelled', offer: { status: 'CANCELLED' } })
+      expect(cycle).toMatchObject({ status: 'CANCELLED', adminState: 'UNTREATED', lastValidatedAt: null })
+      expect(items).toHaveLength(2)
+      expect(
+        items.every(
+          (item) =>
+            item.status === 'CANCELLED' &&
+            item.acceptedAt === null &&
+            item.statusReason === 'Cancelled by the offer creator',
+        ),
+      ).toBe(true)
+      expect(actions).toEqual([])
+      expect(enrollments).toEqual([
+        { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
+        { userId: TARGET_ID, classId: primaryClasses[1]!.id },
+      ])
+    } else {
+      expect(adminOutcome).toMatchObject({ kind: 'ok', cycle: { adminState: 'TREATED' } })
+      expect(cancelOutcome).toEqual({ kind: 'cycle-accepted' })
+      expect(cycle).toMatchObject({ status: 'PENDING', adminState: 'TREATED' })
+      expect(cycle?.lastValidatedAt).not.toBeNull()
+      expect(items).toHaveLength(2)
+      expect(items.every((item) => item.status === 'PENDING' && item.statusReason === null)).toBe(true)
+      expect(actions).toEqual([{ adminId: ADMIN_ID, fromState: 'UNTREATED', toState: 'TREATED' }])
+      expect(enrollments).toEqual([
+        { userId: CREATOR_ID, classId: primaryClasses[1]!.id },
+        { userId: TARGET_ID, classId: primaryClasses[0]!.id },
+      ])
+    }
+    expect(await db.orm.public.ExchangeRequest.where({ creatorId: CREATOR_ID }).select('id').all()).toHaveLength(1)
+    expect(
+      await db.orm.public.ExchangeCycleSource.where({ requestId: 'admin-vs-cancel' }).select('cycleId').all(),
+    ).toHaveLength(1)
+    expect(await db.orm.public.ExchangeParticipant.where({ cycleId }).select('userId').all()).toHaveLength(2)
   })
 
   it('rejects an invalid approval without writing any enrollment changes', async () => {
