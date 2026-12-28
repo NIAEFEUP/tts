@@ -2,24 +2,21 @@ import { MultipleOptions, Major, PickedCourses } from '../@types/index'
 import API from './backend'
 import { formatSchoolYear } from '../utils'
 import type { ActiveTerm } from '../@types'
+import { createVisitMarker, isVisitForTerm, parseStoredVisit } from './currentVisit'
+import type { StoredVisit } from './currentVisit'
+
+const CURRENT_VISIT_KEY = 'niaefeup-tts.current-visit'
+
+const getCurrentVisit = (): StoredVisit | null => parseStoredVisit(localStorage.getItem(CURRENT_VISIT_KEY))
+
 const storeCurrentVisit = (term: ActiveTerm): boolean => {
-  const currentSemester = String(term.semester)
-  const currentYear = formatSchoolYear(term.year)
-  const multipleOptions = getMultipleOptionsStorage()
-  const storedVisit = JSON.parse(localStorage.getItem('niaefeup-tts.current-visit'))
+  const storedVisit = getCurrentVisit()
+  const sameTerm = isVisitForTerm(storedVisit, term)
 
-  let cleared = false
-  if (
-    (storedVisit == null && multipleOptions[0]?.course_options.length === 0) ||
-    storedVisit?.year !== currentYear ||
-    storedVisit?.semester !== currentSemester
-  ) {
-    localStorage.clear()
-    cleared = true
-  }
+  if (!sameTerm) localStorage.clear()
 
-  localStorage.setItem('niaefeup-tts.current-visit', JSON.stringify({ year: currentYear, semester: currentSemester }))
-  return cleared
+  localStorage.setItem(CURRENT_VISIT_KEY, JSON.stringify(createVisitMarker(term)))
+  return !sameTerm
 }
 
 const isStorageValid = (key: string) => {
@@ -221,6 +218,8 @@ const StorageAPI = {
   getPickedCoursesStorage,
   setPickedCoursesStorage,
   getCourseFilteredTeachersStorage,
+  getCurrentVisit,
+  isVisitForTerm,
   storeCurrentVisit,
   getShowExchangeAlertStorage,
   setShowExchangeAlertStorage,
