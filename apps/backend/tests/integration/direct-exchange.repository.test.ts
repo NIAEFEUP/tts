@@ -248,12 +248,20 @@ describeDb('direct exchange creation against the database', () => {
   })
 
   it('serializes two identical concurrent submissions: one is created, the other is a duplicate', async () => {
-    const results = await Promise.all([
-      exchanges.createDirectExchange(direct()),
-      exchanges.createDirectExchange(direct()),
-    ])
+    const holder = await holdTransactionLock(async (tx) => {
+      await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
+    })
+    const first = exchanges.createDirectExchange(direct())
+    const second = exchanges.createDirectExchange(direct())
 
-    expect(results.map((result) => result.kind).sort()).toEqual(['created', 'duplicate'])
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both direct exchange submissions never blocked on the user lock',
+    })
+    holder.release()
+    const [, firstOutcome, secondOutcome] = await raceWithoutDeadlock([holder.result, first, second] as const)
+
+    expect([firstOutcome.kind, secondOutcome.kind].sort()).toEqual(['created', 'duplicate'])
     expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
   })
 

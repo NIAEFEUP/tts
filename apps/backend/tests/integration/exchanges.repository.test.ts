@@ -500,20 +500,28 @@ describeDb('exchange repository against the database', () => {
     const offer = await createTestOffer('MARKETPLACE')
     const before = await exchangeTableCounts()
 
-    const [first, second] = await Promise.all([
-      exchanges.materialiseCycle({
-        offerId: offer.id,
-        secondParticipantId: SECOND_USER_ID,
-        origin: 'MARKETPLACE',
-      }),
-      exchanges.materialiseCycle({
-        offerId: offer.id,
-        secondParticipantId: SECOND_USER_ID,
-        origin: 'MARKETPLACE',
-      }),
-    ])
+    const holder = await holdTransactionLock(async (tx) => {
+      await tx.orm.public.ExchangeRequest.where({ id: offer.id }).forNoKeyUpdate().select('id').first()
+    })
+    const first = exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
+    const second = exchanges.materialiseCycle({
+      offerId: offer.id,
+      secondParticipantId: SECOND_USER_ID,
+      origin: 'MARKETPLACE',
+    })
 
-    expect([first.kind, second.kind].sort()).toEqual(['created', 'cycle-already-exists'])
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both materialisations never blocked on the offer lock',
+    })
+    holder.release()
+    const [, firstOutcome, secondOutcome] = await raceWithoutDeadlock([holder.result, first, second] as const)
+
+    expect([firstOutcome.kind, secondOutcome.kind].sort()).toEqual(['created', 'cycle-already-exists'])
 
     const after = await exchangeTableCounts()
     expect(after).toEqual({
@@ -838,13 +846,23 @@ describeDb('exchange repository against the database', () => {
   it('ends accepted when both participants accept at the same time', async () => {
     const { offer, cycle } = await createClaimedOffer()
 
-    const outcomes = await Promise.all([
-      exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID }),
-      exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID }),
-    ])
+    const holder = await holdTransactionLock(async (tx) => {
+      await tx.orm.public.ExchangeRequest.where({ id: offer.id }).forNoKeyUpdate().select('id').first()
+    })
+    const first = exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    const second = exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both participant accepts never blocked on the offer lock',
+    })
+    holder.release()
+    const [, firstOutcome, secondOutcome] = await raceWithoutDeadlock([holder.result, first, second] as const)
 
     // The second accept to commit reports the cycle as accepted.
-    expect(outcomes.map((outcome) => (outcome.kind === 'accepted' ? outcome.cycle.status : null))).toContain('ACCEPTED')
+    expect(
+      [firstOutcome, secondOutcome].map((outcome) => (outcome.kind === 'accepted' ? outcome.cycle.status : null)),
+    ).toContain('ACCEPTED')
     const row = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
     expect(row?.status).toBe('ACCEPTED')
   })
@@ -1171,8 +1189,19 @@ describeDb('exchange repository against the database', () => {
     const { offer, cycle } = await createClaimedOffer()
     const token = await registerVerification(cycle.id, SECOND_USER_ID)
 
-    const results = await Promise.all([verify(token), verify(token)])
-    expect(results.map(({ kind }) => kind).sort()).toEqual(['token-used', 'verified'])
+    const holder = await holdTransactionLock(async (tx) => {
+      await tx.orm.public.ExchangeCycle.where({ id: cycle.id }).forNoKeyUpdate().select('id').first()
+    })
+    const first = verify(token)
+    const second = verify(token)
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both verification requests never blocked on the cycle lock',
+    })
+    holder.release()
+    const [, firstResult, secondResult] = await raceWithoutDeadlock([holder.result, first, second] as const)
+    expect([firstResult.kind, secondResult.kind].sort()).toEqual(['token-used', 'verified'])
 
     const items = await itemRows(cycle.id)
     const recipient = items.find((item) => item.userId === SECOND_USER_ID)
@@ -1193,10 +1222,18 @@ describeDb('exchange repository against the database', () => {
     const { offer, cycle } = await createClaimedOffer()
     const token = await registerVerification(cycle.id, SECOND_USER_ID)
 
-    const [verified, accepted] = await Promise.all([
-      verify(token),
-      exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID }),
-    ])
+    const holder = await holdTransactionLock(async (tx) => {
+      await tx.orm.public.ExchangeCycle.where({ id: cycle.id }).forNoKeyUpdate().select('id').first()
+    })
+    const verifying = verify(token)
+    const accepting = exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'verification and acceptance never both blocked on the cycle lock',
+    })
+    holder.release()
+    const [, verified, accepted] = await raceWithoutDeadlock([holder.result, verifying, accepting] as const)
 
     expect(verified.kind).toBe('verified')
     expect(accepted.kind).toBe('accepted')
