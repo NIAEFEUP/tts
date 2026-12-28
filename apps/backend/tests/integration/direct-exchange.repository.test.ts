@@ -7,7 +7,15 @@ import {
   createExchangeRepository,
 } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 
-import { type ClassRow, createTestUsers, deleteTestUsers, describeDb, listClasses } from './support/db-test-utils'
+import {
+  type ClassRow,
+  createTestUsers,
+  deleteTestUsers,
+  describeDb,
+  holdTransactionLock,
+  listClasses,
+  waitForLockWaiters,
+} from './support/db-test-utils'
 
 const CREATOR_ID = '900000011'
 const OTHER_ID = '900000012'
@@ -65,19 +73,6 @@ describeDb('direct exchange creation against the database', () => {
       .select('cycleId')
       .all()
     return { requests: requests.length, items: items.length, participants: participants.length }
-  }
-
-  /** True while a query is waiting on the transaction that holds the offer lock. */
-  async function replacementWaitsFor(xid: string): Promise<boolean> {
-    const plan = db.raw.sql`
-      SELECT count(*)::int AS "waiting"
-      FROM pg_locks
-      WHERE NOT granted AND transactionid::text = ${xid}
-    `
-      .returnsRow({ waiting: 'pg/int4@1' })
-      .build()
-    const [row] = await db.runtime().query(plan)
-    return (row?.waiting ?? 0) > 0
   }
 
   beforeAll(async () => {
@@ -214,39 +209,24 @@ describeDb('direct exchange creation against the database', () => {
     const offerId = original.offer.id
     const cycleId = original.offer.cycle.id
 
-    let release!: () => void
-    const hold = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    let acquired!: (xid: string) => void
-    const locked = new Promise<string>((resolve) => {
-      acquired = resolve
-    })
-
     // Hold the offer lock a concurrent acceptance takes, then mark the cycle
     // accepted before releasing it. The replacement must re-read the cycle
     // after acquiring the same lock instead of cancelling the accepted swap.
-    const acceptance = db.transaction(async (tx) => {
-      await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
-      const xidPlan = db.raw.sql`SELECT pg_current_xact_id()::text AS "xid"`.returnsRow({ xid: 'pg/text@1' }).build()
-      const [holder] = await tx.query(xidPlan)
-      acquired(holder?.xid ?? '')
-      await hold
-      await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
-    })
-
-    const holderXid = await locked
+    const acceptance = await holdTransactionLock(
+      async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
+      },
+      async (tx) => {
+        await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
+      },
+    )
     const replacing = exchanges.createDirectExchange(direct({ replace: true }))
 
     // Release only once the replacement is actually blocked on the offer lock;
     // a fixed sleep is not enough under load.
-    const deadline = Date.now() + 5_000
-    while (!(await replacementWaitsFor(holderXid))) {
-      if (Date.now() > deadline) throw new Error('replacement never blocked on the offer lock')
-      await Bun.sleep(5)
-    }
-    release()
-    await acceptance
+    await waitForLockWaiters(acceptance.xid, { onTimeout: 'replacement never blocked on the offer lock' })
+    acceptance.release()
+    await acceptance.result
 
     expect(await replacing).toEqual({ kind: 'duplicate' })
     expect(await exchanges.findById(offerId)).toMatchObject({

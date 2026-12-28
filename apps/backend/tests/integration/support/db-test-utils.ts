@@ -1,5 +1,6 @@
 import { describe } from 'bun:test'
 
+import type { Db } from '@/infrastructure/database/prisma'
 import { db } from '@/infrastructure/database/prisma'
 
 // Shared plumbing for the Postgres-backed repository suites under
@@ -19,6 +20,126 @@ if (!RUN_DB_TESTS && process.env.npm_lifecycle_event === 'test:db') {
 }
 
 export const describeDb = RUN_DB_TESTS ? describe : describe.skip
+
+type TransactionClient = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+export type HeldTransactionLock<T = void> = {
+  /** Transaction id of the connection holding the lock. */
+  xid: string
+  /** Lets the holding transaction run its `afterRelease` writes and commit. */
+  release: () => void
+  /** Resolves when the holding transaction commits. */
+  result: Promise<T>
+}
+
+/**
+ * Starts a transaction, runs `lock` to take the rows the test wants to hold,
+ * and keeps the transaction open until `release()` is called. The transaction
+ * id lets `waitForLockWaiters` prove a concurrent query is actually blocked on
+ * those rows instead of relying on a fixed sleep. `afterRelease` runs while the
+ * transaction still holds the rows, just before it commits.
+ */
+export async function holdTransactionLock<T = void>(
+  lock: (tx: TransactionClient) => Promise<unknown>,
+  afterRelease?: (tx: TransactionClient) => Promise<T>,
+): Promise<HeldTransactionLock<T>> {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let acquired!: (xid: string) => void
+  const locked = new Promise<string>((resolve) => {
+    acquired = resolve
+  })
+
+  const result = db.transaction(async (tx) => {
+    await lock(tx)
+    const xidPlan = db.raw.sql`SELECT pg_current_xact_id()::text AS "xid"`.returnsRow({ xid: 'pg/text@1' }).build()
+    const [holder] = await tx.query(xidPlan)
+    acquired(holder?.xid ?? '')
+    await held
+    return afterRelease ? afterRelease(tx) : (undefined as T)
+  })
+
+  // If acquiring the lock throws, surface that failure instead of hanging on
+  // the `locked` promise forever.
+  const xid = await Promise.race([
+    locked,
+    result.then(
+      () => {
+        throw new Error('Lock holder transaction finished before reporting its lock')
+      },
+      (error: unknown) => {
+        throw error
+      },
+    ),
+  ])
+
+  return { xid, release, result }
+}
+
+async function countLockWaiters(xid: string): Promise<number> {
+  const plan = db.raw.sql`
+    SELECT count(*)::int AS "waiting"
+    FROM pg_locks
+    WHERE NOT granted AND transactionid::text = ${xid}
+  `
+    .returnsRow({ waiting: 'pg/int4@1' })
+    .build()
+  const [row] = await db.runtime().query(plan)
+  return row?.waiting ?? 0
+}
+
+/**
+ * Polls `pg_locks` until at least `minimum` queries are blocked on a lock held
+ * by the transaction `xid`. Fails with `onTimeout` if the expected contention
+ * never appears.
+ */
+export async function waitForLockWaiters(
+  xid: string,
+  options: { minimum?: number; timeoutMs?: number; onTimeout?: string } = {},
+): Promise<void> {
+  const minimum = options.minimum ?? 1
+  const timeoutMs = options.timeoutMs ?? 5_000
+  const deadline = Date.now() + timeoutMs
+
+  while ((await countLockWaiters(xid)) < minimum) {
+    if (Date.now() > deadline) {
+      throw new Error(options.onTimeout ?? 'operation never blocked on the held lock')
+    }
+    await Bun.sleep(5)
+  }
+}
+
+function postgresSqlState(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined
+  const record = error as { code?: unknown; sqlState?: unknown; cause?: unknown }
+  if (typeof record.sqlState === 'string') return record.sqlState
+  if (typeof record.code === 'string') return record.code
+  return postgresSqlState(record.cause)
+}
+
+/**
+ * Awaits concurrent operations and fails clearly if any of them hit a Postgres
+ * deadlock (`40P01`). Use instead of bare `Promise.all` so a deadlock cannot be
+ * mistaken for one of the expected refusal outcomes.
+ */
+export async function raceWithoutDeadlock<T extends readonly unknown[]>(operations: {
+  readonly [K in keyof T]: Promise<T[K]>
+}): Promise<{ [K in keyof T]: T[K] }> {
+  const settled = await Promise.allSettled(operations)
+  for (const result of settled) {
+    if (result.status === 'rejected' && postgresSqlState(result.reason) === '40P01') {
+      throw new Error('Concurrent operations deadlocked (PostgreSQL 40P01)', { cause: result.reason })
+    }
+  }
+  for (const result of settled) {
+    if (result.status === 'rejected') throw result.reason
+  }
+  return settled.map((result) => (result as PromiseFulfilledResult<unknown>).value) as {
+    [K in keyof T]: T[K]
+  }
+}
 
 export type OccurrenceKey = { id: number; year: number }
 
