@@ -168,7 +168,7 @@ const PreviewRequestForm = ({
           <DialogDescription>
             {currentView === CurrentView.CONFIRMATION &&
               (isDirect
-                ? 'Após submeteres o pedido, irão ser enviados e-mails de confirmação para todos os estudantes de destino que selecionaste.'
+                ? 'Após submeteres o pedido, a proposta irá aparecer na aba "Recebidos" dos estudantes de destino que selecionaste para a poderem aceitar.'
                 : 'Após submeteres o pedido, ele irá ser mostrado na página de visualização de pedidos.')}
 
             {currentView === CurrentView.OTHER_REQUESTS &&
@@ -210,7 +210,7 @@ const PreviewRequestForm = ({
               <h3 className="text-lg font-semibold text-green-700">Pedido submetido com sucesso!</h3>
               <p className="text-sm text-muted-foreground">
                 {isDirect
-                  ? 'A proposta de troca foi enviada com sucesso. Podes confirmar a troca no email institucional ou na aba "recebidos" da página dos pedidos.'
+                  ? 'A proposta de troca foi enviada com sucesso. O estudante de destino pode aceitá-la na aba "Recebidos" da página de pedidos.'
                   : sendUrgentMessage
                     ? 'O pedido foi enviado para a comissão de inscrição de turmas.'
                     : 'O pedido de troca foi submetido no marketplace. Podes consultar o estado na aba "Enviados".'}
