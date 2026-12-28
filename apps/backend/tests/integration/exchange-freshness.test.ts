@@ -43,9 +43,33 @@ describeDb('exchange enrollment freshness against the database', () => {
   let fromClass: ClassRow
   let toClass: ClassRow
   let freshByUser: Record<string, ScheduleEnrollment[]> = {}
+  let pausedFetch: { entered: () => void; waiting: Promise<void> } | undefined
 
   const scheduleSync: ScheduleSync = {
-    fetchEnrollments: async (userId) => freshByUser[userId] ?? [],
+    fetchEnrollments: async (userId) => {
+      const fresh = freshByUser[userId] ?? []
+      const gate = pausedFetch
+      if (gate) {
+        pausedFetch = undefined
+        gate.entered()
+        await gate.waiting
+      }
+      return fresh
+    },
+  }
+
+  /** Captures the next Sigarra freshness response and pauses until released. */
+  function pauseNextFreshnessFetch(): { entered: Promise<void>; release: () => void } {
+    let markEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve
+    })
+    let release!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    pausedFetch = { entered: markEntered, waiting }
+    return { entered, release }
   }
 
   const creatorApp = createApp({
@@ -136,6 +160,7 @@ describeDb('exchange enrollment freshness against the database', () => {
   })
 
   beforeEach(async () => {
+    pausedFetch = undefined
     await removeTestOffers()
     await db.orm.public.Enrollment.where((enrollment) => enrollment.userId.in(TEST_USER_IDS)).deleteAll()
     await db.orm.public.Enrollment.createAll([
@@ -213,6 +238,112 @@ describeDb('exchange enrollment freshness against the database', () => {
     const offer = await db.orm.public.ExchangeRequest.where({ id: offerId }).select('status', 'targetUserId').first()
     expect(offer).toEqual({ status: 'OPEN', targetUserId: null })
     expect(await db.orm.public.ExchangeCycleSource.where({ requestId: offerId }).select('cycleId').all()).toEqual([])
+    expect(await enrollmentsOfTestUsers()).toEqual(enrollmentsBefore)
+  })
+
+  it('rejects a stale revalidation verdict after a concurrent acceptance commits', async () => {
+    const offerId = await createOffer()
+    const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
+    expect(claimed.status).toBe(201)
+    const cycleId = (claimed.body as { id: string }).id
+
+    const firstAccept = await creator.post(`/v1/exchanges/${offerId}/accept?cycleId=${cycleId}`)
+    expect(firstAccept.status).toBe(200)
+
+    const gate = pauseNextFreshnessFetch()
+    const revalidating = creator.post(`/v1/exchanges/${offerId}/revalidate?cycleId=${cycleId}`)
+    await gate.entered
+
+    const secondAccept = await claimer.post(`/v1/exchanges/${offerId}/accept?cycleId=${cycleId}`)
+    expect(secondAccept.status).toBe(200)
+
+    const offerBefore = await db.orm.public.ExchangeRequest.where({ id: offerId })
+      .select('status', 'targetUserId')
+      .first()
+    const cycleBefore = await db.orm.public.ExchangeCycle.where({ id: cycleId })
+      .select('status', 'adminState', 'lastValidatedAt')
+      .first()
+    const itemsBefore = await db.orm.public.ExchangeItem.where({ cycleId })
+      .select('userId', 'status', 'acceptedAt', 'statusReason')
+      .all()
+    const enrollmentsBefore = await enrollmentsOfTestUsers()
+    expect(offerBefore).toEqual({ status: 'MATCHED', targetUserId: CLAIMER_ID })
+    expect(cycleBefore).toEqual({ status: 'ACCEPTED', adminState: 'UNTREATED', lastValidatedAt: null })
+    expect(itemsBefore).toHaveLength(2)
+    expect(itemsBefore.every((item) => item.status === 'ACCEPTED' && item.acceptedAt !== null)).toBe(true)
+
+    gate.release()
+    const response = await revalidating
+
+    expect(response.status).toBe(409)
+    expect(response.body).toMatchObject({ code: 'cycle-accepted' })
+    expect(await db.orm.public.ExchangeRequest.where({ id: offerId }).select('status', 'targetUserId').first()).toEqual(
+      offerBefore,
+    )
+    expect(
+      await db.orm.public.ExchangeCycle.where({ id: cycleId })
+        .select('status', 'adminState', 'lastValidatedAt')
+        .first(),
+    ).toEqual(cycleBefore)
+    expect(
+      await db.orm.public.ExchangeItem.where({ cycleId })
+        .select('userId', 'status', 'acceptedAt', 'statusReason')
+        .all(),
+    ).toEqual(itemsBefore)
+    expect(await enrollmentsOfTestUsers()).toEqual(enrollmentsBefore)
+  })
+
+  it('rejects a stale revalidation verdict after a concurrent cancellation commits', async () => {
+    const offerId = await createOffer()
+    const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
+    expect(claimed.status).toBe(201)
+    const cycleId = (claimed.body as { id: string }).id
+    freshByUser = { [CREATOR_ID]: [], [CLAIMER_ID]: [freshOf(toClass)] }
+
+    const gate = pauseNextFreshnessFetch()
+    const revalidating = creator.post(`/v1/exchanges/${offerId}/revalidate?cycleId=${cycleId}`)
+    await gate.entered
+
+    const cancelled = await creator.del(`/v1/exchanges/${offerId}`)
+    expect(cancelled.status).toBe(200)
+
+    const offerBefore = await db.orm.public.ExchangeRequest.where({ id: offerId })
+      .select('status', 'targetUserId')
+      .first()
+    const cycleBefore = await db.orm.public.ExchangeCycle.where({ id: cycleId })
+      .select('status', 'adminState', 'lastValidatedAt')
+      .first()
+    const itemsBefore = await db.orm.public.ExchangeItem.where({ cycleId })
+      .select('userId', 'status', 'acceptedAt', 'statusReason')
+      .all()
+    const enrollmentsBefore = await enrollmentsOfTestUsers()
+    expect(offerBefore).toEqual({ status: 'CANCELLED', targetUserId: CLAIMER_ID })
+    expect(cycleBefore).toEqual({ status: 'CANCELLED', adminState: 'UNTREATED', lastValidatedAt: null })
+    expect(itemsBefore).toHaveLength(2)
+    expect(
+      itemsBefore.every(
+        (item) => item.status === 'CANCELLED' && item.statusReason === 'Cancelled by the offer creator',
+      ),
+    ).toBe(true)
+
+    gate.release()
+    const response = await revalidating
+
+    expect(response.status).toBe(409)
+    expect(response.body).toMatchObject({ code: 'no-pending-cycle' })
+    expect(await db.orm.public.ExchangeRequest.where({ id: offerId }).select('status', 'targetUserId').first()).toEqual(
+      offerBefore,
+    )
+    expect(
+      await db.orm.public.ExchangeCycle.where({ id: cycleId })
+        .select('status', 'adminState', 'lastValidatedAt')
+        .first(),
+    ).toEqual(cycleBefore)
+    expect(
+      await db.orm.public.ExchangeItem.where({ cycleId })
+        .select('userId', 'status', 'acceptedAt', 'statusReason')
+        .all(),
+    ).toEqual(itemsBefore)
     expect(await enrollmentsOfTestUsers()).toEqual(enrollmentsBefore)
   })
 })
