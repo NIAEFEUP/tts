@@ -7,6 +7,8 @@ export const exchangeErrorToText: Record<string, string> = {
   'sigarra-unavailable': 'Não foi possível confirmar o horário no Sigarra. Tenta novamente daqui a pouco.',
   'students-with-incorrect-classes': 'Alguma das pessoas envolvidas não está numa das turmas incluídas na troca.',
   'duplicate-request': 'Já existe um pedido de troca igual a este.',
+  'duplicate-request-by-other-student':
+    'O outro estudante já propôs esta troca. Podes aceitá-la na aba "Recebidos" da página de pedidos.',
   'offer-closed': 'Este pedido já foi cancelado ou expirou.',
   'cycle-accepted': 'A troca já foi aceite por todas as pessoas envolvidas e já não pode ser cancelada.',
   'no-pending-cycle': 'Este pedido não tem nenhuma troca pendente.',

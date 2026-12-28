@@ -86,7 +86,10 @@ const PreviewRequestForm = ({
     } catch (e) {
       setCompletedRequests(completed)
       const apiError = readEdenError(e)
-      if (apiError?.code === 'duplicate-request') {
+      if (apiError?.code === 'duplicate-request-by-other-student') {
+        setCurrentView(CurrentView.FAILURE)
+        setError(exchangeErrorToText[apiError.code])
+      } else if (apiError?.code === 'duplicate-request') {
         setHasDuplicate(true)
       } else {
         console.error(e)
