@@ -35,7 +35,26 @@ export const CreateRequestCard = ({
   const { exchangeSchedule, originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
 
+  const restoreBeforePreviewClass = () => {
+    if (!beforePreviewClass) return
+
+    const newExchangeSchedule = exchangeSchedule.filter(
+      (scheduleItem) =>
+        beforePreviewClass.filter((item) => item.courseInfo.id === scheduleItem.courseInfo.id).length === 0,
+    )
+    setExchangeSchedule(newExchangeSchedule.concat(beforePreviewClass))
+
+    setSelectedDestinationClass(null)
+    setBeforePreviewClass(null)
+  }
+
   useEffect(() => {
+    if (!hasStudentToExchange) {
+      restoreBeforePreviewClass()
+      setSelectedDestinationStudent(null)
+      return
+    }
+
     if (!selectedDestinationStudent) return
 
     if (selectedDestinationStudent?.classInfo) {
@@ -43,16 +62,7 @@ export const CreateRequestCard = ({
       setSelectedDestinationClass(selectedDestinationStudent.classInfo)
       addRequest(selectedDestinationStudent.classInfo)
     } else {
-      if (!beforePreviewClass) return
-
-      const newExchangeSchedule = exchangeSchedule.filter(
-        (scheduleItem) =>
-          beforePreviewClass.filter((item) => item.courseInfo.id === scheduleItem.courseInfo.id).length === 0,
-      )
-      setExchangeSchedule(newExchangeSchedule.concat(beforePreviewClass))
-
-      setSelectedDestinationClass(null)
-      setBeforePreviewClass(null)
+      restoreBeforePreviewClass()
     }
   }, [selectedDestinationStudent, hasStudentToExchange])
 
