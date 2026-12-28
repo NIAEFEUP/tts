@@ -7,6 +7,7 @@ export type CatalogCoverage = {
   semester: 1 | 2
   courses: number
   occurrences: number
+  classesSynced: number
 }
 
 export type AppConfig = {

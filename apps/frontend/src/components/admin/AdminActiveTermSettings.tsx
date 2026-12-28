@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import useSWR from 'swr'
-import { CalendarSearch, Check } from 'lucide-react'
+import useSWR, { useSWRConfig } from 'swr'
+import { CalendarSearch, Check, TriangleAlert } from 'lucide-react'
 import { Button } from '../ui/new/button'
 import { Input } from '../ui/new/input'
 import { Radio } from '../ui/new/radio'
@@ -51,6 +51,7 @@ export const AdminActiveTermSettings = () => {
   const { data, error, isLoading, mutate } = useSWR('v1/admin/config/term', () => configService.getAdminTerm(), {
     shouldRetryOnError: false,
   })
+  const { mutate: globalMutate } = useSWRConfig()
 
   const [yearInput, setYearInput] = useState('')
   const [semester, setSemester] = useState<1 | 2>(1)
@@ -133,7 +134,7 @@ export const AdminActiveTermSettings = () => {
     setFormError(null)
     try {
       const updated = await configService.setAdminTerm({ year: parsedYear, semester })
-      await mutate()
+      await Promise.all([mutate(), globalMutate('v1/config', updated, { revalidate: false })])
       toast({
         title: `Semestre ativo: ${termLabel(updated.activeTerm)}`,
         variant: 'positive',
@@ -172,9 +173,14 @@ export const AdminActiveTermSettings = () => {
               <span className="text-lg font-semibold tracking-tight">{formatSchoolYear(activeTerm.year)}</span>
               <span className="text-sm text-muted-foreground">{activeTerm.semester}º semestre</span>
             </div>
-            <span className={cn('text-xs', mismatch ? 'font-medium text-warning' : 'text-muted-foreground')}>
-              Calendário: {termLabel(suggestedTerm)}
-            </span>
+            {mismatch ? (
+              <span role="status" className="flex items-center gap-1.5 text-xs font-medium text-warning">
+                <TriangleAlert size={14} />
+                O calendário sugere {termLabel(suggestedTerm)}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">Calendário: {termLabel(suggestedTerm)}</span>
+            )}
           </div>
 
           <form
@@ -237,7 +243,7 @@ export const AdminActiveTermSettings = () => {
                     ) : (
                       <span className="text-muted-foreground">
                         {previewCatalog.courses} {previewCatalog.courses === 1 ? 'curso' : 'cursos'},{' '}
-                        {previewCatalog.occurrences} ocorrências
+                        {previewCatalog.occurrences} ocorrências ({previewCatalog.classesSynced} com turmas)
                       </span>
                     )
                   ) : null}
