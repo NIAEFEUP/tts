@@ -19,12 +19,14 @@ const submitExchangeRequest = async (
   requests: Map<number, CreateRequestData>,
   urgentMessage: string = '',
   replace: boolean = false,
+  completed: Set<number> = new Set(),
 ): Promise<void> => {
-  if (requests.size === 0) {
+  const entries = Array.from(requests.entries())
+  if (entries.length === 0) {
     throw new Error('Seleciona pelo menos uma unidade curricular para submeter a troca.')
   }
 
-  for (const request of requests.values()) {
+  const moves = entries.map(([key, request]) => {
     const { occurrenceId, occurrenceYear, fromClassId, toClassId } = request
     if (
       !Number.isInteger(occurrenceId) ||
@@ -35,13 +37,17 @@ const submitExchangeRequest = async (
       throw new Error('Seleciona a turma de origem e a turma de destino em todas as unidades curriculares.')
     }
 
-    const move = { occurrenceId, occurrenceYear, fromClassId, toClassId }
+    return [key, { occurrenceId, occurrenceYear, fromClassId, toClassId }] as const
+  })
+
+  for (const [key, move] of moves) {
     const body: CreateExchangeBody =
       urgentMessage !== ''
         ? { type: 'URGENT', message: urgentMessage, items: [move] }
         : { type: 'MARKETPLACE', items: [move] }
 
     await exchangeService.createExchange(body, { replace })
+    completed.add(key)
   }
 }
 

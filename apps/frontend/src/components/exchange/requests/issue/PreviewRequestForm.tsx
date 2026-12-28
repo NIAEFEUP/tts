@@ -36,24 +36,38 @@ const PreviewRequestForm = ({
 }: Props) => {
   const navigate = useNavigate()
 
-  // Reset duplicate state when requests change
+  // Reset duplicate and partial submission state when requests change
   useEffect(() => {
     setHasDuplicate(false)
+    setCompletedRequests(new Set())
   }, [requests])
 
   const [previewingForm, setPreviewingForm] = previewingFormHook
   const [sendUrgentMessage, setSendUrgentMessage] = useState<boolean>(false)
   const [submittingRequest, setSubmittingRequest] = useState<boolean>(false)
   const [hasDuplicate, setHasDuplicate] = useState<boolean>(false)
+  const [completedRequests, setCompletedRequests] = useState<Set<number>>(new Set())
 
   const [error, setError] = useState<string>('')
 
   const allRequests = Array.from(requests.values())
   const isDirect = allRequests.some((request) => request.other_student)
 
+  const partialSubmissionNotice =
+    completedRequests.size > 0 ? (
+      <Alert type={AlertType.warning}>
+        <p className="text-sm">
+          Já foram submetidas {completedRequests.size} de {requests.size} unidades curriculares. Ao submeter novamente,
+          apenas as restantes serão enviadas.
+        </p>
+      </Alert>
+    ) : null
+
   const submitRequest = async (urgentMessage: string) => {
     setSubmittingRequest(true)
 
+    const completed = new Set(completedRequests)
+    const pending = new Map(Array.from(requests.entries()).filter(([key]) => !completed.has(key)))
     const replace = hasDuplicate // If there's a duplicate, ask to replace it
 
     try {
@@ -65,10 +79,12 @@ const PreviewRequestForm = ({
         return
       }
 
-      await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
+      await exchangeRequestService.submitExchangeRequest(pending, urgentMessage, replace, completed)
+      setCompletedRequests(new Set())
       setHasDuplicate(false)
       setCurrentView(CurrentView.ACCEPTANCE)
     } catch (e) {
+      setCompletedRequests(completed)
       const apiError = readEdenError(e)
       if (apiError?.code === 'duplicate-request') {
         setHasDuplicate(true)
@@ -144,6 +160,8 @@ const PreviewRequestForm = ({
                   </p>
                 </Alert>
               )}
+
+              {partialSubmissionNotice}
             </div>
           )}
 
@@ -238,6 +256,12 @@ const PreviewRequestForm = ({
                 (ni@aefeup.pt).
               </p>
             </div>
+            {partialSubmissionNotice}
+            {completedRequests.size > 0 && (
+              <Button size="md" onClick={() => setCurrentView(CurrentView.CONFIRMATION)}>
+                Tentar novamente
+              </Button>
+            )}
             <Button size="md" variant="outline" onClick={() => setPreviewingForm(false)}>
               Fechar
             </Button>
