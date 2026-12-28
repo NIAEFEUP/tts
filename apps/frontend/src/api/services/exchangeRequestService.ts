@@ -9,10 +9,10 @@ import exchangeService, { CreateExchangeBody } from './exchangeService'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   for (const request of requests) {
-    if (!request.other_student) return false
+    if (request.other_student) return true
   }
 
-  return true
+  return false
 }
 
 const submitExchangeRequest = async (

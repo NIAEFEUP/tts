@@ -49,7 +49,7 @@ const PreviewRequestForm = ({
   const [error, setError] = useState<string>('')
 
   const allRequests = Array.from(requests.values())
-  const isDirect = allRequests.every((request) => request.other_student)
+  const isDirect = allRequests.some((request) => request.other_student)
 
   const submitRequest = async (urgentMessage: string) => {
     setSubmittingRequest(true)
