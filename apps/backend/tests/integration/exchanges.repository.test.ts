@@ -620,7 +620,7 @@ describeDb('exchange repository against the database', () => {
   /** Writes the rows a completing `acceptCycle` commits for one participant. */
   async function completeAcceptance(tx: TransactionClient, cycleId: string, userId: string): Promise<void> {
     const now = Temporal.Now.instant()
-    await tx.orm.public.ExchangeItem.where({ cycleId, userId, status: 'PENDING' }).update({
+    await tx.orm.public.ExchangeItem.where({ cycleId, userId, status: 'PENDING' }).updateAndCount({
       status: 'ACCEPTED',
       acceptedAt: now,
     })
@@ -636,7 +636,10 @@ describeDb('exchange repository against the database', () => {
     reason: string,
     offerStatus: 'CANCELLED' | 'OPEN',
   ): Promise<void> {
-    await tx.orm.public.ExchangeItem.where({ cycleId }).update({ status: 'CANCELLED', statusReason: reason })
+    await tx.orm.public.ExchangeItem.where({ cycleId }).updateAndCount({
+      status: 'CANCELLED',
+      statusReason: reason,
+    })
     await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'CANCELLED' })
     await tx.orm.public.ExchangeRequest.where({ id: offerId }).update(
       offerStatus === 'CANCELLED' ? { status: 'CANCELLED' } : { status: 'OPEN', targetUserId: null },
@@ -645,7 +648,7 @@ describeDb('exchange repository against the database', () => {
 
   /** Commits a fresh claim for `offer`, replacing the previous cycle. */
   async function completeReclaim(tx: TransactionClient, offerId: string, previousCycleId: string): Promise<string> {
-    await tx.orm.public.ExchangeItem.where({ cycleId: previousCycleId }).update({
+    await tx.orm.public.ExchangeItem.where({ cycleId: previousCycleId }).updateAndCount({
       status: 'CANCELLED',
       statusReason: 'Claim withdrawn',
     })

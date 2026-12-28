@@ -80,9 +80,25 @@ export async function holdTransactionLock<T = void>(
 
 async function countLockWaiters(xid: string): Promise<number> {
   const plan = db.raw.sql`
-    SELECT count(*)::int AS "waiting"
-    FROM pg_locks
-    WHERE NOT granted AND transactionid::text = ${xid}
+    WITH RECURSIVE holder AS (
+      SELECT pid
+      FROM pg_locks
+      WHERE locktype = 'transactionid' AND granted AND transactionid::text = ${xid}
+      LIMIT 1
+    ),
+    blocked(pid) AS (
+      SELECT activity.pid
+      FROM pg_stat_activity activity, holder
+      WHERE activity.datname = current_database()
+        AND activity.pid <> holder.pid
+        AND holder.pid = ANY (pg_blocking_pids(activity.pid))
+      UNION
+      SELECT activity.pid
+      FROM pg_stat_activity activity
+      JOIN blocked ON blocked.pid = ANY (pg_blocking_pids(activity.pid))
+      WHERE activity.datname = current_database()
+    )
+    SELECT count(*)::int AS "waiting" FROM blocked
   `
     .returnsRow({ waiting: 'pg/int4@1' })
     .build()
