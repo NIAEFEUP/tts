@@ -9,6 +9,7 @@ import type {
 } from '@/domain/ports/enrollment.repository'
 import type { PlannerState, PlannerStateRepository } from '@/domain/ports/planner-state.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { SettingsRepository } from '@/domain/ports/settings.repository'
 import type { StudentCourseMetadataRepository } from '@/domain/ports/student-course-metadata.repository'
 import type { StudentCourseMetadataSource } from '@/domain/ports/student-course-metadata.source'
 import { createApp } from '@/main'
@@ -17,7 +18,7 @@ import type { App } from '@/main'
 import type { AuthUser } from '@/core/auth/user'
 
 import { TEST_USER, createFakeSessions } from './auth-test-utils'
-import { createFakeCourseRepository } from './catalog-test-utils'
+import { createFakeCourseRepository, createFakeSettingsRepository } from './catalog-test-utils'
 import { createRequester, request } from './http-test-utils'
 import type { ApiResponse, RequestOptions } from './http-test-utils'
 
@@ -198,11 +199,15 @@ export function createFakePlannerStates(seed: Array<PlannerState & { userId: str
 }
 
 /** The real app with a planner-state repository; `get`/`put`/`del` are signed in by default. */
-export function createPlannerStateApp(plannerStates: PlannerStateRepository = createFakePlannerStates().repository) {
+export function createPlannerStateApp(
+  plannerStates: PlannerStateRepository = createFakePlannerStates().repository,
+  settings: SettingsRepository = createFakeSettingsRepository(),
+) {
   const app = createApp({
     repositories: {
       sessionRepository: createFakeSessions(),
       plannerStateRepository: plannerStates,
+      settingsRepository: settings,
     },
   })
 

@@ -998,17 +998,17 @@ and the classes picked in each, in a format the frontend chooses. The backend
 stores it as sent and never reads it, so there is no schema version. Avatars are
 not stored: the frontend generates them from the schedule titles (Blobatar).
 
-| Method   | Path                            | Auth | Purpose                                            |
-| -------- | ------------------------------- | ---- | -------------------------------------------------- |
-| `GET`    | `/users/me/planner-state`       | yes  | Get my planner state for the current academic year |
-| `GET`    | `/users/me/planner-state/:year` | yes  | Get my planner state for an academic year          |
-| `PUT`    | `/users/me/planner-state/:year` | yes  | Save my planner state for an academic year         |
-| `DELETE` | `/users/me/planner-state/:year` | yes  | Clear my planner state for an academic year        |
+| Method   | Path                            | Auth | Purpose                                           |
+| -------- | ------------------------------- | ---- | ------------------------------------------------- |
+| `GET`    | `/users/me/planner-state`       | yes  | Get my planner state for the active academic year |
+| `GET`    | `/users/me/planner-state/:year` | yes  | Get my planner state for an academic year         |
+| `PUT`    | `/users/me/planner-state/:year` | yes  | Save my planner state for an academic year        |
+| `DELETE` | `/users/me/planner-state/:year` | yes  | Clear my planner state for an academic year       |
 
 `:year` is the calendar year the academic year starts in (`2026` = 2026/27), an
-integer between 2000 and 9999; anything else is a `422 validation-error`. The
-current academic year starts in August, the same rule as the frontend's
-`getAcademicYear`.
+integer between 2000 and 2100; anything else is a `422 validation-error`. Without
+`:year`, `GET` uses the year of the active term (`GET /v1/config`), never the
+date.
 
 ### Planner state — response
 
@@ -1036,7 +1036,7 @@ saved for that year.
 }
 ```
 
-`state` is a string of 1 to 65 536 characters (64 KiB), room for every option
+`state` is a string of 1 to 65 536 characters (not bytes), room for every option
 of a planner. A second save for the same year replaces the first. Any other field is ignored and never stored.
 
 ### `DELETE /users/me/planner-state/:year`

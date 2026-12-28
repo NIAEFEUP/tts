@@ -1,12 +1,9 @@
-import { afterAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, beforeEach, expect, it } from 'bun:test'
 
 import { db } from '@/infrastructure/database/prisma'
 import { createPlannerStateRepository } from '@/infrastructure/database/repositories/prisma-planner-state.repository'
 
-// Needs a PostgreSQL database with the schema applied (`bun run db:init` or
-// `bun run db:sync`). Opt-in, like the other database tests: `bun run test:db`.
-const RUN_DB_TESTS = process.env.RUN_DB_TESTS === '1'
-const describeDb = RUN_DB_TESTS ? describe : describe.skip
+import { describeDb } from './support/db-test-utils'
 
 const USER_ID = '900000020'
 const OTHER_USER_ID = '900000021'
@@ -41,7 +38,7 @@ describeDb('planner state repository', () => {
     expect(await plannerStates.find(USER_ID, 2026)).toEqual(saved)
   })
 
-  it('keeps a 64 KiB state intact, accents included', async () => {
+  it('keeps a state of the maximum length intact, accents included', async () => {
     const state = 'Horário 1;'.repeat(6553).padEnd(64 * 1024, 'x')
     await plannerStates.save(USER_ID, 2026, state)
 

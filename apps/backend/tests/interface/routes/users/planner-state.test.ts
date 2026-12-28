@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'bun:test'
 
-import { academicYearAt } from '@/domain/services/academic-year'
-
 import { TEST_USER } from '../support/auth-test-utils'
+import { createFakeSettingsRepository } from '../support/catalog-test-utils'
 import { UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY } from '../support/http-test-utils'
 import { createFakePlannerStates, createPlannerStateApp } from '../support/user-test-utils'
 
 const SAVED_AT = new Date('2026-11-20T09:30:00.000Z')
 const MAX_STATE_LENGTH = 64 * 1024
+/** Far from the real date, so these tests fail if the year ever comes from the clock. */
+const ACTIVE_YEAR = 2040
+const activeTermSettings = () => createFakeSettingsRepository({ activeTerm: { year: ACTIVE_YEAR, semester: 2 } })
 
 /**
  * A planner state shaped like the frontend's: `options` schedules, each with
@@ -79,26 +81,25 @@ describe('planner state routes', () => {
   })
 
   describe('GET /v1/users/me/planner-state', () => {
-    it('returns the draft for the current academic year', async () => {
-      const year = academicYearAt(Date.now())
+    it('returns the draft for the year of the active term, whatever the date', async () => {
+      const year = ACTIVE_YEAR
       const fake = createFakePlannerStates([
         { userId: TEST_USER.id, year, state: 'current', updatedAt: SAVED_AT },
         { userId: TEST_USER.id, year: year - 1, state: 'last year', updatedAt: SAVED_AT },
       ])
-      const { get } = createPlannerStateApp(fake.repository)
+      const { get } = createPlannerStateApp(fake.repository, activeTermSettings())
       const { status, body } = await get('/v1/users/me/planner-state')
 
       expect(status).toBe(200)
       expect(body).toEqual({ year, state: 'current', updatedAt: SAVED_AT.toISOString() })
     })
 
-    it('answers 404 when nothing was saved for the current academic year', async () => {
-      const { get } = createPlannerStateApp()
-      const year = academicYearAt(Date.now())
+    it('answers 404 when nothing was saved for the active academic year', async () => {
+      const { get } = createPlannerStateApp(undefined, activeTermSettings())
       const { status, body } = await get('/v1/users/me/planner-state')
 
       expect(status).toBe(404)
-      expect(body).toEqual({ error: `No planner state saved for ${year}`, code: 'planner-state-not-found' })
+      expect(body).toEqual({ error: `No planner state saved for ${ACTIVE_YEAR}`, code: 'planner-state-not-found' })
     })
   })
 
@@ -156,7 +157,27 @@ describe('planner state routes', () => {
       expect(body).toMatchObject({ year: 2026, state })
     })
 
-    it('rejects a state over 64 KiB', async () => {
+    it('accepts years 2000 to 2100 and rejects the ones around them', async () => {
+      const { put } = createPlannerStateApp()
+      const statusFor = async (year: number) =>
+        (await put(`/v1/users/me/planner-state/${year}`, { body: { state: 'x' } })).status
+
+      expect(await statusFor(1999)).toBe(422)
+      expect(await statusFor(2000)).toBe(200)
+      expect(await statusFor(2100)).toBe(200)
+      expect(await statusFor(2101)).toBe(422)
+    })
+
+    it('counts the state limit in characters, so accents do not lower it', async () => {
+      const { put } = createPlannerStateApp()
+      const { status } = await put('/v1/users/me/planner-state/2026', {
+        body: { state: 'á'.repeat(MAX_STATE_LENGTH) },
+      })
+
+      expect(status).toBe(200)
+    })
+
+    it('rejects a state over 65 536 characters', async () => {
       const { put } = createPlannerStateApp()
       const { status, body } = await put('/v1/users/me/planner-state/2026', {
         body: { state: 'x'.repeat(MAX_STATE_LENGTH + 1) },
