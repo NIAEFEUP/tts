@@ -4,7 +4,9 @@ import { Temporal } from 'temporal-polyfill'
 import { createExchangeVerificationToken, createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
 import { createExchangeRepository } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 import { db } from '@/infrastructure/database/prisma'
-import { describeDb } from './support/db-test-utils'
+import { describeDb, holdTransactionLock, raceWithoutDeadlock, waitForLockWaiters } from './support/db-test-utils'
+
+type TransactionClient = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 const TEST_USER_ID = '900000001'
 const TEST_USER_EMAIL = 'db-exchange-test@up.pt'
@@ -607,6 +609,32 @@ describeDb('exchange repository against the database', () => {
     return db.orm.public.ExchangeItem.where({ cycleId }).select('userId', 'status', 'statusReason', 'acceptedAt').all()
   }
 
+  /** Writes the rows a completing `acceptCycle` commits for one participant. */
+  async function completeAcceptance(tx: TransactionClient, cycleId: string, userId: string): Promise<void> {
+    const now = Temporal.Now.instant()
+    await tx.orm.public.ExchangeItem.where({ cycleId, userId, status: 'PENDING' }).update({
+      status: 'ACCEPTED',
+      acceptedAt: now,
+    })
+    await tx.orm.public.ExchangeParticipant.where({ cycleId, userId }).update({ acceptedAt: now })
+    await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
+  }
+
+  /** Writes the rows a winning cancellation or withdrawal commits. */
+  async function completeCancellation(
+    tx: TransactionClient,
+    offerId: string,
+    cycleId: string,
+    reason: string,
+    offerStatus: 'CANCELLED' | 'OPEN',
+  ): Promise<void> {
+    await tx.orm.public.ExchangeItem.where({ cycleId }).update({ status: 'CANCELLED', statusReason: reason })
+    await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'CANCELLED' })
+    await tx.orm.public.ExchangeRequest.where({ id: offerId }).update(
+      offerStatus === 'CANCELLED' ? { status: 'CANCELLED' } : { status: 'OPEN', targetUserId: null },
+    )
+  }
+
   it('cancels an open offer without touching any cycle', async () => {
     const offer = await createTestOffer('MARKETPLACE')
     const before = await exchangeTableCounts()
@@ -780,6 +808,130 @@ describeDb('exchange repository against the database', () => {
     expect(outcomes.map((outcome) => (outcome.kind === 'accepted' ? outcome.cycle.status : null))).toContain('ACCEPTED')
     const row = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
     expect(row?.status).toBe('ACCEPTED')
+  })
+
+  it('answers cycle-accepted when cancelOffer loses to a completing acceptance', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    const before = await exchangeTableCounts()
+
+    const acceptance = await holdTransactionLock(
+      async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).forNoKeyUpdate().select('id').first()
+      },
+      async (tx) => {
+        await completeAcceptance(tx, cycle.id, SECOND_USER_ID)
+      },
+    )
+    const cancelling = exchanges.cancelOffer({ offerId: offer.id, reason: 'Cancelled by the offer creator' })
+
+    await waitForLockWaiters(acceptance.xid, { onTimeout: 'cancelOffer never blocked on the offer lock' })
+    acceptance.release()
+    const [, outcome] = await raceWithoutDeadlock([acceptance.result, cancelling] as const)
+
+    expect(outcome).toEqual({ kind: 'cycle-accepted' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'MATCHED',
+      targetUserId: SECOND_USER_ID,
+      cycle: { id: cycle.id, status: 'ACCEPTED' },
+    })
+    expect((await itemRows(cycle.id)).every((item) => item.status === 'ACCEPTED')).toBe(true)
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
+
+  it('answers no-live-cycle when acceptCycle loses to a cancellation', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const reason = 'Cancelled by the offer creator'
+    const before = await exchangeTableCounts()
+
+    const cancellation = await holdTransactionLock(
+      async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).forNoKeyUpdate().select('id').first()
+      },
+      async (tx) => {
+        await completeCancellation(tx, offer.id, cycle.id, reason, 'CANCELLED')
+      },
+    )
+    const accepting = exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+
+    await waitForLockWaiters(cancellation.xid, { onTimeout: 'acceptCycle never blocked on the offer lock' })
+    cancellation.release()
+    const [, outcome] = await raceWithoutDeadlock([cancellation.result, accepting] as const)
+
+    expect(outcome).toEqual({ kind: 'no-live-cycle' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'CANCELLED',
+      targetUserId: SECOND_USER_ID,
+      cycle: { id: cycle.id, status: 'CANCELLED' },
+    })
+    const items = await itemRows(cycle.id)
+    expect(items.every((item) => item.status === 'CANCELLED' && item.statusReason === reason)).toBe(true)
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
+
+  it('answers cycle-accepted when withdrawClaim loses to a completing acceptance', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    await exchanges.acceptCycle({ offerId: offer.id, userId: TEST_USER_ID })
+    const before = await exchangeTableCounts()
+
+    const acceptance = await holdTransactionLock(
+      async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).forNoKeyUpdate().select('id').first()
+      },
+      async (tx) => {
+        await completeAcceptance(tx, cycle.id, SECOND_USER_ID)
+      },
+    )
+    const withdrawing = exchanges.withdrawClaim({
+      offerId: offer.id,
+      reason: 'Claim withdrawn by the claimer',
+      cycleId: cycle.id,
+    })
+
+    await waitForLockWaiters(acceptance.xid, { onTimeout: 'withdrawClaim never blocked on the offer lock' })
+    acceptance.release()
+    const [, outcome] = await raceWithoutDeadlock([acceptance.result, withdrawing] as const)
+
+    expect(outcome).toEqual({ kind: 'cycle-accepted' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'MATCHED',
+      targetUserId: SECOND_USER_ID,
+      cycle: { id: cycle.id, status: 'ACCEPTED' },
+    })
+    expect((await itemRows(cycle.id)).every((item) => item.status === 'ACCEPTED')).toBe(true)
+    expect(await exchangeTableCounts()).toEqual(before)
+  })
+
+  it('answers no-live-cycle when acceptCycle loses to a claim withdrawal', async () => {
+    const { offer, cycle } = await createClaimedOffer()
+    const reason = 'Claim withdrawn by the claimer'
+    const before = await exchangeTableCounts()
+
+    const withdrawal = await holdTransactionLock(
+      async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: offer.id }).forNoKeyUpdate().select('id').first()
+      },
+      async (tx) => {
+        await completeCancellation(tx, offer.id, cycle.id, reason, 'OPEN')
+      },
+    )
+    const accepting = exchanges.acceptCycle({ offerId: offer.id, userId: SECOND_USER_ID })
+
+    await waitForLockWaiters(withdrawal.xid, { onTimeout: 'acceptCycle never blocked on the offer lock' })
+    withdrawal.release()
+    const [, outcome] = await raceWithoutDeadlock([withdrawal.result, accepting] as const)
+
+    expect(outcome).toEqual({ kind: 'no-live-cycle' })
+    expect(await exchanges.findById(offer.id)).toMatchObject({
+      status: 'OPEN',
+      targetUserId: null,
+      cycle: null,
+    })
+    const storedCycle = await db.orm.public.ExchangeCycle.where({ id: cycle.id }).select('status').first()
+    expect(storedCycle?.status).toBe('CANCELLED')
+    const items = await itemRows(cycle.id)
+    expect(items.every((item) => item.status === 'CANCELLED' && item.statusReason === reason)).toBe(true)
+    expect(await exchangeTableCounts()).toEqual(before)
   })
 
   async function registerVerification(cycleId: string, userId: string, expiresAt = new Date('2100-01-01')) {
