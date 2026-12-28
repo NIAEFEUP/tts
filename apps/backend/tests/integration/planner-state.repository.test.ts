@@ -3,28 +3,25 @@ import { afterAll, beforeEach, expect, it } from 'bun:test'
 import { db } from '@/infrastructure/database/prisma'
 import { createPlannerStateRepository } from '@/infrastructure/database/repositories/prisma-planner-state.repository'
 
-import { describeDb } from './support/db-test-utils'
+import { createTestUsers, deleteTestUsers, describeDb } from './support/db-test-utils'
 
-const USER_ID = '900000020'
-const OTHER_USER_ID = '900000021'
+const USER_ID = '900000030'
+const OTHER_USER_ID = '900000031'
+const TEST_USER_IDS = [USER_ID, OTHER_USER_ID]
 
 describeDb('planner state repository', () => {
   const plannerStates = createPlannerStateRepository({ db })
 
-  const removeTestUsers = async () => {
-    await db.orm.public.PlannerState.where((row) => row.userId.in([USER_ID, OTHER_USER_ID])).deleteAll()
-    await db.orm.public.User.where((user) => user.id.in([USER_ID, OTHER_USER_ID])).deleteAll()
-  }
-
+  // Deleting a user cascades to their planner states.
   beforeEach(async () => {
-    await removeTestUsers()
-    await db.orm.public.User.createAll([
+    await deleteTestUsers(TEST_USER_IDS)
+    await createTestUsers([
       { id: USER_ID, name: 'Planner State Test' },
       { id: OTHER_USER_ID, name: 'Planner State Other' },
     ])
   })
 
-  afterAll(removeTestUsers)
+  afterAll(() => deleteTestUsers(TEST_USER_IDS))
 
   it('finds nothing before a state is saved', async () => {
     expect(await plannerStates.find(USER_ID, 2026)).toBeNull()
