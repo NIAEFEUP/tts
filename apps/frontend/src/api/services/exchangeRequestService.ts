@@ -1,4 +1,5 @@
 import { AdminRequestType, ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
+import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
 import { exchangeErrorToText } from '../../utils/error'
