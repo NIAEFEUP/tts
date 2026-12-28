@@ -4,6 +4,7 @@ import { healthRoutes } from './health.routes'
 import { configRoutes } from './config.routes'
 import { scheduleRoutes } from './users/schedule.routes'
 import { scheduleRefreshRoutes } from './users/schedule-refresh.routes'
+import { plannerStateRoutes } from './users/planner-state.routes'
 import { facultyRoutes } from './faculties.routes'
 import { courseRoutes } from './courses.routes'
 import { courseUnitRoutes } from './course-units.routes'
@@ -72,6 +73,7 @@ export const createApiRoutes = (
         refreshStudentCourseMetadata: deps.refreshStudentCourseMetadata,
       }),
     )
+    .use(plannerStateRoutes({ sessions: deps.sessions }))
     .use(studentRoutes({ sessions: deps.sessions, photos: deps.studentPhotos }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))
