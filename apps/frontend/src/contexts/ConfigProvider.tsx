@@ -9,7 +9,7 @@ type Props = {
 
 /** Fetches the backend active term once and provides it to the app below. */
 const ConfigProvider = ({ children }: Props) => {
-  const { data, error, isLoading } = useSWR<AppConfig, Error>('v1/config', configService.getConfig, {
+  const { data, error, isLoading, mutate } = useSWR<AppConfig, Error>('v1/config', configService.getConfig, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,
@@ -21,6 +21,7 @@ const ConfigProvider = ({ children }: Props) => {
         activeTerm: data?.activeTerm ?? null,
         isConfigLoading: isLoading || (data === undefined && !error),
         configError: error ?? null,
+        retryConfig: () => mutate(),
       }}
     >
       {children}

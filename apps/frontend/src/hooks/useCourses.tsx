@@ -11,7 +11,7 @@ import type { Major } from '../@types'
  * catalog and never see a 401.
  */
 const useCourses = ({ enabled }: { enabled: boolean }) => {
-  const { activeTerm, isConfigLoading, configError } = useContext(ConfigContext)
+  const { activeTerm, isConfigLoading, configError, retryConfig } = useContext(ConfigContext)
   const year = activeTerm?.year
 
   const { data, error, mutate, isValidating } = useSWR<Major[], Error>(
@@ -34,8 +34,8 @@ const useCourses = ({ enabled }: { enabled: boolean }) => {
     majors,
     error: error ?? configError ?? null,
     loading: enabled && (isConfigLoading || (activeTerm !== null && !data && !error)),
-    isValidating,
-    retry: mutate,
+    isValidating: isValidating || (configError !== null && isConfigLoading),
+    retry: configError ? retryConfig : mutate,
   }
 }
 

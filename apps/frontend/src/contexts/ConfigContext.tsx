@@ -6,12 +6,14 @@ export type ConfigContextContent = {
   activeTerm: ActiveTerm | null
   isConfigLoading: boolean
   configError: Error | null
+  retryConfig: () => Promise<unknown>
 }
 
 const ConfigContext = createContext<ConfigContextContent>({
   activeTerm: null,
   isConfigLoading: true,
   configError: null,
+  retryConfig: () => Promise.resolve(),
 })
 
 export default ConfigContext
