@@ -219,10 +219,13 @@ export function createFakeAdminEnrollmentRequestRepository(
         option.adminState = decision.decision === 'accept' ? 'TREATED' : 'REJECTED'
         applied += 1
 
-        for (const classId of decision.removeClassIds) {
+        if (decision.dropOccurrence) {
+          const occurrenceClassIds = classIdsOf(decision.occurrenceId, decision.occurrenceYear)
           for (let index = enrollments.length - 1; index >= 0; index--) {
             const enrollment = enrollments[index]!
-            if (enrollment.userId === write.userId && enrollment.classId === classId) enrollments.splice(index, 1)
+            if (enrollment.userId === write.userId && occurrenceClassIds.includes(enrollment.classId)) {
+              enrollments.splice(index, 1)
+            }
           }
         }
 

@@ -95,8 +95,12 @@ export type AdminEnrollmentOptionDecisionWrite = {
   decision: 'accept' | 'reject'
   /** Classes to add on accept. The repository skips any the student already holds. */
   addClassIds: number[]
-  /** Classes to remove on accept. */
-  removeClassIds: number[]
+  /**
+   * On accept, remove every enrollment of this occurrence. The repository
+   * resolves its classes after the student lock, so a class added by a catalog
+   * sync after planning cannot survive the drop.
+   */
+  dropOccurrence: boolean
 }
 
 /** The writes an accepted/rejected decision asks the repository to persist. */

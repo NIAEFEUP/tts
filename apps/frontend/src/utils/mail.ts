@@ -66,8 +66,7 @@ export const listEmailEnrollments = (
   items: Array<{
     participant_nmec: string
     participant_name?: string
-    goes_to: string
-    course_unit: CourseInfo
+    course_unit: Pick<CourseInfo, 'acronym'>
   }>,
 ) => {
   if (items.length === 0) return ''

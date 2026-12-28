@@ -49,7 +49,17 @@ const requestWith = (options: EnrollmentRequestOption[]): AdminEnrollmentRequest
   options,
 })
 
-const latest: ScheduleEnrollment[] = [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+const inScopeMissing: ScheduleEnrollment = {
+  occurrenceId: IN_SCOPE.occurrenceId,
+  occurrenceYear: IN_SCOPE.occurrenceYear,
+  className: '1LEIC01',
+}
+const outOfScopeMissing: ScheduleEnrollment = {
+  occurrenceId: OUT_OF_SCOPE.occurrenceId,
+  occurrenceYear: OUT_OF_SCOPE.occurrenceYear,
+  className: '2LEIC01',
+}
+const latest: ScheduleEnrollment[] = [inScopeMissing, outOfScopeMissing]
 
 const fail = async (): Promise<never> => {
   throw new Error('repository method should not be called')
@@ -131,7 +141,7 @@ describe('decide admin enrollment request use cases', () => {
             occurrenceYear: IN_SCOPE.occurrenceYear,
             decision: 'accept',
             addClassIds: [10],
-            removeClassIds: [],
+            dropOccurrence: false,
           },
         ],
       },
@@ -174,7 +184,7 @@ describe('decide admin enrollment request use cases', () => {
     expect(writes).toEqual([])
   })
 
-  it('refuses to accept when a synced class is missing from the catalog and does not apply the decision', async () => {
+  it('refuses to accept when a synced class is missing from the catalog and only reveals in-scope assignments', async () => {
     const target: AdminEnrollmentDecisionTarget = {
       kind: 'ok',
       userId: USER_ID,
@@ -188,10 +198,48 @@ describe('decide admin enrollment request use cases', () => {
 
     expect(await accept(ADMIN_ID, 'req-1')).toEqual({
       kind: 'schedule-classes-not-found',
-      missing: latest,
+      missing: [inScopeMissing],
     })
     expect(calls).toEqual(['resolve', `ensure:${USER_ID}`])
     expect(writes).toEqual([])
+  })
+
+  it('hides missing classes outside a scoped admin scope and returns no details when none are authorized', async () => {
+    const target: AdminEnrollmentDecisionTarget = {
+      kind: 'ok',
+      userId: USER_ID,
+      request: requestWith([option(IN_SCOPE)]),
+      scope: [IN_SCOPE],
+    }
+    const { accept, calls, writes } = createDeps({
+      target,
+      ensure: async () => ({ kind: 'missing-classes', missing: [outOfScopeMissing] }),
+    })
+
+    expect(await accept(ADMIN_ID, 'req-1')).toEqual({
+      kind: 'schedule-classes-not-found',
+      missing: [],
+    })
+    expect(calls).toEqual(['resolve', `ensure:${USER_ID}`])
+    expect(writes).toEqual([])
+  })
+
+  it('returns every missing class to a SUPERUSER', async () => {
+    const target: AdminEnrollmentDecisionTarget = {
+      kind: 'ok',
+      userId: USER_ID,
+      request: requestWith([option(IN_SCOPE)]),
+      scope: null,
+    }
+    const { accept } = createDeps({
+      target,
+      ensure: async () => ({ kind: 'missing-classes', missing: latest }),
+    })
+
+    expect(await accept(ADMIN_ID, 'req-1')).toEqual({
+      kind: 'schedule-classes-not-found',
+      missing: latest,
+    })
   })
 
   it('rejects without syncing the schedule or touching classes', async () => {
@@ -217,7 +265,7 @@ describe('decide admin enrollment request use cases', () => {
             occurrenceYear: IN_SCOPE.occurrenceYear,
             decision: 'reject',
             addClassIds: [],
-            removeClassIds: [],
+            dropOccurrence: false,
           },
         ],
       },
@@ -250,7 +298,7 @@ describe('decide admin enrollment request use cases', () => {
             occurrenceYear: IN_SCOPE.occurrenceYear,
             decision: 'accept',
             addClassIds: [10],
-            removeClassIds: [],
+            dropOccurrence: false,
           },
         ],
       },
@@ -299,24 +347,25 @@ describe('decide admin enrollment request use cases', () => {
     expect(writes).toEqual([])
   })
 
-  it('removes every class of the occurrence for a drop option', async () => {
+  it('plans a drop by occurrence so the repository removes every class inside the transaction', async () => {
     const target: AdminEnrollmentDecisionTarget = {
       kind: 'ok',
       userId: USER_ID,
       request: requestWith([option(IN_SCOPE, 'UNTREATED', false)]),
       scope: [IN_SCOPE],
     }
-    const { accept, writes } = createDeps({ target })
+    const { accept, calls, writes } = createDeps({ target })
 
     await accept(ADMIN_ID, 'req-1')
 
+    expect(calls).toEqual(['resolve', `ensure:${USER_ID}`, 'applyDecision'])
     expect(writes[0]?.options).toEqual([
       {
         occurrenceId: IN_SCOPE.occurrenceId,
         occurrenceYear: IN_SCOPE.occurrenceYear,
         decision: 'accept',
         addClassIds: [],
-        removeClassIds: [10, 11],
+        dropOccurrence: true,
       },
     ])
   })
@@ -338,7 +387,7 @@ describe('decide admin enrollment request use cases', () => {
         occurrenceYear: IN_SCOPE.occurrenceYear,
         decision: 'accept',
         addClassIds: [10],
-        removeClassIds: [],
+        dropOccurrence: false,
       },
     ])
   })

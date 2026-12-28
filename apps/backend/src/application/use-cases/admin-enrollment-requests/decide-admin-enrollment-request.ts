@@ -45,7 +45,14 @@ function createDecideAdminEnrollmentRequest(deps: DecideDeps) {
     if (decision === 'accept') {
       const ensured = await deps.ensureEnrollments(request.userId)
       if (ensured.kind === 'missing-classes') {
-        return { kind: 'schedule-classes-not-found', missing: ensured.missing }
+        // Initializing the whole student schedule can report classes outside
+        // this admin's scope. Only reveal missing assignments of occurrences the
+        // admin manages; when none are authorized the route answers generically.
+        const missing =
+          scopedKeys === null
+            ? ensured.missing
+            : ensured.missing.filter((entry) => scopedKeys.has(`${entry.occurrenceId}:${entry.occurrenceYear}`))
+        return { kind: 'schedule-classes-not-found', missing }
       }
       if (ensured.kind === 'failed') {
         return { kind: 'schedule-sync-failed', message: ensured.error.message }
@@ -60,42 +67,45 @@ function createDecideAdminEnrollmentRequest(deps: DecideDeps) {
           occurrenceYear: option.occurrence.year,
           decision,
           addClassIds: [],
-          removeClassIds: [],
+          dropOccurrence: false,
         })
         continue
       }
 
-      // Accept: turn the option into the class writes it implies. The classes
-      // of an occurrence are loaded once, and the lowest id is chosen so the
-      // student sees the course unit once in the schedule.
-      const classIds = await deps.adminEnrollmentRequests.findClassIds(option.occurrence.id, option.occurrence.year)
-
-      if (option.enrolling) {
-        // Pending but not applicable: nothing changes, and this is not
-        // `not-pending`, so the UI can tell the admin why.
-        if (classIds.length === 0) return { kind: 'occurrence-has-no-classes' }
-
-        const [targetClass] = classIds
-        writes.push({
-          occurrenceId: option.occurrence.id,
-          occurrenceYear: option.occurrence.year,
-          decision,
-          // Always ask for the target class: `applyDecision` checks the
-          // student's current enrollments inside the transaction, so a
-          // schedule refresh between planning and applying cannot skip an
-          // enrollment the accepted option promised.
-          addClassIds: targetClass !== undefined ? [targetClass] : [],
-          removeClassIds: [],
-        })
-      } else {
+      if (!option.enrolling) {
+        // Accepting a drop: `applyDecision` resolves every class of the
+        // occurrence inside the locked transaction, so a class added by a
+        // catalog sync after planning is removed too.
         writes.push({
           occurrenceId: option.occurrence.id,
           occurrenceYear: option.occurrence.year,
           decision,
           addClassIds: [],
-          removeClassIds: classIds,
+          dropOccurrence: true,
         })
+        continue
       }
+
+      // Accepting an enrollment: the classes of the occurrence are loaded
+      // once, and the lowest id is chosen so the student sees the course unit
+      // once in the schedule.
+      const classIds = await deps.adminEnrollmentRequests.findClassIds(option.occurrence.id, option.occurrence.year)
+      // Pending but not applicable: nothing changes, and this is not
+      // `not-pending`, so the UI can tell the admin why.
+      if (classIds.length === 0) return { kind: 'occurrence-has-no-classes' }
+
+      const [targetClass] = classIds
+      writes.push({
+        occurrenceId: option.occurrence.id,
+        occurrenceYear: option.occurrence.year,
+        decision,
+        // Always ask for the target class: `applyDecision` checks the
+        // student's current enrollments inside the transaction, so a
+        // schedule refresh between planning and applying cannot skip an
+        // enrollment the accepted option promised.
+        addClassIds: targetClass !== undefined ? [targetClass] : [],
+        dropOccurrence: false,
+      })
     }
 
     return deps.adminEnrollmentRequests.applyDecision({

@@ -1,9 +1,14 @@
 import { useContext, useState } from 'react'
 import { useSWRConfig } from 'swr'
-import type { AdminExchangeAction, AdminExchangeState } from '../../../../api/services/adminService'
+import type {
+  AdminEnrollmentState,
+  AdminEnrollmentStatus,
+  AdminExchangeAction,
+  AdminExchangeState,
+} from '../../../../api/services/adminService'
 import adminService from '../../../../api/services/adminService'
-import exchangeRequestService from '../../../../api/services/exchangeRequestService'
 import { AdminRequestType } from '../../../../utils/exchange'
+import { isAdminEnrollmentKey } from '../../../../utils/admin/enrollments'
 import { isAdminExchangeKey } from '../../../../utils/admin/exchanges'
 import { mailtoStringBuilder } from '../../../../utils/mail'
 import { Button } from '../../../ui/new/button'
@@ -26,6 +31,11 @@ export type AdminStateUpdate = {
   lastValidatedAt?: string | null
 }
 
+export type AdminEnrollmentStateUpdate = {
+  status: AdminEnrollmentStatus
+  adminState: AdminEnrollmentState
+}
+
 type Props = {
   nmecs: Array<string>
   exchangeMessage: string
@@ -34,37 +44,43 @@ type Props = {
   cycleId?: string | null
   showTreatButton?: boolean
   canDecide?: boolean
+  /** Blocks only Accept, e.g. when the preview is incomplete. */
+  canAccept?: boolean
   canEmail?: boolean
   onStateChange?: (update: AdminStateUpdate) => void
+  onEnrollmentStateChange?: (update: AdminEnrollmentStateUpdate) => void
   courseId: Array<number>
   courseInfo?: Array<CourseInfo>
 }
+
+type DecisionOutcome =
+  | { kind: 'exchange'; update: AdminStateUpdate }
+  | { kind: 'enrollment'; update: AdminEnrollmentStateUpdate }
 
 const decideRequest = async (
   requestType: AdminRequestType,
   action: AdminExchangeAction,
   id: string,
   cycleId?: string | null,
-) => {
+): Promise<DecisionOutcome> => {
   if (requestType === AdminRequestType.ENROLLMENT) {
-    // Legacy enrollment cards still carry Django integer ids; #956 migrates
-    // them to v1 UUIDs and switches this branch to the v1 enrollment service.
-    await exchangeRequestService.adminUpdateEnrollmentRequest(id, action)
-    return {
-      adminState: (action === 'accept'
-        ? 'TREATED'
-        : action === 'reject'
-          ? 'REJECTED'
-          : 'AWAITING_INFORMATION') as AdminExchangeState,
-    }
+    if (action === 'awaiting-information') throw new Error('Ação não suportada em pedidos de inscrição.')
+    const request =
+      action === 'accept'
+        ? await adminService.acceptEnrollmentRequest(id)
+        : await adminService.rejectEnrollmentRequest(id)
+    return { kind: 'enrollment', update: { status: request.status, adminState: request.adminState } }
   }
 
   if (!cycleId) throw new Error('A troca não tem um ciclo revisto. Atualize a página e tente novamente.')
   const cycle = await adminService.decideExchange(id, action, cycleId)
   return {
-    adminState: cycle.adminState,
-    cycleStatus: cycle.status,
-    lastValidatedAt: cycle.lastValidatedAt,
+    kind: 'exchange',
+    update: {
+      adminState: cycle.adminState,
+      cycleStatus: cycle.status,
+      lastValidatedAt: cycle.lastValidatedAt,
+    },
   }
 }
 
@@ -97,8 +113,10 @@ export const AdminRequestCardFooter = ({
   cycleId,
   showTreatButton = true,
   canDecide = true,
+  canAccept = true,
   canEmail = true,
   onStateChange,
+  onEnrollmentStateChange,
   courseId,
   courseInfo,
 }: Props) => {
@@ -106,14 +124,23 @@ export const AdminRequestCardFooter = ({
   const { mutate } = useSWRConfig()
   const [busy, setBusy] = useState<AdminExchangeAction | null>(null)
 
-  const revalidateAdminCaches = () => mutate(isAdminExchangeKey, undefined, { revalidate: true, populateCache: false })
+  const revalidateAdminCaches = () =>
+    mutate(requestType === AdminRequestType.ENROLLMENT ? isAdminEnrollmentKey : isAdminExchangeKey, undefined, {
+      revalidate: true,
+      populateCache: false,
+    })
 
   const runDecision = async (action: AdminExchangeAction) => {
     if (!canDecide || busy !== null) return
     setBusy(action)
     try {
-      const update = await decideRequest(requestType, action, String(requestId), cycleId)
-      if (update) onStateChange?.(update)
+      const outcome = await decideRequest(requestType, action, String(requestId), cycleId)
+      if (outcome.kind === 'exchange') onStateChange?.(outcome.update)
+      else onEnrollmentStateChange?.(outcome.update)
+      if (requestType === AdminRequestType.ENROLLMENT && action === 'accept') {
+        // Accepting changes the enrollments, and other cards of the same student preview on top of them.
+        for (const nmec of nmecs) void mutate(['v1/students', nmec, 'schedule']).catch((error) => console.error(error))
+      }
 
       if (action === 'accept' || action === 'reject') {
         const link = document.createElement('a')
@@ -149,7 +176,11 @@ export const AdminRequestCardFooter = ({
           Rejeitar
         </Button>
 
-        <Button variant="primary" disabled={!canDecide || busy !== null} onClick={() => runDecision('accept')}>
+        <Button
+          variant="primary"
+          disabled={!canDecide || !canAccept || busy !== null}
+          onClick={() => runDecision('accept')}
+        >
           Marcar como aceite
         </Button>
 
@@ -173,7 +204,10 @@ export const AdminRequestCardFooter = ({
                 : 'Pedido de Inscrição em Unidades Curriculares'
             }
             message={exchangeMessage}
-            onClick={() => runDecision('awaiting-information')}
+            // The v1 API has no awaiting-information decision for enrollments, so there it only opens the email.
+            onClick={
+              requestType === AdminRequestType.ENROLLMENT ? undefined : () => runDecision('awaiting-information')
+            }
           />
         ) : (
           <Button variant="primary" size="md" disabled title="Disponível quando os detalhes da troca carregarem.">

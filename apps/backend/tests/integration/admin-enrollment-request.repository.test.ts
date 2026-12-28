@@ -10,6 +10,7 @@ import { createWithdrawEnrollmentRequest } from '@/application/use-cases/enrollm
 import { createEnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { createGetSchedule } from '@/application/use-cases/schedule/get-schedule'
+import type { AdminEnrollmentDecisionWrite } from '@/domain/ports/admin-enrollment-request.repository'
 import type {
   EnrollmentRequestAdminState,
   EnrollmentRequestOptionAdminState,
@@ -783,6 +784,52 @@ describeDb('admin enrollment request repository against the database', () => {
       request: { status: 'ACCEPTED', adminState: 'TREATED' },
     })
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+  })
+
+  it('removes a class added and enrolled after the drop was planned, before the student lock', async () => {
+    let addedClassId: number | null = null
+    const racingRepository = {
+      ...adminRepository,
+      async applyDecision(write: AdminEnrollmentDecisionWrite) {
+        if (addedClassId === null) {
+          const [addedClass] = await db.orm.public.Class.createAll([
+            {
+              occurrenceId: scopeOccurrence.id,
+              occurrenceYear: scopeOccurrence.year,
+              name: `DB Admin Drop Race ${Date.now()}`,
+            },
+          ])
+          addedClassId = addedClass!.id
+          await enroll(STUDENT_ID, addedClassId)
+        }
+        return adminRepository.applyDecision(write)
+      },
+    }
+    const acceptWithRace = createAcceptAdminEnrollmentRequest({
+      adminEnrollmentRequests: racingRepository,
+      ensureEnrollments: noSync,
+    })
+
+    try {
+      await enroll(STUDENT_ID, scopeClasses[0]!.id)
+      await addRequest({
+        id: 'req-drop-race',
+        options: [{ occurrence: scopeOccurrence, enrolling: false }],
+      })
+
+      const accepted = await acceptWithRace(ADMIN_ID, 'req-drop-race')
+
+      expect(accepted).toMatchObject({
+        kind: 'ok',
+        request: { status: 'ACCEPTED', adminState: 'TREATED' },
+      })
+      expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
+    } finally {
+      if (addedClassId !== null) {
+        await db.orm.public.Enrollment.where({ classId: addedClassId }).deleteAll()
+        await db.orm.public.Class.where({ id: addedClassId }).deleteAll()
+      }
+    }
   })
 
   it('answers forbidden before not-pending for an out-of-scope decided request', async () => {

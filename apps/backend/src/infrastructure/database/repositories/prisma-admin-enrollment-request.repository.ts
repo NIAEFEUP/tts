@@ -291,10 +291,21 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
           applied += 1
           if (option.decision === 'accept') appliedAccept = true
 
-          if (option.removeClassIds.length > 0) {
-            await tx.orm.public.Enrollment.where({ userId })
-              .where((enrollment) => enrollment.classId.in(option.removeClassIds))
-              .deleteAndCount()
+          if (option.dropOccurrence) {
+            // Resolve the dropped occurrence's classes after the student lock:
+            // a catalog sync may have added a class and a schedule refresh may
+            // have enrolled the student in it after the use-case planned.
+            const occurrenceClasses = await tx.orm.public.Class.where((classRow) =>
+              classRow.occurrenceId.eq(option.occurrenceId),
+            )
+              .where((classRow) => classRow.occurrenceYear.eq(option.occurrenceYear))
+              .select('id')
+              .all()
+            if (occurrenceClasses.length > 0) {
+              await tx.orm.public.Enrollment.where({ userId })
+                .where((enrollment) => enrollment.classId.in(occurrenceClasses.map((classRow) => classRow.id)))
+                .deleteAndCount()
+            }
           }
 
           if (option.addClassIds.length > 0) {

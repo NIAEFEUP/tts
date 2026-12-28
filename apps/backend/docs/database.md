@@ -139,8 +139,12 @@ migration's backfill itself writes `status = REJECTED` rows that the old respons
 serialize, and an old writer must not act on requests after the new states exist. Do not serve old
 and new images concurrently against this schema; start the new image only after the migration has
 completed. Recover from a bad rollout by rolling forward to the new image, which preserves
-committed option decisions; restoring a pre-migration database snapshot is safe only if
-post-migration decisions can be discarded.
+committed option decisions. Restoring a pre-migration database snapshot is safe only
+after accounting for **all** writes made since that snapshot: besides option decisions,
+the restore also reverts newly submitted enrollment requests
+(`PrismaEnrollmentRequestRepository`) and exchange offers and cycles
+(`PrismaExchangeRepository`), along with any other rows written after the snapshot. Stop
+writes during the restore and only discard those changes when that is intended.
 
 **Repair curricular years only after the relevant backfill.** If
 `20261115T1830_add_course_unit_year` left placeholder years, verify that the fixture contains the
