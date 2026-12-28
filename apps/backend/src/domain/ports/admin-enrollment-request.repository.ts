@@ -143,9 +143,6 @@ export type AdminEnrollmentRequestRepository = {
   /** Class ids of one occurrence, ordered by id. */
   findClassIds(occurrenceId: number, occurrenceYear: number): Promise<number[]>
 
-  /** Which of `classIds` the student is already enrolled in. */
-  findEnrolledClassIds(userId: string, classIds: number[]): Promise<number[]>
-
   /**
    * Applies an already-decided outcome in one transaction after locking the
    * admin, the student and the request: re-checks the admin role, scope,

@@ -14,7 +14,12 @@ import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollme
 import type { EnrollmentRequest } from '@/domain/ports/enrollment-request.repository'
 import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import type { Db } from '@/infrastructure/database/prisma'
-import { REQUEST_COLUMNS, loadEnrollmentRequests, type RequestRow } from './prisma-enrollment-request.utils'
+import {
+  REQUEST_COLUMNS,
+  REQUEST_OPTION_COLUMNS,
+  loadEnrollmentRequests,
+  type RequestRowWithOptions,
+} from './prisma-enrollment-request.utils'
 
 type OrmClient = { orm: Db['orm'] }
 
@@ -36,13 +41,13 @@ async function withUserNames(client: OrmClient, requests: EnrollmentRequest[]): 
   })
 }
 
-async function hydrate(client: OrmClient, rows: RequestRow[]): Promise<AdminEnrollmentRequest[]> {
+async function hydrate(client: OrmClient, rows: RequestRowWithOptions[]): Promise<AdminEnrollmentRequest[]> {
   return withUserNames(client, await loadEnrollmentRequests(client, rows))
 }
 
 async function hydrateOne(client: OrmClient, id: string): Promise<AdminEnrollmentRequest> {
   const row = await client.orm.public.EnrollmentRequest.where({ id })
-    .select(...REQUEST_COLUMNS)
+    .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
     .first()
   if (!row) throw new Error(`Enrollment request ${id} not found`)
   const [request] = await hydrate(client, [row])
@@ -109,6 +114,7 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
       const [totalRow, rows] = await Promise.all([
         query.aggregate((aggregate) => ({ total: aggregate.count() })),
         query
+          .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
           // Newest first. The id breaks ties, so pages stay stable when two
           // requests have the same time.
           .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
@@ -152,7 +158,7 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
 
     async findByIdForAdmin(id) {
       const row = await db.orm.public.EnrollmentRequest.where({ id })
-        .select(...REQUEST_COLUMNS)
+        .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
         .first()
       if (!row) return null
       const [request] = await hydrate(db, [row])
@@ -169,14 +175,14 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
 
     async resolveDecisionTarget(adminUserId, id): Promise<AdminEnrollmentDecisionTarget> {
       const row = await db.orm.public.EnrollmentRequest.where({ id })
-        .select(...REQUEST_COLUMNS)
+        .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
         .first()
       if (!row) return { kind: 'not-found' }
 
       const admin = await db.orm.public.User.where({ id: adminUserId }).select('id', 'role').first()
       if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
 
-      const options = await db.orm.public.EnrollmentRequestOption.where({ requestId: id }).all()
+      const options = row.options
       const links =
         admin.role === 'SUPERUSER' ? null : await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
       const scopedOptions = options.filter((option) => inScope(links, option.occurrenceId, option.occurrenceYear))
@@ -209,15 +215,6 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         .orderBy((classRow) => classRow.id.asc())
         .all()
       return classes.map((classRow) => classRow.id)
-    },
-
-    async findEnrolledClassIds(userId, classIds) {
-      if (classIds.length === 0) return []
-      const enrollments = await db.orm.public.Enrollment.where({ userId })
-        .where((enrollment) => enrollment.classId.in(classIds))
-        .select('classId')
-        .all()
-      return enrollments.map((enrollment) => enrollment.classId)
     },
 
     async applyDecision(write: AdminEnrollmentDecisionWrite): Promise<AdminEnrollmentRequestDecision> {

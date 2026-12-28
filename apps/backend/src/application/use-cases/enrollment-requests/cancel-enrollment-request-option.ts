@@ -1,3 +1,4 @@
+import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollment-request.repository'
 import type { EnrollmentRequest, EnrollmentRequestRepository } from '@/domain/ports/enrollment-request.repository'
 import { createGetEnrollmentRequest } from './get-enrollment-request'
 
@@ -26,6 +27,10 @@ export function createCancelEnrollmentRequestOption(deps: { enrollmentRequests: 
   ): Promise<CancelEnrollmentRequestOptionResult> {
     const found = await getEnrollmentRequest(userId, requestId)
     if (found.kind !== 'ok') return found
+
+    // A final or withdrawn request answers not-pending before the per-option
+    // state is inspected, matching the repository's check inside the lock.
+    if (!isDecidableAdminEnrollmentRequest(found.request)) return { kind: 'not-pending' }
 
     const option = found.request.options.find(
       (candidate) => candidate.occurrence.id === occurrenceId && candidate.occurrence.year === occurrenceYear,

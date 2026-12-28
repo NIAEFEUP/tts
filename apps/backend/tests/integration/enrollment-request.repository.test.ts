@@ -146,6 +146,49 @@ describeDb('enrollment request repository against the database', () => {
     expect(await requests.findById(outcome.request.id)).toMatchObject({ status: 'CANCELLED' })
   })
 
+  it('withdraws a pending request after one option was cancelled', async () => {
+    const outcome = await requests.create({
+      userId: USER_ID,
+      options: [option(firstOccurrence), option(secondOccurrence)],
+    })
+    if (outcome.kind !== 'created') throw new Error('the create should succeed')
+
+    const cancelled = await requests.cancelOption(outcome.request.id, {
+      occurrenceId: firstOccurrence.id,
+      occurrenceYear: firstOccurrence.year,
+    })
+    expect(cancelled.kind).toBe('cancelled')
+
+    expect(await requests.withdraw(outcome.request.id)).toBe('withdrawn')
+    const withdrawn = await requests.findById(outcome.request.id)
+    expect(withdrawn).toMatchObject({ status: 'CANCELLED' })
+    expect(withdrawn?.options.map((entry) => entry.adminState)).toEqual(['CANCELLED', 'CANCELLED'])
+  })
+
+  it('frees only the cancelled option of a pending request for resubmission', async () => {
+    const first = await requests.create({
+      userId: USER_ID,
+      options: [option(firstOccurrence), option(secondOccurrence)],
+    })
+    if (first.kind !== 'created') throw new Error('the first create should succeed')
+
+    const cancelled = await requests.cancelOption(first.request.id, {
+      occurrenceId: firstOccurrence.id,
+      occurrenceYear: firstOccurrence.year,
+    })
+    expect(cancelled.kind).toBe('cancelled')
+
+    const reused = await requests.create({ userId: USER_ID, options: [option(firstOccurrence)] })
+    expect(reused.kind).toBe('created')
+
+    const blocked = await requests.create({ userId: USER_ID, options: [option(secondOccurrence)] })
+    expect(blocked).toEqual({
+      kind: 'duplicate',
+      occurrenceId: secondOccurrence.id,
+      occurrenceYear: secondOccurrence.year,
+    })
+  })
+
   it('ignores a legacy accepted request whose option is still untreated', async () => {
     const legacy = await db.orm.public.EnrollmentRequest.create({
       userId: USER_ID,

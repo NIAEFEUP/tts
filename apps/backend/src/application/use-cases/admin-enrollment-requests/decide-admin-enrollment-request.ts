@@ -75,13 +75,16 @@ function createDecideAdminEnrollmentRequest(deps: DecideDeps) {
         // `not-pending`, so the UI can tell the admin why.
         if (classIds.length === 0) return { kind: 'occurrence-has-no-classes' }
 
-        const held = await deps.adminEnrollmentRequests.findEnrolledClassIds(request.userId, classIds)
         const [targetClass] = classIds
         writes.push({
           occurrenceId: option.occurrence.id,
           occurrenceYear: option.occurrence.year,
           decision,
-          addClassIds: held.length === 0 && targetClass !== undefined ? [targetClass] : [],
+          // Always ask for the target class: `applyDecision` checks the
+          // student's current enrollments inside the transaction, so a
+          // schedule refresh between planning and applying cannot skip an
+          // enrollment the accepted option promised.
+          addClassIds: targetClass !== undefined ? [targetClass] : [],
           removeClassIds: [],
         })
       } else {

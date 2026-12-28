@@ -279,6 +279,26 @@ describe('enrollment requests routes', () => {
     ])
   })
 
+  it('withdraws a pending request that already had one option cancelled', async () => {
+    const pending = makeRequest({
+      id: 'req-partial-cancel',
+      userId: TEST_USER.id,
+      options: [occurrenceOption(587177, 2025, true, 'CANCELLED'), occurrenceOption(587178, 2024, false)],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [pending] })
+
+    const { status } = await request('DELETE', detailPath('req-partial-cancel'))
+
+    expect(status).toBe(204)
+
+    const detail = await request('GET', detailPath('req-partial-cancel'))
+    expect(detail.body).toMatchObject({ id: 'req-partial-cancel', status: 'CANCELLED' })
+    expect((detail.body as { options: Array<{ adminState: string }> }).options).toEqual([
+      expect.objectContaining({ adminState: 'CANCELLED' }),
+      expect.objectContaining({ adminState: 'CANCELLED' }),
+    ])
+  })
+
   it('answers 409 when withdrawing a request that is no longer pending', async () => {
     const { request } = createEnrollmentRequestsApp()
 
@@ -353,6 +373,22 @@ describe('enrollment requests routes', () => {
     expect((body as { options: Array<{ adminState: string }> }).options).toEqual([
       expect.objectContaining({ adminState: 'CANCELLED' }),
     ])
+  })
+
+  it('answers not-pending when cancelling an option of a final request', async () => {
+    const accepted = makeRequest({
+      id: 'req-final',
+      userId: TEST_USER.id,
+      status: 'ACCEPTED',
+      adminState: 'TREATED',
+      options: [occurrenceOption(587177, 2025, true, 'TREATED')],
+    })
+    const { request } = createEnrollmentRequestsApp({ requests: [accepted] })
+
+    const { status, body } = await request('DELETE', optionPath('req-final', 587177, 2025))
+
+    expect(status).toBe(409)
+    expect(errorCode(body)).toBe('enrollment-request-not-pending')
   })
 
   it('refuses to cancel an option an admin already decided', async () => {

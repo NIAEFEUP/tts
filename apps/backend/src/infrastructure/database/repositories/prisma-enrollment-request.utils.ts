@@ -17,18 +17,41 @@ export type RequestRow = {
   updatedAt: { epochMilliseconds: number }
 }
 
+/** An option row embedded by including `options` on the parent query. */
+export type RequestOptionRow = {
+  occurrenceId: number
+  occurrenceYear: number
+  enrolling: boolean
+  adminState: EnrollmentRequestOption['adminState']
+}
+
+export type RequestRowWithOptions = RequestRow & { options: RequestOptionRow[] }
+
 export const REQUEST_COLUMNS = ['id', 'userId', 'status', 'adminState', 'createdAt', 'updatedAt'] as const
+export const REQUEST_OPTION_COLUMNS = ['occurrenceId', 'occurrenceYear', 'enrolling', 'adminState'] as const
 
 type OrmClient = { orm: Db['orm'] }
 
-export async function loadEnrollmentRequests(client: OrmClient, rows: RequestRow[]): Promise<EnrollmentRequest[]> {
+/**
+ * Hydrates requests whose options were included in the parent query. The
+ * parent row and its options therefore come from one statement and one
+ * snapshot, so a concurrent cancel or decision cannot return a `PENDING`
+ * request with options from a newer state.
+ */
+export async function loadEnrollmentRequests(
+  client: OrmClient,
+  rows: RequestRowWithOptions[],
+): Promise<EnrollmentRequest[]> {
   if (rows.length === 0) return []
 
-  const options = await client.orm.public.EnrollmentRequestOption.where((option) =>
-    option.requestId.in(rows.map((row) => row.id)),
-  )
-    .orderBy((option) => option.occurrenceId.asc())
-    .all()
+  const options = rows
+    .flatMap((row) =>
+      row.options.map((option) => ({
+        requestId: row.id,
+        ...option,
+      })),
+    )
+    .sort((a, b) => a.occurrenceId - b.occurrenceId)
 
   const optionsByRequestId = new Map<string, EnrollmentRequestOption[]>()
   if (options.length > 0) {

@@ -12,7 +12,7 @@ import type {
 } from '@/domain/ports/enrollment-request.repository'
 import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import type { Db } from '@/infrastructure/database/prisma'
-import { REQUEST_COLUMNS, loadEnrollmentRequests } from './prisma-enrollment-request.utils'
+import { REQUEST_OPTION_COLUMNS, loadEnrollmentRequests } from './prisma-enrollment-request.utils'
 
 /** The slice of the client the reads need, shared by `db` and a transaction. */
 type OrmClient = { orm: Db['orm'] }
@@ -58,7 +58,7 @@ async function findActiveDuplicate(
 export function createEnrollmentRequestRepository({ db }: { db: Db }): EnrollmentRequestRepository {
   async function findById(id: string): Promise<EnrollmentRequest | null> {
     const row = await db.orm.public.EnrollmentRequest.where({ id })
-      .select(...REQUEST_COLUMNS)
+      .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
       .first()
 
     if (!row) return null
@@ -70,7 +70,7 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
   return {
     async findByUserId(userId) {
       const rows = await db.orm.public.EnrollmentRequest.where({ userId })
-        .select(...REQUEST_COLUMNS)
+        .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
         .orderBy((request) => request.createdAt.desc())
         .all()
 
@@ -107,7 +107,7 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
         // Hydrate before committing: if this read fails, the request and its
         // options roll back together and the student can retry safely.
         const row = await tx.orm.public.EnrollmentRequest.where({ id: request.id })
-          .select(...REQUEST_COLUMNS)
+          .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
           .first()
         if (!row) throw new Error(`Enrollment request ${request.id} not found after creation`)
 
@@ -133,7 +133,10 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
 
         // A decision is final: the student cannot withdraw an option an admin
         // already accepted or rejected, so the whole request is not "cancelled".
-        if (options.some((option) => option.adminState !== 'UNTREATED')) return 'partially-decided'
+        // Options the student cancelled beforehand are not admin decisions.
+        if (options.some((option) => option.adminState === 'TREATED' || option.adminState === 'REJECTED')) {
+          return 'partially-decided'
+        }
 
         await tx.orm.public.EnrollmentRequestOption.where({ requestId: id }).updateAndCount({
           adminState: 'CANCELLED',
@@ -184,7 +187,7 @@ export function createEnrollmentRequestRepository({ db }: { db: Db }): Enrollmen
         })
 
         const row = await tx.orm.public.EnrollmentRequest.where({ id })
-          .select(...REQUEST_COLUMNS)
+          .include('options', (options) => options.select(...REQUEST_OPTION_COLUMNS))
           .first()
         if (!row) throw new Error(`Enrollment request ${id} not found after cancelling an option`)
 

@@ -58,7 +58,6 @@ const fail = async (): Promise<never> => {
 type DecisionDeps = {
   target: AdminEnrollmentDecisionTarget
   classIds?: number[]
-  enrolledClassIds?: number[]
   applyDecision?: (write: AdminEnrollmentDecisionWrite) => Promise<AdminEnrollmentRequestDecision>
   ensure?: () => Promise<EnsureEnrollmentsResult>
 }
@@ -66,7 +65,6 @@ type DecisionDeps = {
 function createDeps({
   target,
   classIds = [10, 11],
-  enrolledClassIds = [],
   applyDecision = async (write) => ({
     kind: 'ok',
     request: { ...requestWith([]), id: write.requestId, status: 'ACCEPTED', adminState: 'TREATED' },
@@ -87,10 +85,6 @@ function createDeps({
     findClassIds: async () => {
       calls.push('findClassIds')
       return classIds
-    },
-    findEnrolledClassIds: async () => {
-      calls.push('findEnrolledClassIds')
-      return enrolledClassIds
     },
     applyDecision: async (write) => {
       calls.push('applyDecision')
@@ -125,7 +119,7 @@ describe('decide admin enrollment request use cases', () => {
     const result = await accept(ADMIN_ID, 'req-1')
 
     expect(result.kind).toBe('ok')
-    expect(calls).toEqual(['resolve', `ensure:${USER_ID}`, 'findClassIds', 'findEnrolledClassIds', 'applyDecision'])
+    expect(calls).toEqual(['resolve', `ensure:${USER_ID}`, 'findClassIds', 'applyDecision'])
     expect(writes).toEqual([
       {
         adminUserId: ADMIN_ID,
@@ -327,14 +321,14 @@ describe('decide admin enrollment request use cases', () => {
     ])
   })
 
-  it('does not add a class when the student already holds one from the occurrence', async () => {
+  it('passes the target class even when the student may already hold one, leaving the check to applyDecision', async () => {
     const target: AdminEnrollmentDecisionTarget = {
       kind: 'ok',
       userId: USER_ID,
       request: requestWith([option(IN_SCOPE)]),
       scope: [IN_SCOPE],
     }
-    const { accept, writes } = createDeps({ target, enrolledClassIds: [11] })
+    const { accept, writes } = createDeps({ target })
 
     await accept(ADMIN_ID, 'req-1')
 
@@ -343,7 +337,7 @@ describe('decide admin enrollment request use cases', () => {
         occurrenceId: IN_SCOPE.occurrenceId,
         occurrenceYear: IN_SCOPE.occurrenceYear,
         decision: 'accept',
-        addClassIds: [],
+        addClassIds: [10],
         removeClassIds: [],
       },
     ])

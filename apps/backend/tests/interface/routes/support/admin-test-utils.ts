@@ -187,12 +187,6 @@ export function createFakeAdminEnrollmentRequestRepository(
       return classIdsOf(occurrenceId, occurrenceYear)
     },
 
-    async findEnrolledClassIds(userId, classIds) {
-      return enrollments
-        .filter((enrollment) => enrollment.userId === userId && classIds.includes(enrollment.classId))
-        .map((enrollment) => enrollment.classId)
-    },
-
     async applyDecision(write: AdminEnrollmentDecisionWrite) {
       const request = store.get(write.requestId)
       if (!request) return { kind: 'not-found' as const }
@@ -232,11 +226,17 @@ export function createFakeAdminEnrollmentRequestRepository(
           }
         }
 
-        for (const classId of decision.addClassIds) {
+        if (decision.addClassIds.length > 0) {
+          // Check the whole occurrence like the Prisma repository: a student
+          // already in any class of it keeps that one class.
+          const occurrenceClassIds = classIdsOf(decision.occurrenceId, decision.occurrenceYear)
+          const checkIds = occurrenceClassIds.length > 0 ? occurrenceClassIds : decision.addClassIds
           const held = enrollments.some(
-            (enrollment) => enrollment.userId === write.userId && enrollment.classId === classId,
+            (enrollment) => enrollment.userId === write.userId && checkIds.includes(enrollment.classId),
           )
-          if (!held) enrollments.push({ userId: write.userId, classId })
+          if (!held) {
+            for (const classId of decision.addClassIds) enrollments.push({ userId: write.userId, classId })
+          }
         }
       }
       if (applied === 0) return { kind: 'not-pending' as const }

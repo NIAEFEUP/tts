@@ -2247,15 +2247,18 @@ another student's request answers `403 forbidden`.
 
 ### `DELETE /enrollment-requests/:id`
 
-Withdraws a `PENDING` request whose options are all still `UNTREATED`: every
+Withdraws a `PENDING` request in which no admin decision was made: every `UNTREATED`
 option becomes `CANCELLED` and the request `status` becomes `CANCELLED`. It does
 not delete the row. A successful withdrawal answers `204` with no body. An
 unknown id answers `404 enrollment-request-not-found`, another student's request
 answers `403 forbidden`, and a request that is already `ACCEPTED`, `REJECTED`,
 `PARTIALLY_ACCEPTED` or `CANCELLED` answers `409 enrollment-request-not-pending`.
-When an admin already decided at least one option, the whole request cannot be
-called "cancelled" anymore: the answer is `409 enrollment-request-partially-decided`
-and the student must cancel the remaining options one by one.
+When an admin already decided at least one option (`TREATED` or `REJECTED`), the
+whole request cannot be called "cancelled" anymore: the answer is
+`409 enrollment-request-partially-decided` and the student must cancel the
+remaining options one by one. Options the student already `CANCELLED` are not
+admin decisions, so a pending request with only `CANCELLED` and `UNTREATED`
+options can still be withdrawn.
 
 ### `DELETE /enrollment-requests/:id/options/:occurrenceId/:occurrenceYear`
 
@@ -2263,7 +2266,9 @@ Cancels one option of a `PENDING` request, addressed by its occurrence
 `(occurrenceId, occurrenceYear)` pair. Only an `UNTREATED` option can be
 cancelled: `TREATED`, `REJECTED` and `CANCELLED` are final, and an applied
 enrollment is never undone by this call. No enrollment is written, because a
-waiting option never created one. The request is recomputed from its options, so
+waiting option never created one. A request that is not `PENDING` (or whose
+`adminState` is final) answers `409 enrollment-request-not-pending` before the
+option state is checked. The request is recomputed from its options, so
 cancelling the last waiting option closes the request: it becomes `CANCELLED`
 only if every option was cancelled, otherwise earlier admin decisions determine
 the resulting `status` (`ACCEPTED`, `REJECTED` or `PARTIALLY_ACCEPTED`).
@@ -2276,7 +2281,7 @@ The response is the updated request (`200`).
 | `403`  | `forbidden`                         | The request belongs to another student                                   |
 | `404`  | `enrollment-request-not-found`      | Unknown request id                                                       |
 | `404`  | `enrollment-option-not-found`       | The request has no option for that `(occurrenceId, occurrenceYear)` pair |
-| `409`  | `enrollment-option-already-decided` | An admin already decided the option, or another call cancelled it        |
+| `409`  | `enrollment-option-already-decided` | An admin decided the option, or another call cancelled it while pending  |
 | `409`  | `enrollment-request-not-pending`    | The request is already `CANCELLED` (or otherwise final)                  |
 
 ### `GET /admin/enrollment-requests`

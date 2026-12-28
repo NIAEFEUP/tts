@@ -186,7 +186,9 @@ export function createSharedEnrollmentRequestRepositories({
       const request = store.get(id)
       if (!request || !isDecidableAdminEnrollmentRequest(request)) return 'not-pending' as const
       // A decision is final: the whole request cannot be "cancelled" anymore.
-      if (request.options.some((option) => option.adminState !== 'UNTREATED')) return 'partially-decided' as const
+      // Options the student cancelled beforehand are not admin decisions.
+      if (request.options.some((option) => option.adminState === 'TREATED' || option.adminState === 'REJECTED'))
+        return 'partially-decided' as const
 
       for (const option of request.options) option.adminState = 'CANCELLED'
       request.status = 'CANCELLED'
