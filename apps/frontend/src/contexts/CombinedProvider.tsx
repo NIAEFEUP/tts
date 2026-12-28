@@ -18,6 +18,7 @@ type Props = {
 
 const CombinedProvider = ({ children }: Props) => {
   const { activeTerm } = useContext(ConfigContext)
+  const [initialStoredVisit] = useState(() => StorageAPI.getCurrentVisit())
   const [coursesInfo, setCoursesInfo] = useState([])
   const [pickedCourses, setPickedCourses] = useState<CourseInfo[]>(StorageAPI.getPickedCoursesStorage())
   const [checkboxedCourses, setCheckboxedCourses] = useState<CourseInfo[]>(StorageAPI.getPickedCoursesStorage())
@@ -52,11 +53,15 @@ const CombinedProvider = ({ children }: Props) => {
   const [hasSomeConflict, setHasSomeConflict] = useState<boolean>(false)
 
   // The active term comes from the backend (manual admin setting), so this
-  // visit's storage invalidation runs once it loads. If the stored visit was
-  // from another term, localStorage is cleared and the in-memory state is
-  // re-read so stale picks do not linger.
+  // visit's storage invalidation runs once it loads. Compare against the term
+  // captured at initialization: another tab may already have cleared storage
+  // for the new term while this tab still holds the previous in-memory state.
   useEffect(() => {
-    if (!activeTerm || !StorageAPI.storeCurrentVisit(activeTerm)) return
+    if (!activeTerm) return
+
+    const sameTermAtInit = StorageAPI.isVisitForTerm(initialStoredVisit, activeTerm)
+    const cleared = StorageAPI.storeCurrentVisit(activeTerm)
+    if (sameTermAtInit && !cleared) return
 
     setCoursesInfo([])
     setPickedCourses(StorageAPI.getPickedCoursesStorage())
