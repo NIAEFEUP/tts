@@ -6,11 +6,15 @@ export type WithdrawEnrollmentRequestResult =
   | { kind: 'not-found' }
   | { kind: 'forbidden' }
   | { kind: 'not-pending' }
+  | { kind: 'partially-decided' }
 
 /**
  * Withdraws a request by moving it to `CANCELLED`. Unknown ids are
  * `not-found`, someone else's request is `forbidden`, and only a `PENDING`
- * request can be withdrawn.
+ * request whose options are all still waiting can be withdrawn as a whole.
+ * `partially-decided` means an admin already decided an option: the route then
+ * tells the student to cancel the remaining options one by one, because a
+ * decision is final and the request is not really cancelled.
  */
 export function createWithdrawEnrollmentRequest(deps: { enrollmentRequests: EnrollmentRequestRepository }) {
   const getEnrollmentRequest = createGetEnrollmentRequest(deps)
@@ -23,9 +27,16 @@ export function createWithdrawEnrollmentRequest(deps: { enrollmentRequests: Enro
     if (found.kind !== 'ok') return found
     if (found.request.status !== 'PENDING') return { kind: 'not-pending' }
 
-    // Conditional at the repository level too: if the request stopped being
-    // PENDING between the read and the write, the withdrawal changed nothing.
-    const withdrawn = await deps.enrollmentRequests.withdraw(requestId)
-    return withdrawn ? { kind: 'ok' } : { kind: 'not-pending' }
+    // Conditional at the repository level too: the options are rechecked inside
+    // the write transaction, so a decision that lands in between is not lost.
+    const outcome = await deps.enrollmentRequests.withdraw(requestId)
+    switch (outcome) {
+      case 'withdrawn':
+        return { kind: 'ok' }
+      case 'not-pending':
+        return { kind: 'not-pending' }
+      case 'partially-decided':
+        return { kind: 'partially-decided' }
+    }
   }
 }

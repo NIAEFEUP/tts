@@ -6,9 +6,19 @@ export const ADMIN_ENROLLMENTS_SWR_KEY = 'v1/admin/enrollment-requests'
 
 export const isAdminEnrollmentKey = (key: unknown) => Array.isArray(key) && key[0] === ADMIN_ENROLLMENTS_SWR_KEY
 
-/** Same rule as the backend: anything else answers `enrollment-request-not-pending`. */
-export const isDecidableEnrollment = ({ status, adminState }: Pick<AdminEnrollmentView, 'status' | 'adminState'>) =>
-  status === 'PENDING' && (adminState === 'UNTREATED' || adminState === 'AWAITING_INFORMATION')
+/**
+ * Mirrors the backend list's `canDecide`: true only while the request is
+ * pending, in a decidable state, and a waiting option is inside this admin's
+ * scope. The request-level state alone is not enough for a mixed-scope request.
+ */
+export const isDecidableEnrollment = ({
+  status,
+  adminState,
+  canDecide,
+}: Pick<AdminEnrollmentView, 'status' | 'adminState' | 'canDecide'>) =>
+  canDecide &&
+  status === 'PENDING' &&
+  (adminState === 'UNTREATED' || adminState === 'AWAITING_INFORMATION' || adminState === 'PARTIALLY_TREATED')
 
 /** Sigarra reuses occurrence ids across academic years, so the year is part of the identity. */
 export const isSameOccurrence = (

@@ -37,6 +37,9 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
   const { mutate } = useSWRConfig()
   const unresolved = enrollment.options.filter(({ course }) => !course)
   const courses = enrollment.options.flatMap(({ course }) => (course ? [course] : []))
+  // The outcome lives in `status` once a decision is final; while pending the
+  // admin state says whether anything was treated yet.
+  const badgeState = enrollmentState.status === 'PENDING' ? enrollmentState.adminState : enrollmentState.status
 
   return (
     <Card>
@@ -47,7 +50,7 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
               <CardTitle>
                 <span className="font-bold">{`#${enrollment.id}`}</span>
               </CardTitle>
-              <ExchangeStatus exchange={{ admin_state: enrollmentState.adminState }} />
+              <ExchangeStatus exchange={{ admin_state: badgeState }} />
             </div>
 
             {!open && <RequestDate date={enrollment.createdAt} />}
@@ -126,7 +129,9 @@ export const StudentEnrollmentCard = ({ enrollment }: Props) => {
           requestId={enrollment.id}
           canDecide={isDecidableEnrollment(enrollmentState)}
           canAccept={unresolved.length === 0}
-          onStateChange={({ adminState }) => setEnrollmentState((prev) => ({ ...prev, adminState }))}
+          onEnrollmentStateChange={({ status, adminState }) =>
+            setEnrollmentState((prev) => ({ ...prev, status, adminState, canDecide: false }))
+          }
           courseId={courses.map(({ course }) => course)}
           courseInfo={courses.map(({ course, acronym }) => ({ id: course, acronym }))}
         />

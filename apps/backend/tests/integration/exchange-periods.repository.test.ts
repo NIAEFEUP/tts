@@ -287,6 +287,46 @@ describeDb('exchange period repository writes against the database', () => {
     ).toEqual({ kind: 'pending-requests' })
   })
 
+  it('does not let a decided option keep protecting a period while another option still waits', async () => {
+    const created = await periods.create({
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+      ...PENDING,
+    })
+    if (created.kind !== 'created') throw new Error('the create should succeed')
+
+    const request = await db.orm.public.EnrollmentRequest.create({
+      userId: USER_ID,
+      status: 'PENDING',
+      adminState: 'PARTIALLY_TREATED',
+      createdAt: instant(new Date('2035-05-10T00:00:00Z')),
+    })
+    await db.orm.public.EnrollmentRequestOption.createAll([
+      {
+        requestId: request.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+        enrolling: true,
+        adminState: 'TREATED',
+      },
+      {
+        requestId: request.id,
+        occurrenceId: otherOccurrence.id,
+        occurrenceYear: otherOccurrence.year,
+        enrolling: true,
+        adminState: 'UNTREATED',
+      },
+    ])
+
+    expect(
+      await periods.delete({
+        id: created.period.id,
+        occurrenceId: occurrence.id,
+        occurrenceYear: occurrence.year,
+      }),
+    ).toMatchObject({ kind: 'deleted' })
+  })
+
   it('deletes a period without pending requests', async () => {
     const created = await periods.create({
       occurrenceId: occurrence.id,

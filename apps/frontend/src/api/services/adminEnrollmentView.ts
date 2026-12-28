@@ -1,8 +1,12 @@
 import type { CourseInfo } from '@/@types'
 import { getOccurrence } from '@/api/services/adminExchangeView'
-import adminService, { type AdminEnrollmentRequest, type AdminEnrollmentRequestPage } from '@/api/services/adminService'
+import adminService, {
+  type AdminEnrollmentRequest,
+  type AdminEnrollmentRequestListItem,
+  type AdminEnrollmentRequestPage,
+} from '@/api/services/adminService'
 
-export type AdminEnrollmentView = Omit<AdminEnrollmentRequest, 'options'> & {
+export type AdminEnrollmentView = Omit<AdminEnrollmentRequestListItem, 'options'> & {
   /** `course` is null when the occurrence lookup fails. */
   options: Array<AdminEnrollmentRequest['options'][number] & { course: CourseInfo | null }>
 }

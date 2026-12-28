@@ -1,6 +1,9 @@
 import { Elysia, t } from 'elysia'
 
-import { createAcceptAdminEnrollmentRequest } from '@/application/use-cases/enrollment-requests/accept-admin-enrollment-request'
+import {
+  createAcceptAdminEnrollmentRequest,
+  createRejectAdminEnrollmentRequest,
+} from '@/application/use-cases/admin-enrollment-requests/decide-admin-enrollment-request'
 import type { EnsureEnrollments } from '@/application/use-cases/schedule/ensure-enrollments'
 import { HttpError, httpError } from '@/interface/errors/errors'
 import type {
@@ -12,8 +15,14 @@ import { isAdmin } from '@/core/auth/user'
 import { createRequiredAuthMiddleware } from '@/interface/middleware/auth.middleware'
 import { openApiModels } from '@/interface/openapi/models'
 import { apiDetail } from '@/interface/openapi/operation'
-import { adminEnrollmentRequestSchema } from '@/interface/routes/enrollment-requests/enrollment-requests.schemas'
-import { toAdminEnrollmentRequestResponse } from '@/interface/routes/enrollment-requests/enrollment-requests.presenter'
+import {
+  adminEnrollmentRequestListItemSchema,
+  adminEnrollmentRequestSchema,
+} from '@/interface/routes/enrollment-requests/enrollment-requests.schemas'
+import {
+  toAdminEnrollmentRequestListItemResponse,
+  toAdminEnrollmentRequestResponse,
+} from '@/interface/routes/enrollment-requests/enrollment-requests.presenter'
 import {
   adminEnrollmentRequestParamsSchema,
   adminEnrollmentRequestQuerySchema,
@@ -59,16 +68,17 @@ function toDecisionResponse(result: AdminEnrollmentRequestDecision, id: string) 
       )
     case 'schedule-classes-not-found': {
       const classes = result.missing.map(({ className, occurrenceId }) => `${className} (${occurrenceId})`).join(', ')
+      const detail = classes ? `: ${classes}` : ''
       throw new HttpError(
         'schedule-classes-not-found',
-        `Sigarra returned classes that are not in the local catalog: ${classes}. Sync the catalog and retry.`,
+        `Sigarra returned classes that are not in the local catalog${detail}. Sync the catalog and retry.`,
         409,
       )
     }
     case 'schedule-sync-failed':
       throw new HttpError(
         'schedule-sync-failed',
-        `Enrollment request ${id} cannot be accepted: the student's schedule could not be initialized from Sigarra (${result.message})`,
+        `Enrollment request ${id} cannot be accepted: the student's schedule could not be initialized from Sigarra. Try again later.`,
         502,
       )
   }
@@ -82,7 +92,7 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
     .model(openApiModels)
     .model({
       EnrollmentRequestPage: t.Object({
-        requests: t.Array(adminEnrollmentRequestSchema),
+        requests: t.Array(adminEnrollmentRequestListItemSchema),
         page: t.Integer(),
         pageSize: t.Integer(),
         total: t.Integer(),
@@ -95,17 +105,21 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const page = await repositories.adminEnrollmentRequestRepository.findForAdmin(user.id, {
-          page: query.page ?? 1,
-          pageSize: query.page_size ?? 20,
-          activeCourse: query.activeCourse,
-          activeCurricularYear: query.activeCurricularYear,
-          activeStates: parseActiveStates(query.activeStates),
-        })
+        const page = await repositories.adminEnrollmentRequestRepository.findForAdmin(
+          user.id,
+          {
+            page: query.page ?? 1,
+            pageSize: query.page_size ?? 20,
+            activeCourse: query.activeCourse,
+            activeCurricularYear: query.activeCurricularYear,
+            activeStates: parseActiveStates(query.activeStates),
+          },
+          user.role === 'SUPERUSER',
+        )
 
         return {
           ...page,
-          requests: page.requests.map(toAdminEnrollmentRequestResponse),
+          requests: page.requests.map(toAdminEnrollmentRequestListItemResponse),
         }
       },
       {
@@ -124,11 +138,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const accept = createAcceptAdminEnrollmentRequest({
+        const acceptEnrollmentRequest = createAcceptAdminEnrollmentRequest({
           adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
           ensureEnrollments,
         })
-        const result = await accept(user.id, params.id)
+        const result = await acceptEnrollmentRequest(user.id, params.id)
         return toDecisionResponse(result, params.id)
       },
       {
@@ -154,7 +168,11 @@ export const adminEnrollmentRequestRoutes = ({ sessions, ensureEnrollments }: Ad
         if (!user) throw httpError.unauthorized()
         if (!isAdmin(user)) throw httpError.forbidden()
 
-        const result = await repositories.adminEnrollmentRequestRepository.rejectForAdmin(user.id, params.id)
+        const rejectEnrollmentRequest = createRejectAdminEnrollmentRequest({
+          adminEnrollmentRequests: repositories.adminEnrollmentRequestRepository,
+          ensureEnrollments,
+        })
+        const result = await rejectEnrollmentRequest(user.id, params.id)
         return toDecisionResponse(result, params.id)
       },
       {

@@ -27,6 +27,12 @@ const fromAdminState = (state: string | null | undefined): ExchangeStatusPropert
       return { message: 'Não tratado', variant: 'warning' }
     case 'awaiting-information':
       return { message: 'A aguardar informação', variant: 'info' }
+    case 'partially-treated':
+      return { message: 'Parcialmente tratado', variant: 'info' }
+    case 'partially-accepted':
+      return { message: 'Parcialmente aceite', variant: 'warning' }
+    case 'cancelled':
+      return { message: 'Cancelado', variant: 'neutral' }
     default:
       return null
   }

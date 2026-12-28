@@ -24,7 +24,10 @@ type AdminExchangeAction = 'accept' | 'reject' | 'awaiting-information'
 type AdminEnrollmentRequestPage = NonNullable<
   Awaited<ReturnType<(typeof client.v1.admin)['enrollment-requests']['get']>>['data']
 >
-type AdminEnrollmentRequest = AdminEnrollmentRequestPage['requests'][number]
+type AdminEnrollmentRequestListItem = AdminEnrollmentRequestPage['requests'][number]
+type AdminEnrollmentRequest = Omit<AdminEnrollmentRequestListItem, 'canDecide'>
+type AdminEnrollmentState = AdminEnrollmentRequest['adminState']
+type AdminEnrollmentStatus = AdminEnrollmentRequest['status']
 type CatalogCourseOccurrence = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.courses>['occurrences']['get']>>['data']
 >[number]
@@ -491,7 +494,10 @@ export type {
   AdminChangePage,
   AdminCourse,
   AdminEnrollmentRequest,
+  AdminEnrollmentRequestListItem,
   AdminEnrollmentRequestPage,
+  AdminEnrollmentState,
+  AdminEnrollmentStatus,
   AdminExchangeAction,
   AdminExchangeCycleSummary,
   AdminExchangeListItem,

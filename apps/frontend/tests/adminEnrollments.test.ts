@@ -11,12 +11,16 @@ const schedule = (id: number, occurrenceYear = 2026) =>
   [{ classInfo: { id: 9 }, courseInfo: { id, occurrenceYear } }] as unknown as Array<ClassDescriptor>
 
 describe('admin enrollment requests', () => {
-  it('only allows decisions on pending requests with a non-final admin state', () => {
-    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'UNTREATED' })).toBe(true)
-    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'AWAITING_INFORMATION' })).toBe(true)
-    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'REJECTED' })).toBe(false)
-    expect(isDecidableEnrollment({ status: 'ACCEPTED', adminState: 'TREATED' })).toBe(false)
-    expect(isDecidableEnrollment({ status: 'CANCELLED', adminState: 'UNTREATED' })).toBe(false)
+  it('only allows decisions when the list marks the request as decidable', () => {
+    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'UNTREATED', canDecide: true })).toBe(true)
+    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'AWAITING_INFORMATION', canDecide: true })).toBe(true)
+    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'PARTIALLY_TREATED', canDecide: true })).toBe(true)
+    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'UNTREATED', canDecide: false })).toBe(false)
+    expect(isDecidableEnrollment({ status: 'PENDING', adminState: 'REJECTED', canDecide: true })).toBe(false)
+    expect(isDecidableEnrollment({ status: 'ACCEPTED', adminState: 'TREATED', canDecide: false })).toBe(false)
+    expect(isDecidableEnrollment({ status: 'REJECTED', adminState: 'TREATED', canDecide: false })).toBe(false)
+    expect(isDecidableEnrollment({ status: 'PARTIALLY_ACCEPTED', adminState: 'TREATED', canDecide: false })).toBe(false)
+    expect(isDecidableEnrollment({ status: 'CANCELLED', adminState: 'UNTREATED', canDecide: false })).toBe(false)
   })
 
   it('previews an enrollment in the class with the lowest id', () => {
