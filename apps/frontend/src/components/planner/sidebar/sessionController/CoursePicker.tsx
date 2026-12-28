@@ -63,7 +63,7 @@ const CoursePicker = ({ allowedAcronyms }: Props) => {
         </Button>
       </Dialog.Trigger>
 
-      <Dialog.Content className="flex flex-col h-fit w-screen max-h-screen lg:min-w-fit overflow-auto py-6">
+      <Dialog.Content className="flex flex-col h-fit w-screen max-h-dvh lg:min-w-fit overflow-auto py-6">
         <Dialog.Title className="mx-4">Seleciona as tuas unidades curriculares</Dialog.Title>
         <Dialog.Close asChild>
           <Button variant="ghost" className="absolute top-3 right-3 ">
