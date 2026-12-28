@@ -115,14 +115,18 @@ describeDb('exchange period repository writes against the database', () => {
     }
   }
 
-  async function testWindowsOf(target: OccurrenceDetails) {
+  async function testWindowsOf(target: OccurrenceKey) {
     const windowKeys = new Set(TEST_WINDOWS.map((bounds) => `${bounds.startsAt.getTime()}:${bounds.endsAt.getTime()}`))
     return (await periods.findByOccurrence(target.id, target.year)).filter((period) =>
       windowKeys.has(`${period.startsAt.getTime()}:${period.endsAt.getTime()}`),
     )
   }
 
-  function holdOccurrenceLock(target: OccurrenceDetails) {
+  async function courseTestWindows() {
+    return (await Promise.all(courseOccurrences.map((target) => testWindowsOf(target)))).flat()
+  }
+
+  function holdOccurrenceLock(target: OccurrenceKey) {
     return holdTransactionLock(async (tx) => {
       await tx.orm.public.Occurrence.where((row) => and(row.id.eq(target.id), row.year.eq(target.year)))
         .forNoKeyUpdate()
@@ -490,6 +494,94 @@ describeDb('exchange period repository writes against the database', () => {
         startsAt: SECOND.startsAt,
         endsAt: SECOND.endsAt,
       })
+    }
+  })
+
+  it('serializes concurrent overlapping course period writes', async () => {
+    const firstOccurrence = courseOccurrences[0]!
+    const holder = await holdOccurrenceLock(firstOccurrence)
+    const primary = periods.createForCourse({ courseId, ...PRIMARY })
+    const inside = periods.createForCourse({ courseId, ...INSIDE_PRIMARY })
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both course period writes never blocked on the occurrence lock',
+    })
+    holder.release()
+    const [, primaryOutcome, insideOutcome] = await raceWithoutDeadlock([holder.result, primary, inside] as const)
+
+    expect([primaryOutcome.kind, insideOutcome.kind].sort()).toEqual(['created', 'overlap'])
+    const winnerWindow = primaryOutcome.kind === 'created' ? PRIMARY : INSIDE_PRIMARY
+    const winnerOutcome = primaryOutcome.kind === 'created' ? primaryOutcome : insideOutcome
+    const loserOutcome = primaryOutcome.kind === 'created' ? insideOutcome : primaryOutcome
+    expect(winnerOutcome.kind).toBe('created')
+    if (winnerOutcome.kind !== 'created') return
+    expect(winnerOutcome.periods).toHaveLength(courseOccurrences.length)
+    expect(winnerOutcome.periods.map((period) => [period.occurrenceId, period.occurrenceYear])).toEqual(
+      expect.arrayContaining(courseOccurrences.map((row) => [row.id, row.year])),
+    )
+    expect(loserOutcome.kind).toBe('overlap')
+    if (loserOutcome.kind !== 'overlap') return
+    expect(courseOccurrences).toContainEqual({ id: loserOutcome.occurrenceId, year: loserOutcome.occurrenceYear })
+
+    const rows = await courseTestWindows()
+    expect(rows).toHaveLength(courseOccurrences.length)
+    expect(rows.map((row) => row.id).sort()).toEqual(winnerOutcome.periods.map((period) => period.id).sort())
+    expect(
+      rows.every(
+        (row) =>
+          row.startsAt.getTime() === winnerWindow.startsAt.getTime() &&
+          row.endsAt.getTime() === winnerWindow.endsAt.getTime(),
+      ),
+    ).toBe(true)
+  })
+
+  it('serializes a course period write racing a single occurrence create', async () => {
+    const firstOccurrence = courseOccurrences[0]!
+    const holder = await holdOccurrenceLock(firstOccurrence)
+    const single = periods.create({
+      occurrenceId: firstOccurrence.id,
+      occurrenceYear: firstOccurrence.year,
+      ...PRIMARY,
+    })
+    const course = periods.createForCourse({ courseId, ...INSIDE_PRIMARY })
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'course and single period writes never both blocked on the occurrence lock',
+    })
+    holder.release()
+    const [, singleOutcome, courseOutcome] = await raceWithoutDeadlock([holder.result, single, course] as const)
+
+    const rows = await courseTestWindows()
+    if (singleOutcome.kind === 'created') {
+      expect(courseOutcome).toEqual({
+        kind: 'overlap',
+        occurrenceId: firstOccurrence.id,
+        occurrenceYear: firstOccurrence.year,
+      })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        id: singleOutcome.period.id,
+        occurrenceId: firstOccurrence.id,
+        occurrenceYear: firstOccurrence.year,
+        startsAt: PRIMARY.startsAt,
+        endsAt: PRIMARY.endsAt,
+      })
+    } else {
+      expect(singleOutcome).toEqual({ kind: 'overlap' })
+      expect(courseOutcome.kind).toBe('created')
+      if (courseOutcome.kind !== 'created') return
+      expect(courseOutcome.periods).toHaveLength(courseOccurrences.length)
+      expect(rows).toHaveLength(courseOccurrences.length)
+      expect(rows.map((row) => row.id).sort()).toEqual(courseOutcome.periods.map((period) => period.id).sort())
+      expect(
+        rows.every(
+          (row) =>
+            row.startsAt.getTime() === INSIDE_PRIMARY.startsAt.getTime() &&
+            row.endsAt.getTime() === INSIDE_PRIMARY.endsAt.getTime(),
+        ),
+      ).toBe(true)
     }
   })
 
