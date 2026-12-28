@@ -31,7 +31,7 @@ const Content = () => {
   const { sidebarPosition } = useSidebarContext()
   const { signedIn } = useContext(SessionContext)
   const { activeTerm } = useContext(ConfigContext)
-  const [showExchangeAlert, setShowExchangeAlert] = useState<boolean>(true)
+  const [showExchangeAlert, setShowExchangeAlert] = useState<boolean>(false)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
   useEffect(() => {
