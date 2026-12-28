@@ -14,6 +14,7 @@ import {
   describeDb,
   holdTransactionLock,
   listClasses,
+  raceWithoutDeadlock,
   waitForLockWaiters,
 } from './support/db-test-utils'
 
@@ -254,6 +255,59 @@ describeDb('direct exchange creation against the database', () => {
 
     expect(results.map((result) => result.kind).sort()).toEqual(['created', 'duplicate'])
     expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
+  })
+
+  it('lets concurrent direct exchanges sharing a participant with different moves both apply', async () => {
+    // Holding the shared student's row makes both submissions wait before
+    // taking either participant lock, with reversed creator/target order and
+    // different moves so sorting is what prevents a deadlock.
+    const holder = await holdTransactionLock(async (tx) => {
+      await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
+    })
+    const creatorFirst = exchanges.createDirectExchange(direct())
+    const otherFirst = exchanges.createDirectExchange(
+      direct({
+        creatorId: OTHER_ID,
+        targetUserId: CREATOR_ID,
+        items: [...swap(second)].reverse(),
+      }),
+    )
+
+    await waitForLockWaiters(holder.xid, {
+      minimum: 2,
+      onTimeout: 'both direct exchanges never blocked on the shared user lock',
+    })
+    holder.release()
+    const [, creatorResult, otherResult] = await raceWithoutDeadlock([holder.result, creatorFirst, otherFirst] as const)
+
+    expect(creatorResult.kind).toBe('created')
+    expect(otherResult.kind).toBe('created')
+    if (creatorResult.kind !== 'created' || otherResult.kind !== 'created') return
+
+    expect(creatorResult.offer).toMatchObject({
+      creatorId: CREATOR_ID,
+      targetUserId: OTHER_ID,
+      cycle: { status: 'PENDING' },
+    })
+    expect(otherResult.offer).toMatchObject({
+      creatorId: OTHER_ID,
+      targetUserId: CREATOR_ID,
+      cycle: { status: 'PENDING' },
+    })
+    expect(creatorResult.offer.id).not.toBe(otherResult.offer.id)
+    expect(creatorResult.offer.cycle?.items.map((item) => [item.userId, item.fromClassId, item.toClassId])).toEqual(
+      expect.arrayContaining([
+        [CREATOR_ID, first[0].id, first[1].id],
+        [OTHER_ID, first[1].id, first[0].id],
+      ]),
+    )
+    expect(otherResult.offer.cycle?.items.map((item) => [item.userId, item.fromClassId, item.toClassId])).toEqual(
+      expect.arrayContaining([
+        [OTHER_ID, second[1].id, second[0].id],
+        [CREATOR_ID, second[0].id, second[1].id],
+      ]),
+    )
+    expect(await countRows()).toEqual({ requests: 2, items: 4, participants: 4 })
   })
 
   it('becomes ACCEPTED only once both students accepted every one of their items', async () => {
