@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { CourseInfo, MultipleOptions } from '../@types'
 import StorageAPI from '../api/storage'
 import MultipleOptionsContext from './MultipleOptionsContext'
@@ -10,13 +10,14 @@ import SessionContext from './SessionContext'
 import MajorContext from './MajorContext'
 import CourseContext from './CourseContext'
 import ConflictsContext from './ConflictsContext'
+import ConfigContext from './ConfigContext'
 
 type Props = {
   children: React.JSX.Element
 }
 
 const CombinedProvider = ({ children }: Props) => {
-  StorageAPI.storeCurrentVisit()
+  const { activeTerm } = useContext(ConfigContext)
   const [coursesInfo, setCoursesInfo] = useState([])
   const [pickedCourses, setPickedCourses] = useState<CourseInfo[]>(StorageAPI.getPickedCoursesStorage())
   const [checkboxedCourses, setCheckboxedCourses] = useState<CourseInfo[]>(StorageAPI.getPickedCoursesStorage())
@@ -49,6 +50,20 @@ const CombinedProvider = ({ children }: Props) => {
   const [conflictSeverity, setConflictSeverity] = useState<boolean>(false)
   const [tClassConflicts, setTClassConflicts] = useState<boolean>(false)
   const [hasSomeConflict, setHasSomeConflict] = useState<boolean>(false)
+
+  // The active term comes from the backend (manual admin setting), so this
+  // visit's storage invalidation runs once it loads. If the stored visit was
+  // from another term, localStorage is cleared and the in-memory state is
+  // re-read so stale picks do not linger.
+  useEffect(() => {
+    if (!activeTerm || !StorageAPI.storeCurrentVisit(activeTerm)) return
+
+    setCoursesInfo([])
+    setPickedCourses(StorageAPI.getPickedCoursesStorage())
+    setCheckboxedCourses(StorageAPI.getPickedCoursesStorage())
+    setMultipleOptionsState(StorageAPI.getMultipleOptionsStorage())
+    setSelectedOptionState(StorageAPI.getSelectedOptionStorage())
+  }, [activeTerm])
 
   const setMultipleOptions = (
     newMultipleOptions: MultipleOptions | ((prevMultipleOptions: MultipleOptions) => MultipleOptions),

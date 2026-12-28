@@ -1,7 +1,6 @@
 import { client } from '@/api/client'
 import { edenErrorMessage } from '@/api/errors'
 import type { ClassInfo, CourseInfo, SlotInfo } from '@/@types'
-import { getAcademicYear } from '@/utils'
 
 type Occurrence = NonNullable<
   Awaited<ReturnType<ReturnType<typeof client.v1.courses>['occurrences']['get']>>['data']
@@ -51,7 +50,7 @@ export const toCourseInfoWithClasses = (occurrence: OccurrenceWithClasses): Cour
   })),
 })
 
-const getClasses = async (occurrenceId: number, year = getAcademicYear()): Promise<CourseInfo> => {
+const getClasses = async (occurrenceId: number, year: number): Promise<CourseInfo> => {
   const { data, error } = await client.v1.occurrences({ id: occurrenceId }).classes.get({
     query: { year },
   })
@@ -80,7 +79,7 @@ const getHashes = async (occurrences: Pick<CourseInfo, 'id' | 'occurrenceYear'>[
   return hashes
 }
 
-const getStudents = async (occurrenceId: number, year = getAcademicYear()) => {
+const getStudents = async (occurrenceId: number, year: number) => {
   const { data, error } = await client.v1.occurrences({ id: occurrenceId }).students.get({
     query: { year },
   })

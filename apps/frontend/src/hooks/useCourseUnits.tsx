@@ -1,16 +1,19 @@
 import { useContext } from 'react'
 import useSWR from 'swr'
-import { ENV } from 'varlock/env'
 import SessionContext from '@/contexts/SessionContext'
+import ConfigContext from '@/contexts/ConfigContext'
 import catalogService from '@/api/services/catalogService'
-import { getAcademicYear, getSemester } from '@/utils'
 
 /** Course units a course offers this semester — `GET /v1/courses/:id/occurrences`. */
 export default (courseId: number | null) => {
   const { signedIn, isSessionLoading } = useContext(SessionContext)
-  const year = getAcademicYear()
-  const semester = Number(ENV.VITE_APP_SEMESTER) || getSemester()
-  const key = signedIn && courseId ? ['v1/courses', courseId, 'occurrences', year, semester] : null
+  const { activeTerm, isConfigLoading, configError } = useContext(ConfigContext)
+  const year = activeTerm?.year
+  const semester = activeTerm?.semester
+  const key =
+    signedIn && courseId && year !== undefined && semester !== undefined
+      ? ['v1/courses', courseId, 'occurrences', year, semester]
+      : null
 
   const { data, error, mutate, isValidating } = useSWR(
     key,
@@ -21,8 +24,8 @@ export default (courseId: number | null) => {
 
   return {
     courseUnits: data ?? null,
-    error: error ?? null,
-    loading: isSessionLoading || Boolean(key && !data && !error),
+    error: error ?? configError ?? null,
+    loading: isSessionLoading || isConfigLoading || Boolean(key && !data && !error),
     isValidating,
     mutate,
   }

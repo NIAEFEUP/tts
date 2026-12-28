@@ -1,22 +1,27 @@
 import { MultipleOptions, Major, PickedCourses } from '../@types/index'
 import API from './backend'
-import { getSemester, getSchoolYear } from '../utils'
-const storeCurrentVisit = () => {
-  const currentSemester = getSemester()
-  const currentYear = getSchoolYear()
+import { formatSchoolYear } from '../utils'
+import type { ActiveTerm } from '../@types'
+const storeCurrentVisit = (term: ActiveTerm): boolean => {
+  const currentSemester = String(term.semester)
+  const currentYear = formatSchoolYear(term.year)
   const multipleOptions = getMultipleOptionsStorage()
   const storedVisit = JSON.parse(localStorage.getItem('niaefeup-tts.current-visit'))
 
+  let cleared = false
   if (
     (storedVisit == null && multipleOptions[0]?.course_options.length === 0) ||
     storedVisit?.year !== currentYear ||
     storedVisit?.semester !== currentSemester
   ) {
     localStorage.clear()
+    cleared = true
   }
 
   localStorage.setItem('niaefeup-tts.current-visit', JSON.stringify({ year: currentYear, semester: currentSemester }))
+  return cleared
 }
+
 const isStorageValid = (key: string) => {
   const storedFetchDate = JSON.parse(localStorage.getItem(key + '.fetch-date'))
   if (storedFetchDate === null) return false
@@ -177,15 +182,15 @@ const updateBackendDataVersion = async (): Promise<void> => {
 
 const SHOW_EXCHANGE_ALERT_SESSION_KEY = 'niaefeup-tts.show-exchange-alert.session'
 
-const setShowExchangeAlertStorage = (): void => {
+const setShowExchangeAlertStorage = (term: ActiveTerm): void => {
   const session = {
-    year: getSchoolYear(),
-    semester: String(import.meta.env.VITE_APP_SEMESTER),
+    year: formatSchoolYear(term.year),
+    semester: String(term.semester),
   }
   localStorage.setItem(SHOW_EXCHANGE_ALERT_SESSION_KEY, JSON.stringify(session))
 }
 
-const getShowExchangeAlertStorage = (): boolean => {
+const getShowExchangeAlertStorage = (term: ActiveTerm): boolean => {
   const storedSession = localStorage.getItem(SHOW_EXCHANGE_ALERT_SESSION_KEY)
 
   if (storedSession === null) return true
@@ -193,8 +198,8 @@ const getShowExchangeAlertStorage = (): boolean => {
   try {
     const lastSession = JSON.parse(storedSession)
 
-    const currentYear = String(getSchoolYear())
-    const currentSemester = String(import.meta.env.VITE_APP_SEMESTER)
+    const currentYear = formatSchoolYear(term.year)
+    const currentSemester = String(term.semester)
 
     if (currentYear !== String(lastSession.year) || currentSemester !== String(lastSession.semester)) {
       return true
