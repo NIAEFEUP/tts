@@ -44,6 +44,7 @@ export type CreateDirectExchangeFailure =
   | ({ kind: 'exchange-period-closed' } & OccurrenceRef)
   | { kind: 'not-enrolled'; userId: string; classId: number }
   | { kind: 'classes-overlap'; userId: string }
+  | EnrollmentFreshnessFailure
   | { kind: 'duplicate'; createdByOtherStudent: boolean }
 
 export type CreateDirectExchangeResult = { kind: 'ok'; offer: ExchangeRequest } | CreateDirectExchangeFailure
