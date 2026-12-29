@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { CourseInfo, MultipleOptions } from '../@types'
 import StorageAPI from '../api/storage'
 import MultipleOptionsContext from './MultipleOptionsContext'
@@ -11,6 +11,7 @@ import MajorContext from './MajorContext'
 import CourseContext from './CourseContext'
 import ConflictsContext from './ConflictsContext'
 import ConfigContext from './ConfigContext'
+import { createVisitMarker } from '../api/currentVisit'
 
 type Props = {
   children: React.JSX.Element
@@ -19,6 +20,7 @@ type Props = {
 const CombinedProvider = ({ children }: Props) => {
   const { activeTerm } = useContext(ConfigContext)
   const [initialStoredVisit] = useState(() => StorageAPI.getCurrentVisit())
+  const stateVisitRef = useRef(initialStoredVisit)
   const [coursesInfo, setCoursesInfo] = useState([])
   const [pickedCourses, setPickedCourses] = useState<CourseInfo[]>(StorageAPI.getPickedCoursesStorage())
   const [checkboxedCourses, setCheckboxedCourses] = useState<CourseInfo[]>(StorageAPI.getPickedCoursesStorage())
@@ -58,14 +60,15 @@ const CombinedProvider = ({ children }: Props) => {
 
   // The active term comes from the backend (manual admin setting), so this
   // visit's storage invalidation runs once it loads. Compare against the term
-  // captured at initialization: another tab may already have cleared storage
-  // for the new term while this tab still holds the previous in-memory state.
+  // represented by this tab's in-memory state: another tab may already have
+  // cleared storage for the new term while this tab still holds the previous state.
   useEffect(() => {
     if (!activeTerm) return
 
-    const sameTermAtInit = StorageAPI.isVisitForTerm(initialStoredVisit, activeTerm)
+    const sameTermAsState = StorageAPI.isVisitForTerm(stateVisitRef.current, activeTerm)
     const cleared = StorageAPI.storeCurrentVisit(activeTerm)
-    if (sameTermAtInit && !cleared) return
+    stateVisitRef.current = createVisitMarker(activeTerm)
+    if (sameTermAsState && !cleared) return
 
     setCoursesInfo([])
     setPickedCourses(StorageAPI.getPickedCoursesStorage())
