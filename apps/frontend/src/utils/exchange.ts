@@ -1,4 +1,4 @@
-import { CreateRequestData } from '../@types'
+import { CreateRequestData, Student } from '../@types'
 
 const exchangeIsValid = (exchange: Array<CreateRequestData>) => {
   for (const request of exchange) {
@@ -11,6 +11,10 @@ const exchangeIsValid = (exchange: Array<CreateRequestData>) => {
 const isDirectExchange = (exchanges: Array<CreateRequestData>) => {
   return exchanges.some((exchange) => exchange.other_student)
 }
+
+/** A direct swap needs the other student to be in a class other than the issuer's. */
+export const filterExchangeableStudents = (students: Student[], issuerClassName: string | null) =>
+  students.filter((student) => student.classInfo !== undefined && student.classInfo.name !== issuerClassName)
 
 export enum DirectExchangePendingMotive {
   USER_DID_NOT_ACCEPT = 1,

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../ui/card'
 import { Menu } from '../../../../ui/new/menu'
 import { Popover } from '../../../../ui/new/popover'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../../../../ui/command'
+import { filterExchangeableStudents } from '../../../../../utils/exchange'
 
 type Props = {
   courseInfo: CourseInfo
@@ -124,6 +125,8 @@ export const CreateRequestCard = ({
     setRequests(new Map(requests))
   }
 
+  const exchangeableStudents = filterExchangeableStudents(requestMetadata?.students ?? [], issuerOriginClassName)
+
   const togglePreview = (destinationClass: ClassInfo, slots: SlotInfo[]) => {
     setBeforePreviewClass(exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id))
     const newExchangeSchedule = exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id)
@@ -227,7 +230,7 @@ export const CreateRequestCard = ({
                       <CommandEmpty>Sem pessoas encontradas</CommandEmpty>
                     </CommandList>
                     <CommandGroup>
-                      {requestMetadata?.students?.map((student) => (
+                      {exchangeableStudents.map((student) => (
                         <CommandItem
                           key={'dropdown-student-' + student.mecNumber}
                           className="w-full"
