@@ -1,5 +1,5 @@
 import { ArrowRight, Trash, ChevronDown } from 'lucide-react'
-import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
+import { Dispatch, SetStateAction, useContext, useEffect, useRef, useState } from 'react'
 import { ClassDescriptor, CourseInfo, SlotInfo, ClassInfo, CreateRequestData, Student } from '../../../../../@types'
 import { ScrollArea } from '../../../../ui/scroll-area'
 import ScheduleContext from '../../../../../contexts/ScheduleContext'
@@ -35,6 +35,7 @@ export const CreateRequestCard = ({
   const [studentDropdownOpen, setStudentDropdownOpen] = useState<boolean>(false)
   const { exchangeSchedule, originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
+  const appliedSelectionRef = useRef<string | null>(null)
 
   const restoreBeforePreviewClass = () => {
     if (!beforePreviewClass) return
@@ -51,30 +52,47 @@ export const CreateRequestCard = ({
 
   useEffect(() => {
     if (!hasStudentToExchange) {
+      appliedSelectionRef.current = null
       setSelectedDestinationStudent(null)
       return
     }
 
-    if (!selectedDestinationStudent) return
-    if (filterExchangeableStudents([selectedDestinationStudent], issuerOriginClassName).length === 0) {
+    if (!selectedDestinationStudent) {
+      appliedSelectionRef.current = null
+      return
+    }
+
+    const rosterStudent = requestMetadata?.students?.find(
+      (student) => student.mecNumber === selectedDestinationStudent.mecNumber,
+    )
+    const currentStudent = requestMetadata?.students ? rosterStudent : selectedDestinationStudent
+    if (!currentStudent || filterExchangeableStudents([currentStudent], issuerOriginClassName).length === 0) {
+      appliedSelectionRef.current = null
       setRequests((previous) => {
         if (!previous.has(courseInfo.id)) return previous
         const updated = new Map(previous)
         updated.delete(courseInfo.id)
         return updated
       })
+      restoreBeforePreviewClass()
+      setSelectedDestinationClass(null)
       setSelectedDestinationStudent(null)
       return
     }
 
-    if (selectedDestinationStudent?.classInfo) {
-      togglePreview(selectedDestinationStudent.classInfo, selectedDestinationStudent.classInfo.slots)
-      setSelectedDestinationClass(selectedDestinationStudent.classInfo)
-      addRequest(selectedDestinationStudent.classInfo)
+    const selectionKey = `${currentStudent.mecNumber}:${currentStudent.classInfo?.id ?? 'none'}:${issuerOriginClassName ?? ''}`
+    if (appliedSelectionRef.current === selectionKey) return
+    appliedSelectionRef.current = selectionKey
+
+    if (currentStudent !== selectedDestinationStudent) setSelectedDestinationStudent(currentStudent)
+    if (currentStudent.classInfo) {
+      togglePreview(currentStudent.classInfo, currentStudent.classInfo.slots)
+      setSelectedDestinationClass(currentStudent.classInfo)
+      addRequest(currentStudent.classInfo, currentStudent)
     } else {
       restoreBeforePreviewClass()
     }
-  }, [selectedDestinationStudent, hasStudentToExchange, issuerOriginClassName])
+  }, [selectedDestinationStudent, hasStudentToExchange, issuerOriginClassName, requestMetadata])
 
   useEffect(() => {
     if (!originalExchangeSchedule || !courseInfo) return
@@ -119,7 +137,7 @@ export const CreateRequestCard = ({
     setSelectedCourseUnits((prev) => prev.filter((currentCourseInfo) => currentCourseInfo.id !== courseInfo.id))
   }
 
-  const addRequest = (destinationClass: ClassInfo) => {
+  const addRequest = (destinationClass: ClassInfo, student: Student | null = selectedDestinationStudent) => {
     const currentRequest: CreateRequestData = {
       occurrenceId: courseInfo.id,
       occurrenceYear: courseInfo.occurrenceYear,
@@ -129,7 +147,7 @@ export const CreateRequestCard = ({
       toClassId: destinationClass.id,
       classNameRequesterGoesFrom: issuerOriginClassName,
       classNameRequesterGoesTo: destinationClass.name,
-      other_student: selectedDestinationStudent,
+      other_student: student,
     }
 
     setRequests((previous) => {
