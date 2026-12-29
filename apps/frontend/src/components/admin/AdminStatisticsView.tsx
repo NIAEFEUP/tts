@@ -1,6 +1,8 @@
 import useAdminExchangeStatistics from '../../hooks/admin/useAdminExchangeStatistics'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { PackageIcon, CheckIcon, XIcon, FileClockIcon } from 'lucide-react'
+import { BarLoader } from 'react-spinners'
+import { AdminErrorBanner } from './AdminErrorBanner'
 
 const StatCard = ({
   label,
@@ -26,20 +28,37 @@ const StatCard = ({
 )
 
 export const AdminStatisticsView = () => {
-  const { adminStatistics, error } = useAdminExchangeStatistics()
+  const { adminStatistics, error, loading, mutate, isValidating } = useAdminExchangeStatistics()
 
   const totalPedidos = adminStatistics?.total ?? 'N/A'
   const aceites = adminStatistics?.byAdminState.TREATED ?? 'N/A'
   const recusados = adminStatistics?.byAdminState.REJECTED ?? 'N/A'
   const pendentes = adminStatistics?.pending ?? 'N/A'
 
-  if (error) {
+  const errorBanner = error && (
+    <AdminErrorBanner
+      message={error.message || 'Erro ao carregar estatísticas.'}
+      onRetry={mutate}
+      retrying={isValidating}
+    />
+  )
+
+  // Nothing loaded yet: the error is all there is to show. If a later refresh fails,
+  // SWR keeps the previous statistics, so they stay visible below the banner instead
+  if (error && !adminStatistics) {
     return (
       <div className="p-4">
         <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
-        <div className="text-red-600 px-4 py-3 rounded-md bg-red-100 border border-red-300">
-          Erro ao carregar estatísticas. Tente novamente mais tarde
-        </div>
+        {errorBanner}
+      </div>
+    )
+  }
+
+  if (loading) {
+    return (
+      <div className="p-4">
+        <h1 className="text-3xl font-bold mb-6">Estatísticas Administrativas</h1>
+        <BarLoader className="w-full" />
       </div>
     )
   }
@@ -47,6 +66,8 @@ export const AdminStatisticsView = () => {
   return (
     <div className="flex flex-col gap-y-8 p-4">
       <h1 className="text-3xl font-bold">Estatísticas Administrativas</h1>
+
+      {errorBanner}
 
       <div className="text-base text-muted-foreground">
         <p>Visão geral dos pedidos de troca</p>

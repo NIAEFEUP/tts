@@ -14,7 +14,7 @@ export default (
 ) => {
   const filters = { activeCourse, activeCurricularYear, activeStates: adminStatesToApi(activeStates) }
 
-  const { data, error, mutate } = useSWR<AdminEnrollmentPageView, Error>(
+  const { data, error, mutate, isValidating } = useSWR<AdminEnrollmentPageView, Error>(
     [ADMIN_ENROLLMENTS_SWR_KEY, page, pageSize, filters],
     () => getAdminEnrollmentPage({ page, pageSize, ...filters }),
     { shouldRetryOnError: false },
@@ -25,6 +25,7 @@ export default (
     totalPages: data?.totalPages ?? null,
     error: error ?? null,
     loading: !data && !error,
+    isValidating,
     mutate,
   }
 }
