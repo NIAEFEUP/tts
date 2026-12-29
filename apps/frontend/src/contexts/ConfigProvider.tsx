@@ -23,7 +23,7 @@ const ConfigProvider = ({ children }: Props) => {
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== CURRENT_VISIT_KEY) return
 
-      const term = visitMarkerTerm(parseStoredVisit(event.newValue))
+      const term = visitMarkerTerm(parseStoredVisit(localStorage.getItem(CURRENT_VISIT_KEY)))
       if (term) void mutate({ activeTerm: term }, { revalidate: true })
     }
 
