@@ -36,18 +36,23 @@ export const CreateRequestCard = ({
   const { exchangeSchedule, originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
   const appliedSelectionRef = useRef<string | null>(null)
+  const previewBaselineRef = useRef<string | null>(null)
+  const originalCourseSchedule = originalExchangeSchedule.filter((item) => item.courseInfo.id === courseInfo.id)
+  const originalCourseKey = JSON.stringify(originalCourseSchedule)
 
   const restoreBeforePreviewClass = () => {
     if (!beforePreviewClass) return
 
+    const baseline = previewBaselineRef.current === originalCourseKey ? beforePreviewClass : originalCourseSchedule
     setExchangeSchedule((prevExchangeSchedule) =>
       prevExchangeSchedule
-        .filter((scheduleItem) => !beforePreviewClass.some((item) => item.courseInfo.id === scheduleItem.courseInfo.id))
-        .concat(beforePreviewClass),
+        .filter((scheduleItem) => !baseline.some((item) => item.courseInfo.id === scheduleItem.courseInfo.id))
+        .concat(baseline),
     )
 
     setSelectedDestinationClass(null)
     setBeforePreviewClass(null)
+    previewBaselineRef.current = null
   }
 
   useEffect(() => {
@@ -100,6 +105,30 @@ export const CreateRequestCard = ({
       restoreBeforePreviewClass()
     }
   }, [selectedDestinationStudent, hasStudentToExchange, issuerOriginClassName, requestMetadata])
+
+  // A schedule reset (for example after automatic revalidation) can restore
+  // the course's original class while a student selection is still active.
+  // Keep the visible preview aligned with the selected destination even when
+  // the selection key itself did not change.
+  useEffect(() => {
+    if (!hasStudentToExchange) return
+    const destination = selectedDestinationStudent?.classInfo
+    if (!destination) return
+
+    const currentSlots = exchangeSchedule
+      .filter((item) => item.courseInfo.id === courseInfo.id)
+      .flatMap((item) => item.classInfo.slots.map((slot) => `${item.classInfo.id}:${slot.id}`))
+      .sort()
+    const destinationSlots = destination.slots.map((slot) => `${destination.id}:${slot.id}`).sort()
+    const matches =
+      exchangeSchedule
+        .filter((item) => item.courseInfo.id === courseInfo.id)
+        .every((item) => item.classInfo.id === destination.id && item.classInfo.name === destination.name) &&
+      JSON.stringify(currentSlots) === JSON.stringify(destinationSlots)
+    if (matches) return
+
+    togglePreview(destination, destination.slots)
+  }, [exchangeSchedule, hasStudentToExchange, selectedDestinationStudent, courseInfo, originalExchangeSchedule])
 
   useEffect(() => {
     if (!originalExchangeSchedule || !courseInfo) return
@@ -167,9 +196,11 @@ export const CreateRequestCard = ({
   const exchangeableStudents = filterExchangeableStudents(requestMetadata?.students ?? [], issuerOriginClassName)
 
   const togglePreview = (destinationClass: ClassInfo, slots: SlotInfo[]) => {
-    setBeforePreviewClass(
-      (previous) => previous ?? exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id),
-    )
+    setBeforePreviewClass((previous) => {
+      if (previous && previewBaselineRef.current === originalCourseKey) return previous
+      previewBaselineRef.current = originalCourseKey
+      return exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id)
+    })
     setExchangeSchedule((previousSchedule) => {
       const newExchangeSchedule = previousSchedule.filter(
         (scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id,
