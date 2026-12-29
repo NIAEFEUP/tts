@@ -241,9 +241,12 @@ export const AdminActiveTermSettings = () => {
                     previewCatalog.occurrences === 0 ? (
                       <span className="text-warning">Sem ocorrências no catálogo.</span>
                     ) : (
-                      <span className="text-muted-foreground">
-                        {previewCatalog.courses} {previewCatalog.courses === 1 ? 'curso' : 'cursos'},{' '}
-                        {previewCatalog.occurrences} ocorrências ({previewCatalog.classesSynced} com turmas)
+                      <span className="flex flex-col text-muted-foreground sm:flex-row sm:flex-wrap">
+                        <span>
+                          {previewCatalog.courses} {previewCatalog.courses === 1 ? 'curso' : 'cursos'},{' '}
+                          {previewCatalog.occurrences} ocorrências
+                        </span>
+                        <span className="sm:ml-1">({previewCatalog.classesSynced} com turmas)</span>
                       </span>
                     )
                   ) : null}
