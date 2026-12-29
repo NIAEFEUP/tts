@@ -50,7 +50,6 @@ export const CreateRequestCard = ({
 
   useEffect(() => {
     if (!hasStudentToExchange) {
-      restoreBeforePreviewClass()
       setSelectedDestinationStudent(null)
       return
     }
