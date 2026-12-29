@@ -1,6 +1,6 @@
 'use client'
 
-import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
+import { Dispatch, SetStateAction, useContext, useEffect, useRef, useState } from 'react'
 import { CreateRequestData } from '../../../../@types'
 import { Button } from '../../../ui/new/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../../../ui/dialog'
@@ -26,6 +26,15 @@ type Props = {
   relatedExchangesFailed: boolean
 }
 
+const sameMarketplaceRequest = (a: CreateRequestData, b: CreateRequestData) =>
+  a.occurrenceId === b.occurrenceId &&
+  a.occurrenceYear === b.occurrenceYear &&
+  a.fromClassId === b.fromClassId &&
+  a.toClassId === b.toClassId &&
+  a.classNameRequesterGoesFrom === b.classNameRequesterGoesFrom &&
+  a.classNameRequesterGoesTo === b.classNameRequesterGoesTo &&
+  a.other_student?.userId === b.other_student?.userId
+
 const PreviewRequestForm = ({
   requests,
   previewingFormHook,
@@ -35,11 +44,11 @@ const PreviewRequestForm = ({
   setCurrentView,
 }: Props) => {
   const navigate = useNavigate()
+  const requestsRef = useRef(requests)
+  const submittingRef = useRef(false)
 
-  // Reset duplicate and partial submission state when requests change
   useEffect(() => {
-    setHasDuplicate(false)
-    setCompletedRequests(new Set())
+    requestsRef.current = requests
   }, [requests])
 
   const [previewingForm, setPreviewingForm] = previewingFormHook
@@ -47,6 +56,13 @@ const PreviewRequestForm = ({
   const [submittingRequest, setSubmittingRequest] = useState<boolean>(false)
   const [hasDuplicate, setHasDuplicate] = useState<boolean>(false)
   const [completedRequests, setCompletedRequests] = useState<Set<number>>(new Set())
+
+  // Reset duplicate and partial submission state when requests change
+  useEffect(() => {
+    if (submittingRef.current) return
+    setHasDuplicate(false)
+    setCompletedRequests(new Set())
+  }, [requests])
 
   const [error, setError] = useState<string>('')
 
@@ -64,10 +80,12 @@ const PreviewRequestForm = ({
     ) : null
 
   const submitRequest = async (urgentMessage: string) => {
+    submittingRef.current = true
     setSubmittingRequest(true)
 
     const completed = new Set(completedRequests)
     const pending = new Map(Array.from(requests.entries()).filter(([key]) => !completed.has(key)))
+    const submittedSnapshot = new Map(pending)
     const replace = hasDuplicate // If there's a duplicate, ask to replace it
 
     try {
@@ -84,7 +102,15 @@ const PreviewRequestForm = ({
       setHasDuplicate(false)
       setCurrentView(CurrentView.ACCEPTANCE)
     } catch (e) {
-      setCompletedRequests(completed)
+      const nextCompleted = new Set<number>()
+      for (const key of completed) {
+        const submitted = submittedSnapshot.get(key)
+        const current = requestsRef.current.get(key)
+        if (submitted && current && sameMarketplaceRequest(submitted, current)) {
+          nextCompleted.add(key)
+        }
+      }
+      setCompletedRequests(nextCompleted)
       const apiError = readEdenError(e)
       if (apiError?.code === 'duplicate-request-by-other-student') {
         setCurrentView(CurrentView.FAILURE)
@@ -103,6 +129,7 @@ const PreviewRequestForm = ({
         )
       }
     } finally {
+      submittingRef.current = false
       setSubmittingRequest(false)
     }
   }
@@ -113,6 +140,7 @@ const PreviewRequestForm = ({
     <Dialog
       open={previewingForm}
       onOpenChange={(open) => {
+        if (!open && submittingRequest) return
         setPreviewingForm(open)
       }}
     >
