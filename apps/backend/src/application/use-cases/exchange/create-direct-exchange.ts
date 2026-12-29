@@ -45,7 +45,7 @@ export type CreateDirectExchangeFailure =
   | { kind: 'not-enrolled'; userId: string; classId: number }
   | { kind: 'classes-overlap'; userId: string }
   | EnrollmentFreshnessFailure
-  | { kind: 'duplicate' }
+  | { kind: 'duplicate'; createdByOtherStudent: boolean }
 
 export type CreateDirectExchangeResult = { kind: 'ok'; offer: ExchangeRequest } | CreateDirectExchangeFailure
 
@@ -178,7 +178,7 @@ export function createCreateDirectExchange(deps: {
       case 'created':
         return { kind: 'ok', offer: outcome.offer }
       case 'duplicate':
-        return { kind: 'duplicate' }
+        return { kind: 'duplicate', createdByOtherStudent: outcome.createdByOtherStudent }
     }
   }
 }

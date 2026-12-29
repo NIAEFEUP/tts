@@ -1,14 +1,15 @@
 'use client'
 
-import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
+import { Dispatch, SetStateAction, useContext, useEffect, useRef, useState } from 'react'
 import { CreateRequestData } from '../../../../@types'
-import exchangeUtils from '../../../../utils/exchange'
 import { Button } from '../../../ui/new/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../../../ui/dialog'
 import { ExchangeSubmissionConfirmation } from './ExchangeSubmissionConfirmation'
 import { RelatedExchanges } from './RelatedExchanges'
 import { CurrentView } from './CustomizeRequest'
 import exchangeRequestService, { MarketplaceOffer } from '../../../../api/services/exchangeRequestService'
+import exchangeService, { buildDirectExchangeItems } from '../../../../api/services/exchangeService'
+import { readEdenError } from '../../../../api/errors'
 import Alert, { AlertType } from '../../../planner/Alert'
 import { AlertCircle, CheckCircle, XCircle } from 'lucide-react'
 import { exchangeErrorToText } from '../../../../utils/error'
@@ -25,6 +26,15 @@ type Props = {
   relatedExchangesFailed: boolean
 }
 
+const sameMarketplaceRequest = (a: CreateRequestData, b: CreateRequestData) =>
+  a.occurrenceId === b.occurrenceId &&
+  a.occurrenceYear === b.occurrenceYear &&
+  a.fromClassId === b.fromClassId &&
+  a.toClassId === b.toClassId &&
+  a.classNameRequesterGoesFrom === b.classNameRequesterGoesFrom &&
+  a.classNameRequesterGoesTo === b.classNameRequesterGoesTo &&
+  a.other_student?.userId === b.other_student?.userId
+
 const PreviewRequestForm = ({
   requests,
   previewingFormHook,
@@ -34,44 +44,92 @@ const PreviewRequestForm = ({
   setCurrentView,
 }: Props) => {
   const navigate = useNavigate()
+  const requestsRef = useRef(requests)
+  const submittingRef = useRef(false)
 
-  // Reset duplicate state when requests change
   useEffect(() => {
-    setHasDuplicate(false)
+    requestsRef.current = requests
   }, [requests])
 
   const [previewingForm, setPreviewingForm] = previewingFormHook
   const [sendUrgentMessage, setSendUrgentMessage] = useState<boolean>(false)
   const [submittingRequest, setSubmittingRequest] = useState<boolean>(false)
   const [hasDuplicate, setHasDuplicate] = useState<boolean>(false)
+  const [completedRequests, setCompletedRequests] = useState<Set<number>>(new Set())
+
+  // Reset duplicate and partial submission state when requests change
+  useEffect(() => {
+    if (submittingRef.current) return
+    setHasDuplicate(false)
+    setCompletedRequests(new Set())
+  }, [requests])
 
   const [error, setError] = useState<string>('')
 
+  const allRequests = Array.from(requests.values())
+  const isDirect = allRequests.some((request) => request.other_student)
+
+  const partialSubmissionNotice =
+    completedRequests.size > 0 ? (
+      <Alert type={AlertType.warning}>
+        <p className="text-sm">
+          Já foram submetidas {completedRequests.size} de {requests.size} unidades curriculares. Ao submeter novamente,
+          apenas as restantes serão enviadas.
+        </p>
+      </Alert>
+    ) : null
+
   const submitRequest = async (urgentMessage: string) => {
+    submittingRef.current = true
     setSubmittingRequest(true)
 
+    const completed = new Set(completedRequests)
+    const pending = new Map(Array.from(requests.entries()).filter(([key]) => !completed.has(key)))
+    const submittedSnapshot = new Map(requests)
     const replace = hasDuplicate // If there's a duplicate, ask to replace it
-    const res = await exchangeRequestService.submitExchangeRequest(requests, urgentMessage, replace)
 
     try {
-      if (res.ok) {
+      if (isDirect) {
+        const items = buildDirectExchangeItems(allRequests)
+        await exchangeService.createExchange({ type: 'DIRECT', items }, { replace })
         setHasDuplicate(false)
         setCurrentView(CurrentView.ACCEPTANCE)
-      } else {
-        const error = (await res.json())['error']
+        return
+      }
 
-        if (error === 'duplicate-request') {
-          setHasDuplicate(true)
-        } else {
-          setCurrentView(CurrentView.FAILURE)
-          setError(exchangeErrorToText[error] || 'Erro desconhecido')
+      await exchangeRequestService.submitExchangeRequest(pending, urgentMessage, replace, completed)
+      setCompletedRequests(new Set())
+      setHasDuplicate(false)
+      setCurrentView(CurrentView.ACCEPTANCE)
+    } catch (e) {
+      const nextCompleted = new Set<number>()
+      for (const key of completed) {
+        const submitted = submittedSnapshot.get(key)
+        const current = requestsRef.current.get(key)
+        if (submitted && current && sameMarketplaceRequest(submitted, current)) {
+          nextCompleted.add(key)
         }
       }
-    } catch (e) {
-      console.error(e)
-      setCurrentView(CurrentView.FAILURE)
-      setError('Erro desconhecido')
+      setCompletedRequests(nextCompleted)
+      const apiError = readEdenError(e)
+      if (apiError?.code === 'duplicate-request-by-other-student') {
+        setCurrentView(CurrentView.FAILURE)
+        setError(exchangeErrorToText[apiError.code])
+      } else if (apiError?.code === 'duplicate-request') {
+        setHasDuplicate(true)
+      } else {
+        console.error(e)
+        setCurrentView(CurrentView.FAILURE)
+        setError(
+          apiError
+            ? (exchangeErrorToText[apiError.code] ?? 'Ocorreu um erro inesperado. Tenta novamente.')
+            : e instanceof Error
+              ? e.message
+              : 'Erro desconhecido',
+        )
+      }
     } finally {
+      submittingRef.current = false
       setSubmittingRequest(false)
     }
   }
@@ -82,6 +140,7 @@ const PreviewRequestForm = ({
     <Dialog
       open={previewingForm}
       onOpenChange={(open) => {
+        if (!open && submittingRequest) return
         setPreviewingForm(open)
       }}
     >
@@ -132,13 +191,15 @@ const PreviewRequestForm = ({
                   </p>
                 </Alert>
               )}
+
+              {partialSubmissionNotice}
             </div>
           )}
 
           <DialogDescription>
             {currentView === CurrentView.CONFIRMATION &&
-              (exchangeUtils.isDirectExchange(Array.from(requests.values()))
-                ? 'Após submeteres o pedido, irão ser enviados e-mails de confirmação para todos os estudantes de destino que selecionaste.'
+              (isDirect
+                ? 'Após submeteres o pedido, a proposta irá aparecer na aba "Recebidos" dos estudantes de destino que selecionaste para a poderem aceitar.'
                 : 'Após submeteres o pedido, ele irá ser mostrado na página de visualização de pedidos.')}
 
             {currentView === CurrentView.OTHER_REQUESTS &&
@@ -179,8 +240,8 @@ const PreviewRequestForm = ({
             <div className="text-center space-y-2">
               <h3 className="text-lg font-semibold text-green-700">Pedido submetido com sucesso!</h3>
               <p className="text-sm text-muted-foreground">
-                {exchangeUtils.isDirectExchange(Array.from(requests.values()))
-                  ? 'A proposta de troca foi enviada com sucesso. Podes confirmar a troca no email institucional ou na aba "recebidos" da página dos pedidos.'
+                {isDirect
+                  ? 'A proposta de troca foi enviada com sucesso. O estudante de destino pode aceitá-la na aba "Recebidos" da página de pedidos.'
                   : sendUrgentMessage
                     ? 'O pedido foi enviado para a comissão de inscrição de turmas.'
                     : 'O pedido de troca foi submetido no marketplace. Podes consultar o estado na aba "Enviados".'}
@@ -226,6 +287,12 @@ const PreviewRequestForm = ({
                 (ni@aefeup.pt).
               </p>
             </div>
+            {partialSubmissionNotice}
+            {completedRequests.size > 0 && (
+              <Button size="md" onClick={() => setCurrentView(CurrentView.CONFIRMATION)}>
+                Tentar novamente
+              </Button>
+            )}
             <Button size="md" variant="outline" onClick={() => setPreviewingForm(false)}>
               Fechar
             </Button>

@@ -35,24 +35,33 @@ export const CreateRequestCard = ({
   const { exchangeSchedule, originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
 
+  const restoreBeforePreviewClass = () => {
+    if (!beforePreviewClass) return
+
+    setExchangeSchedule((prevExchangeSchedule) =>
+      prevExchangeSchedule
+        .filter((scheduleItem) => !beforePreviewClass.some((item) => item.courseInfo.id === scheduleItem.courseInfo.id))
+        .concat(beforePreviewClass),
+    )
+
+    setSelectedDestinationClass(null)
+    setBeforePreviewClass(null)
+  }
+
   useEffect(() => {
+    if (!hasStudentToExchange) {
+      setSelectedDestinationStudent(null)
+      return
+    }
+
     if (!selectedDestinationStudent) return
 
     if (selectedDestinationStudent?.classInfo) {
       togglePreview(selectedDestinationStudent.classInfo, selectedDestinationStudent.classInfo.slots)
       setSelectedDestinationClass(selectedDestinationStudent.classInfo)
-      addRequest(selectedDestinationStudent.classInfo.name)
+      addRequest(selectedDestinationStudent.classInfo)
     } else {
-      if (!beforePreviewClass) return
-
-      const newExchangeSchedule = exchangeSchedule.filter(
-        (scheduleItem) =>
-          beforePreviewClass.filter((item) => item.courseInfo.id === scheduleItem.courseInfo.id).length === 0,
-      )
-      setExchangeSchedule(newExchangeSchedule.concat(beforePreviewClass))
-
-      setSelectedDestinationClass(null)
-      setBeforePreviewClass(null)
+      restoreBeforePreviewClass()
     }
   }, [selectedDestinationStudent, hasStudentToExchange])
 
@@ -98,14 +107,16 @@ export const CreateRequestCard = ({
     setSelectedCourseUnits((prev) => prev.filter((currentCourseInfo) => currentCourseInfo.id !== courseInfo.id))
   }
 
-  const addRequest = (destinationClassName: string) => {
+  const addRequest = (destinationClass: ClassInfo) => {
     const currentRequest: CreateRequestData = {
-      courseUnitId: courseInfo.id,
+      occurrenceId: courseInfo.id,
+      occurrenceYear: courseInfo.occurrenceYear,
       courseUnitName: courseInfo.name,
       courseUnitAcronym: courseInfo.acronym,
-      classIdRequesterGoesFrom: issuerOriginClass?.id,
+      fromClassId: issuerOriginClass?.id,
+      toClassId: destinationClass.id,
       classNameRequesterGoesFrom: issuerOriginClassName,
-      classNameRequesterGoesTo: destinationClassName,
+      classNameRequesterGoesTo: destinationClass.name,
       other_student: selectedDestinationStudent,
     }
 
@@ -174,7 +185,7 @@ export const CreateRequestCard = ({
                             onSelect={() => {
                               setSelectedDestinationClass(currentClass)
                               togglePreview(currentClass, currentClass.slots)
-                              addRequest(currentClass.name)
+                              addRequest(currentClass)
                             }}
                           >
                             {currentClass.name}
@@ -221,14 +232,13 @@ export const CreateRequestCard = ({
                           key={'dropdown-student-' + student.mecNumber}
                           className="w-full"
                           onSelect={() => {
-                            if (requests.get(courseInfo.id)) {
-                              requests.get(courseInfo.id).other_student = {
-                                name: student.name,
-                                mecNumber: Number(student.mecNumber),
-                                classInfo: student.classInfo,
+                            const request = requests.get(courseInfo.id)
+                            if (request) {
+                              request.other_student = student
+                              if (student.classInfo) {
+                                request.classNameRequesterGoesTo = student.classInfo.name
+                                request.toClassId = student.classInfo.id
                               }
-                              if (student.classInfo)
-                                requests.get(courseInfo.id).classNameRequesterGoesTo = student.classInfo.name
                               setRequests(new Map(requests))
                             }
 

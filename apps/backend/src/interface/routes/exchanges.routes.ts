@@ -225,7 +225,13 @@ function toCreateDirectHttpError(failure: CreateDirectExchangeFailure): HttpErro
     case 'sigarra-unavailable':
       return toFreshnessHttpError(failure)
     case 'duplicate':
-      return new HttpError('duplicate-request', 'An identical direct exchange is already pending', 409)
+      return failure.createdByOtherStudent
+        ? new HttpError(
+            'duplicate-request-by-other-student',
+            'The other student already proposed this exchange; accept it in your received requests',
+            409,
+          )
+        : new HttpError('duplicate-request', 'An identical direct exchange is already pending', 409)
   }
 }
 
