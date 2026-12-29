@@ -2,12 +2,19 @@ import { MultipleOptions, Major, PickedCourses } from '../@types/index'
 import API from './backend'
 import { formatSchoolYear } from '../utils'
 import type { ActiveTerm } from '../@types'
-import { createVisitMarker, isVisitForTerm, parseStoredVisit } from './currentVisit'
+import { CURRENT_VISIT_KEY, createVisitMarker, isVisitForTerm, parseStoredVisit } from './currentVisit'
 import type { StoredVisit } from './currentVisit'
 
-const CURRENT_VISIT_KEY = 'niaefeup-tts.current-visit'
+let currentActiveTerm: ActiveTerm | null = null
+
+const setActiveTerm = (term: ActiveTerm | null) => {
+  currentActiveTerm = term
+}
 
 const getCurrentVisit = (): StoredVisit | null => parseStoredVisit(localStorage.getItem(CURRENT_VISIT_KEY))
+
+// A stale tab must not persist planner data after another tab moved the visit marker.
+const canPersistPlannerData = () => currentActiveTerm === null || isVisitForTerm(getCurrentVisit(), currentActiveTerm)
 
 const storeCurrentVisit = (term: ActiveTerm): boolean => {
   const storedVisit = getCurrentVisit()
@@ -26,11 +33,13 @@ const isStorageValid = (key: string) => {
 }
 
 const writeStorage = (key: string, value: any) => {
+  if (!canPersistPlannerData()) return
   localStorage.setItem(key, JSON.stringify(value))
   localStorage.setItem(key + '.fetch-date', JSON.stringify(new Date()))
 }
 
 const writeStorageInvalid = (key: string, INITIAL_VALUE?: any) => {
+  if (!canPersistPlannerData()) return
   localStorage.setItem(key, JSON.stringify(INITIAL_VALUE))
   localStorage.setItem(key + '.fetch-date', null)
 }
@@ -220,6 +229,7 @@ const StorageAPI = {
   getCourseFilteredTeachersStorage,
   getCurrentVisit,
   isVisitForTerm,
+  setActiveTerm,
   storeCurrentVisit,
   getShowExchangeAlertStorage,
   setShowExchangeAlertStorage,

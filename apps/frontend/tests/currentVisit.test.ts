@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { createVisitMarker, isVisitForTerm, parseStoredVisit } from '../src/api/currentVisit'
+import { createVisitMarker, isVisitForTerm, parseStoredVisit, visitMarkerTerm } from '../src/api/currentVisit'
 
 describe('current visit markers', () => {
   const term = { year: 2026, semester: 1 } as const
@@ -26,5 +26,12 @@ describe('current visit markers', () => {
 
   it('writes the normalized academic year label and string semester', () => {
     expect(createVisitMarker(term)).toEqual({ year: '2026/27', semester: '1' })
+  })
+
+  it('reads the active term back from current and legacy markers', () => {
+    expect(visitMarkerTerm(parseStoredVisit(JSON.stringify(createVisitMarker(term))))).toEqual(term)
+    expect(visitMarkerTerm({ year: '2025/25', semester: 2 })).toEqual({ year: 2025, semester: 2 })
+    expect(visitMarkerTerm({ year: '2025/26', semester: 3 })).toBeNull()
+    expect(visitMarkerTerm(null)).toBeNull()
   })
 })

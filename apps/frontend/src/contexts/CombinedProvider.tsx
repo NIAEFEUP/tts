@@ -52,6 +52,10 @@ const CombinedProvider = ({ children }: Props) => {
   const [tClassConflicts, setTClassConflicts] = useState<boolean>(false)
   const [hasSomeConflict, setHasSomeConflict] = useState<boolean>(false)
 
+  useEffect(() => {
+    StorageAPI.setActiveTerm(activeTerm)
+  }, [activeTerm?.year, activeTerm?.semester])
+
   // The active term comes from the backend (manual admin setting), so this
   // visit's storage invalidation runs once it loads. Compare against the term
   // captured at initialization: another tab may already have cleared storage
@@ -68,7 +72,7 @@ const CombinedProvider = ({ children }: Props) => {
     setCheckboxedCourses(StorageAPI.getPickedCoursesStorage())
     setMultipleOptionsState(StorageAPI.getMultipleOptionsStorage())
     setSelectedOptionState(StorageAPI.getSelectedOptionStorage())
-  }, [activeTerm])
+  }, [activeTerm?.year, activeTerm?.semester])
 
   const setMultipleOptions = (
     newMultipleOptions: MultipleOptions | ((prevMultipleOptions: MultipleOptions) => MultipleOptions),

@@ -1,5 +1,7 @@
 import type { ActiveTerm } from '../@types'
 
+export const CURRENT_VISIT_KEY = 'niaefeup-tts.current-visit'
+
 export type StoredVisit = {
   year?: unknown
   semester?: unknown
@@ -35,3 +37,11 @@ export const createVisitMarker = (term: ActiveTerm) => ({
   year: formatSchoolYear(term.year),
   semester: String(term.semester),
 })
+
+export const visitMarkerTerm = (visit: StoredVisit | null): ActiveTerm | null => {
+  const year = storedVisitYear(visit?.year)
+  const semester = Number(String(visit?.semester))
+
+  if (year === null || (semester !== 1 && semester !== 2)) return null
+  return { year, semester }
+}
