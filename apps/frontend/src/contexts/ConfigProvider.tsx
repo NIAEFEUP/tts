@@ -31,12 +31,16 @@ const ConfigProvider = ({ children }: Props) => {
     return () => window.removeEventListener('storage', handleStorage)
   }, [mutate])
 
+  const activeTerm = data?.activeTerm ?? null
+
   return (
     <ConfigContext.Provider
       value={{
-        activeTerm: data?.activeTerm ?? null,
+        activeTerm,
         isConfigLoading: isLoading || (data === undefined && !error),
-        configError: error ?? null,
+        // A failed background revalidation keeps the last valid term; only
+        // surface config errors when no active term has loaded yet.
+        configError: activeTerm ? null : (error ?? null),
         retryConfig: () => mutate(),
       }}
     >
