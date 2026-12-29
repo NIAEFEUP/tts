@@ -2,7 +2,6 @@ import { ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
 import { exchangeErrorToText } from '../../utils/error'
-import { getAcademicYear } from '../../utils'
 import { toCourseInfoWithClasses } from './occurrenceService'
 import exchangeService, { CreateExchangeBody } from './exchangeService'
 
@@ -134,7 +133,7 @@ const getReverseOffers = async ({
   }
 }
 
-const getExchangeMetadata = async (occurrenceId: number, year = getAcademicYear()): Promise<ExchangeMetadata> => {
+const getExchangeMetadata = async (occurrenceId: number, year: number): Promise<ExchangeMetadata> => {
   const { data, error } = await client.v1.occurrences({ id: occurrenceId })['exchange-metadata'].get({
     query: { year },
   })

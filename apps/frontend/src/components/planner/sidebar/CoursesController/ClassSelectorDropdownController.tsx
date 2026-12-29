@@ -207,7 +207,7 @@ const ClassSelectorDropdownController = ({
             <Tabs.Panels>
               <Tabs.Panel>
                 {/* Removed max-h-96 and overflow-y-auto to fix the double scrollbar issue - Added back for Popover migration */}
-                <div className="pt-2 w-full max-h-[50vh] overflow-y-auto">
+                <div className="pt-2 w-full max-h-[50dvh] overflow-y-auto">
                   {classesError && !course.classes ? (
                     <ClassLoadError onRetry={onRetry} />
                   ) : !course.classes || course.classes.length === 0 ? (
@@ -251,7 +251,7 @@ const ClassSelectorDropdownController = ({
                 </div>
               </Tabs.Panel>
               <Tabs.Panel>
-                <div className="pt-2 w-full max-h-[50vh] overflow-y-auto">
+                <div className="pt-2 w-full max-h-[50dvh] overflow-y-auto">
                   {teacherFilters.length === 0 ? (
                     <NoTeachersFound mobile={false} />
                   ) : (

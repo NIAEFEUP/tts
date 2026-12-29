@@ -1,7 +1,7 @@
 import useSWR from 'swr'
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import catalogService from '../api/services/catalogService'
-import { getAcademicYear } from '../utils'
+import ConfigContext from '../contexts/ConfigContext'
 import type { Major } from '../@types'
 
 /**
@@ -11,11 +11,12 @@ import type { Major } from '../@types'
  * catalog and never see a 401.
  */
 const useCourses = ({ enabled }: { enabled: boolean }) => {
-  const year = getAcademicYear()
+  const { activeTerm, isConfigLoading, configError, retryConfig } = useContext(ConfigContext)
+  const year = activeTerm?.year
 
   const { data, error, mutate, isValidating } = useSWR<Major[], Error>(
-    enabled ? ['v1/courses', year] : null,
-    () => catalogService.listCourses({ year }),
+    enabled && year !== undefined ? ['v1/courses', year] : null,
+    () => catalogService.listCourses({ year: year! }),
     {
       revalidateIfStale: false,
       revalidateOnFocus: false,
@@ -31,10 +32,10 @@ const useCourses = ({ enabled }: { enabled: boolean }) => {
 
   return {
     majors,
-    error: error ?? null,
-    loading: enabled && !data && !error,
-    isValidating,
-    retry: mutate,
+    error: error ?? configError ?? null,
+    loading: enabled && (isConfigLoading || (activeTerm !== null && !data && !error)),
+    isValidating: isValidating || (configError !== null && isConfigLoading),
+    retry: configError ? retryConfig : mutate,
   }
 }
 

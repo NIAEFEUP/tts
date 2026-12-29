@@ -1,9 +1,9 @@
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import useSWR from 'swr'
 import type { Student } from '../@types'
 import exchangeRequestService from '../api/services/exchangeRequestService'
 import occurrenceService from '../api/services/occurrenceService'
-import { getAcademicYear } from '../utils'
+import ConfigContext from '../contexts/ConfigContext'
 
 type Options = {
   includeStudents?: boolean
@@ -14,7 +14,9 @@ type Options = {
  * when requested, the enrolled student roster joined with those classes.
  */
 export default (occurrenceId?: number, year?: number, options?: Options) => {
-  const resolvedYear = year ?? getAcademicYear()
+  const { activeTerm, isConfigLoading, configError, retryConfig } = useContext(ConfigContext)
+  const usesConfigYear = year === undefined
+  const resolvedYear = year ?? activeTerm?.year
   const includeStudents = options?.includeStudents ?? false
 
   const {
@@ -24,12 +26,16 @@ export default (occurrenceId?: number, year?: number, options?: Options) => {
     isValidating,
     mutate,
   } = useSWR(
-    occurrenceId ? (['v1/occurrences', occurrenceId, 'exchange-metadata', resolvedYear] as const) : null,
+    occurrenceId && resolvedYear !== undefined
+      ? (['v1/occurrences', occurrenceId, 'exchange-metadata', resolvedYear] as const)
+      : null,
     ([, id, , requestYear]) => exchangeRequestService.getExchangeMetadata(id, requestYear),
   )
 
   const { data: rawStudents, isLoading: isLoadingStudents } = useSWR(
-    occurrenceId && includeStudents ? (['v1/occurrences', occurrenceId, 'students', resolvedYear] as const) : null,
+    occurrenceId && includeStudents && resolvedYear !== undefined
+      ? (['v1/occurrences', occurrenceId, 'students', resolvedYear] as const)
+      : null,
     ([, id, , requestYear]) => occurrenceService.getStudents(id, requestYear),
   )
 
@@ -45,12 +51,13 @@ export default (occurrenceId?: number, year?: number, options?: Options) => {
   }, [rawStudents, metadata?.classes])
 
   const data = useMemo(() => (metadata ? { ...metadata, students } : undefined), [metadata, students])
+  const waitingForConfig = usesConfigYear && Boolean(occurrenceId) && isConfigLoading
 
   return {
     data,
-    isLoading: isLoading || (includeStudents && isLoadingStudents),
-    isValidating,
-    error: metadataError,
-    refresh: mutate,
+    isLoading: isLoading || waitingForConfig || (includeStudents && isLoadingStudents),
+    isValidating: isValidating || (usesConfigYear && configError !== null && isConfigLoading),
+    error: metadataError ?? (usesConfigYear ? configError : null) ?? null,
+    refresh: usesConfigYear && configError ? retryConfig : mutate,
   }
 }

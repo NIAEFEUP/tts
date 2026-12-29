@@ -34,7 +34,7 @@ const Layout = ({ children, location, liquid, title, description, canonical, bre
         <FeedbackReport />
       </div>
 
-      <div className="min-h-screen flex flex-col">
+      <div className="min-h-dvh flex flex-col">
         <Header location={location} siteTitle="Time Table Selector" />
         <div className={classNames('grow', liquid ? 'sm:my-auto' : '')}>{children}</div>
       </div>

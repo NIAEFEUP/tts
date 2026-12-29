@@ -19,7 +19,7 @@ const ExchangeVerifyPage = () => {
   const { verified, expired, loading, exchange_id, cycle_id, error, mutate } = useExchangeVerify(token)
 
   return (
-    <div className="flex flex-col grow items-center justify-center min-h-screen mb-48">
+    <div className="flex flex-col grow items-center justify-center min-h-dvh mb-48">
       {loading ? (
         <div>
           <MoonLoader size={20} />
