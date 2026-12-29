@@ -85,7 +85,7 @@ const PreviewRequestForm = ({
 
     const completed = new Set(completedRequests)
     const pending = new Map(Array.from(requests.entries()).filter(([key]) => !completed.has(key)))
-    const submittedSnapshot = new Map(pending)
+    const submittedSnapshot = new Map(requests)
     const replace = hasDuplicate // If there's a duplicate, ask to replace it
 
     try {
