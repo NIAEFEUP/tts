@@ -100,7 +100,7 @@ export const AdminActiveTermSettings = () => {
     checkResult.total > 0 &&
     checkResult.withSchedule === checkResult.total &&
     checkResult.failed === 0
-  const canSave = currentScheduleCheck !== null
+  const canSave = checkResult !== undefined
 
   const handleCheckSchedules = async () => {
     if (!isYearValid || checkingSchedules) return
