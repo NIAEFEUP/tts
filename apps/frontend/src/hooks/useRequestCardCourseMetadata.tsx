@@ -14,7 +14,8 @@ type Options = {
  * when requested, the enrolled student roster joined with those classes.
  */
 export default (occurrenceId?: number, year?: number, options?: Options) => {
-  const { activeTerm } = useContext(ConfigContext)
+  const { activeTerm, isConfigLoading, configError, retryConfig } = useContext(ConfigContext)
+  const usesConfigYear = year === undefined
   const resolvedYear = year ?? activeTerm?.year
   const includeStudents = options?.includeStudents ?? false
 
@@ -49,12 +50,13 @@ export default (occurrenceId?: number, year?: number, options?: Options) => {
   }, [rawStudents, metadata?.classes])
 
   const data = useMemo(() => (metadata ? { ...metadata, students } : undefined), [metadata, students])
+  const waitingForConfig = usesConfigYear && Boolean(occurrenceId) && isConfigLoading
 
   return {
     data,
-    isLoading: isLoading || (includeStudents && isLoadingStudents),
-    isValidating,
-    error: metadataError,
-    refresh: mutate,
+    isLoading: isLoading || waitingForConfig || (includeStudents && isLoadingStudents),
+    isValidating: isValidating || (usesConfigYear && configError !== null && isConfigLoading),
+    error: metadataError ?? (usesConfigYear ? configError : null) ?? null,
+    refresh: usesConfigYear && configError ? retryConfig : mutate,
   }
 }
