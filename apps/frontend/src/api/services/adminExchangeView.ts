@@ -72,7 +72,7 @@ const readThroughCache = <T>(cache: Map<string, CacheEntry<T>>, key: string, loa
   return promise
 }
 
-const getOccurrence = (occurrenceId: number, occurrenceYear: number) => {
+export const getOccurrence = (occurrenceId: number, occurrenceYear: number) => {
   const key = `${occurrenceId}:${occurrenceYear}`
   return readThroughCache(occurrenceCache, key, () =>
     occurrenceService.getClasses(occurrenceId, occurrenceYear).catch(() => {

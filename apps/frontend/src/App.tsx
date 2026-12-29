@@ -3,6 +3,7 @@ import { Toaster } from './components/ui/new/toaster'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import './app.css'
 import CombinedProvider from './contexts/CombinedProvider'
+import ConfigProvider from './contexts/ConfigProvider'
 import healthService from './api/services/healthService'
 import {
   AboutPage,
@@ -130,56 +131,59 @@ const App = () => {
 
   return (
     <BrowserRouter>
-      <CombinedProvider>
-        <>
-          <SentryRoutes>
-            {pages.map((page, pageIdx) => (
+      <ConfigProvider>
+        <CombinedProvider>
+          <>
+            <SentryRoutes>
+              {pages.map((page, pageIdx) => (
+                <Route
+                  path={page.path}
+                  key={`page-${pageIdx}`}
+                  element={
+                    <Layout
+                      location={page.location}
+                      title={page.location}
+                      liquid={page.liquid}
+                      description={page.description}
+                      canonical={page.canonical}
+                      breadcrumbs={page.breadcrumbs}
+                    >
+                      <div>
+                        <page.element />
+                      </div>
+                    </Layout>
+                  }
+                />
+              ))}
               <Route
-                path={page.path}
-                key={`page-${pageIdx}`}
+                path="/exchange/verify/*"
+                key="exchange-verify-page"
                 element={
-                  <Layout
-                    location={page.location}
-                    title={page.location}
-                    liquid={page.liquid}
-                    description={page.description}
-                    canonical={page.canonical}
-                    breadcrumbs={page.breadcrumbs}
-                  >
+                  <Layout location="Exchange" title="Exchange" liquid={true}>
                     <div>
-                      <page.element />
+                      <ExchangeVerifyPage />
                     </div>
                   </Layout>
                 }
               />
-            ))}
-            <Route
-              path="/exchange/verify/*"
-              key="exchange-verify-page"
-              element={
-                <Layout location="Exchange" title="Exchange" liquid={true}>
-                  <div>
-                    <ExchangeVerifyPage />
-                  </div>
-                </Layout>
-              }
-            />
-            {redirects.map((redirect, redirectIdx) => (
-              <Route
-                path={redirect.from}
-                key={`redirect-${redirectIdx}`}
-                element={<Navigate replace to={redirect.to} />}
-              />
-            ))}
-            <Route path="admin" key="page-admin" element={<AdminPage page="pedidos" />} />
-            <Route path="admin/vacancies" key="page-admin-vacancies" element={<AdminPage page="vacancies" />} />
-            <Route path="admin/settings" key="page-admin-settings" element={<AdminPage page="settings" />} />
-            <Route path="admin/statistics" key="page-admin-statistics" element={<AdminPage page="statistics" />} />
-            <Route path="admin/users" key="page-admin-users" element={<AdminPage page="users" />} />
-          </SentryRoutes>
-          <Toaster />
-        </>
-      </CombinedProvider>
+              {redirects.map((redirect, redirectIdx) => (
+                <Route
+                  path={redirect.from}
+                  key={`redirect-${redirectIdx}`}
+                  element={<Navigate replace to={redirect.to} />}
+                />
+              ))}
+              <Route path="admin" key="page-admin" element={<AdminPage page="pedidos" />} />
+              <Route path="admin/vacancies" key="page-admin-vacancies" element={<AdminPage page="vacancies" />} />
+              <Route path="admin/settings" key="page-admin-settings" element={<AdminPage page="settings" />} />
+              <Route path="admin/config" key="page-admin-config" element={<AdminPage page="config" />} />
+              <Route path="admin/statistics" key="page-admin-statistics" element={<AdminPage page="statistics" />} />
+              <Route path="admin/users" key="page-admin-users" element={<AdminPage page="users" />} />
+            </SentryRoutes>
+            <Toaster />
+          </>
+        </CombinedProvider>
+      </ConfigProvider>
     </BrowserRouter>
   )
 }

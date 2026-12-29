@@ -383,6 +383,20 @@ describe('create direct exchange route', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'CANCELLED' })
   })
 
+  it('answers 409 duplicate-request-by-other-student when the other student already proposed the swap', async () => {
+    const creator = createApp()
+    const created = await postDirect(creator.post, directBody())
+    const offer = creator.store.get((created.body as { id: string }).id) as ExchangeRequest
+
+    const mirrored = directBody([BD_SWAP[1], { ...BD_SWAP[0], userId: TEST_USER.id }])
+    const { post, store } = createApp({ sessionUser: CLAIMER, offers: [offer], knownUsers: [TEST_USER] })
+    const { status, body } = await postDirect(post, mirrored, '?replace=true')
+
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'duplicate-request-by-other-student' })
+    expect(store.get(offer.id)).toMatchObject({ status: 'MATCHED' })
+  })
+
   const invalidBodies: [string, unknown][] = [
     ['zero items', directBody([])],
     ['a single item', directBody([BD_SWAP[0]])],

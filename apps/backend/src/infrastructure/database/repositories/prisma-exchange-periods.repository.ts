@@ -1,6 +1,7 @@
 import { and, or } from '@prisma/orm-postgres/orm-client'
 import { Temporal } from 'temporal-polyfill'
 
+import { DECIDABLE_ADMIN_STATES } from '@/domain/ports/admin-enrollment-request.repository'
 import type {
   CourseExchangePeriod,
   ExchangePeriodsRepository,
@@ -117,7 +118,12 @@ async function pendingRequestTimesBackedByPeriod(client: OrmClient, period: Peri
   const endsAt = Temporal.Instant.fromEpochMilliseconds(period.endsAt.epochMilliseconds)
 
   const pendingRequests = await client.orm.public.EnrollmentRequest.where((request) =>
-    and(request.status.eq('PENDING'), request.createdAt.gte(startsAt), request.createdAt.lte(endsAt)),
+    and(
+      request.status.eq('PENDING'),
+      request.adminState.in([...DECIDABLE_ADMIN_STATES]),
+      request.createdAt.gte(startsAt),
+      request.createdAt.lte(endsAt),
+    ),
   )
     .select('id', 'createdAt')
     .all()
@@ -130,6 +136,9 @@ async function pendingRequestTimesBackedByPeriod(client: OrmClient, period: Peri
       option.requestId.in(requestIds),
       option.occurrenceId.eq(period.occurrenceId),
       option.occurrenceYear.eq(period.occurrenceYear),
+      // A decision or cancellation frees the occurrence even while another
+      // option keeps the request pending.
+      option.adminState.eq('UNTREATED'),
     ),
   )
     .select('requestId')

@@ -522,6 +522,40 @@ enum AdminValidationState {
   AWAITING_INFORMATION
 }
 
+// Admin review state of an enrollment request. Separate from
+// AdminValidationState because a request is decided option by option. It tracks
+// progress, not the outcome: PARTIALLY_TREATED while some option still waits for
+// another admin, TREATED once every option was handled (the outcome then lives
+// in `status`).
+enum EnrollmentRequestAdminState {
+  UNTREATED
+  TREATED
+  REJECTED
+  AWAITING_INFORMATION
+  PARTIALLY_TREATED
+}
+
+// Decision of one request option. Only the states that make sense per option:
+// a request asks for several occurrences and each admin acts on theirs. The
+// student may withdraw an option only while it is UNTREATED.
+enum EnrollmentRequestOptionState {
+  UNTREATED
+  TREATED
+  REJECTED
+  CANCELLED
+}
+
+// Student-side lifecycle of an enrollment request. Separate from ExchangeStatus
+// because a request decided option by option can end PARTIALLY_ACCEPTED: some
+// occurrences accepted, others rejected.
+enum EnrollmentRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  PARTIALLY_ACCEPTED
+  CANCELLED
+}
+
 // Global access tier on User. Strict hierarchy — members are listed in
 // ascending order, so SQL ORDER BY role DESC and Prisma queries that
 // compare against `role` work as a ranking. USER is the default; ADMIN
@@ -719,10 +753,12 @@ model EnrollmentRequest {
   id        String   @id @default(uuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id])
-  // Student-side lifecycle: PENDING -> ACCEPTED when approved, PENDING ->
-  // CANCELLED when the student withdraws. Admin decisions live in adminState.
-  status    ExchangeStatus @default(PENDING)
-  adminState AdminValidationState @default(UNTREATED)
+  // Student-side lifecycle: PENDING -> ACCEPTED/REJECTED/PARTIALLY_ACCEPTED
+  // once every option is decided, or CANCELLED when the student withdraws a
+  // request whose options are all still waiting. Admin progress lives in
+  // adminState, which only says whether every option was handled.
+  status    EnrollmentRequestStatus @default(PENDING)
+  adminState EnrollmentRequestAdminState @default(UNTREATED)
   createdAt DateTime @default(now())
   updatedAt temporal.updatedAt()
 
@@ -748,8 +784,14 @@ model EnrollmentRequestOption {
 
   enrolling Boolean @default(true)
 
-  // Natural key — one option per occurrence per request.
+  // Each admin decides the options in their own occurrence scope, so the
+  // decision has to live on the option rather than on the request alone.
+  adminState EnrollmentRequestOptionState @default(UNTREATED)
+
+  // Natural key - one option per occurrence per request.
   @@id([requestId, occurrenceId, occurrenceYear])
+  // The admin list filters requests by occurrence scope through this column.
+  @@index([occurrenceId])
 }
 
 // ===========================================================================
@@ -796,15 +838,14 @@ model Setting {
 
 // The student's cross-device planner: which course units they've picked,
 // and for each of the (up to 10) timetable drafts, which class they chose
-// per picked course unit. Everything per-device (theme, language, locked
-// toggles, hidden lesson types, the "active draft" pointer, draft icons
-// and names) stays in localStorage.
+// per picked course unit. Per-device settings (theme, language) stay in
+// localStorage. Avatars are not stored: the FE generates them from the
+// schedule titles.
 //
-// `state` is a hash of the planner object tree (e.g. sha256 hex of the
-// canonical JSON) produced by the FE. Storing the hash (a short opaque
-// string) instead of the JSON keeps writes cheap, makes "no change" writes
-// true no-ops, and gives the FE a single token to merge on. The FE is the
-// one that canonicalizes and hashes — the BE is dumb storage.
+// `state` is the full planner state (schedule titles, options and picked
+// classes) as one string, in a format the FE chooses. The BE is dumb
+// storage: it saves the string as sent and never reads it. Every save
+// rewrites the row and bumps `updatedAt`, even when nothing changed.
 //
 // Last writer wins per row; cross-device conflict resolution is the
 // client's problem (compare `updatedAt` against the local last-write
@@ -817,7 +858,7 @@ model PlannerState {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   year          Int // e.g. 2025 = academic year 2025/26
 
-  state         String // hash of the planner state, owned by the FE
+  state         String // planner state (titles and options), owned by the FE
   updatedAt     temporal.updatedAt()
 
   @@id([userId, year])

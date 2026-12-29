@@ -26,17 +26,19 @@ export const StudentEnrollments = () => {
     <>
       {loading && <BarLoader className="w-full" />}
 
-      {/* Fixed copy: the legacy fetcher's error.message is a raw HTTP status and body, unlike adminService's readable messages */}
-      {error && <AdminErrorBanner message="Erro ao carregar as inscrições." onRetry={mutate} retrying={isValidating} />}
-
-      {!loading && !error && (!enrollments || enrollments.length === 0) && (
-        <h2>Nenhuma inscrição encontrada de momento</h2>
+      {error && (
+        <AdminErrorBanner
+          message={error.message || 'Erro ao carregar os pedidos.'}
+          onRetry={mutate}
+          retrying={isValidating}
+        />
       )}
 
-      {!loading &&
-        enrollments?.map((enrollment) => (
-          <StudentEnrollmentCard key={`student-enrollment-${enrollment.id}`} enrollment={enrollment} />
-        ))}
+      {!loading && !error && enrollments?.length === 0 && <h2>Nenhuma inscrição encontrada de momento</h2>}
+
+      {enrollments?.map((enrollment) => (
+        <StudentEnrollmentCard key={`student-enrollment-${enrollment.id}`} enrollment={enrollment} />
+      ))}
     </>
   )
 }

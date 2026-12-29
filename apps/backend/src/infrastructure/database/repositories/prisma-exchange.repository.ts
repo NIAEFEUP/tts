@@ -819,7 +819,9 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
           )
           const requests = [...requestsById.values()]
           const ownsAll = requests.every((request) => request.creatorId === input.creatorId)
-          if (!input.replace || !ownsAll) return { kind: 'duplicate' }
+          if (!input.replace || !ownsAll) {
+            return { kind: 'duplicate', createdByOtherStudent: !ownsAll }
+          }
 
           // Lock the duplicate offers first, in the same order as accept,
           // cancel, withdraw and revalidate: request row, then cycle. Locking
@@ -830,7 +832,7 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
               .forNoKeyUpdate()
               .select('id')
               .first()
-            if (!locked) return { kind: 'duplicate' }
+            if (!locked) return { kind: 'duplicate', createdByOtherStudent: false }
           }
 
           // Re-read every duplicate cycle under those locks: an acceptance
@@ -842,7 +844,9 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
               .forNoKeyUpdate()
               .select('id', 'status', 'adminState')
               .first()
-            if (!locked || locked.status !== 'PENDING' || locked.adminState === 'TREATED') return { kind: 'duplicate' }
+            if (!locked || locked.status !== 'PENDING' || locked.adminState === 'TREATED') {
+              return { kind: 'duplicate', createdByOtherStudent: false }
+            }
             lockedCycles.push(locked)
           }
 

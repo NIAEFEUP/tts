@@ -9,7 +9,7 @@ type Props = {
   subject?: string
   message?: string
   requestType?: AdminRequestType
-  onClick: () => Promise<void>
+  onClick?: () => Promise<void>
 }
 
 /**

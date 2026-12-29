@@ -1,18 +1,10 @@
 import { t } from 'elysia'
 
+import { ADMIN_ENROLLMENT_REQUEST_STATES } from '@/domain/ports/admin-enrollment-request.repository'
 import type { EnrollmentRequestAdminState } from '@/domain/ports/enrollment-request.repository'
 import { HttpError } from '@/interface/errors/errors'
 
-export const adminStateSchema = t.Union([
-  t.Literal('UNTREATED'),
-  t.Literal('TREATED'),
-  t.Literal('REJECTED'),
-  t.Literal('AWAITING_INFORMATION'),
-])
-
-// The valid admin states come from the union above, so there is one list. The
-// annotation makes the compiler check each literal against the domain union.
-const ADMIN_STATES: readonly EnrollmentRequestAdminState[] = adminStateSchema.anyOf.map((literal) => literal.const)
+const ADMIN_STATES = ADMIN_ENROLLMENT_REQUEST_STATES
 
 function isAdminState(value: string): value is EnrollmentRequestAdminState {
   return (ADMIN_STATES as readonly string[]).includes(value)

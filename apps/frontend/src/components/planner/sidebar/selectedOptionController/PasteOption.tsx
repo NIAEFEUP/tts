@@ -5,7 +5,9 @@ import fillOptions from './fillOptions'
 import { Tooltip } from '../../../ui/new/tooltip'
 import { ImportedCourses, CourseOption, CourseInfo } from '../../../../@types'
 import occurrenceService from '../../../../api/services/occurrenceService'
+import StorageAPI from '../../../../api/storage'
 import CourseContext from '../../../../contexts/CourseContext'
+import ConfigContext from '../../../../contexts/ConfigContext'
 import MultipleOptionsContext from '../../../../contexts/MultipleOptionsContext'
 import { convertCourseInfoToCourseOption } from '../../../../utils'
 import { Button } from '../../../ui/new/button'
@@ -16,6 +18,7 @@ import { Menu } from '../../../ui/new/menu'
 const PasteOption = () => {
   const { multipleOptions, setMultipleOptions, selectedOption } = useContext(MultipleOptionsContext)
   const { pickedCourses, setPickedCourses, setCheckboxedCourses } = useContext(CourseContext)
+  const { activeTerm } = useContext(ConfigContext)
 
   const [isClipboardSupported, setIsClipboardSupported] = useState(false)
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
@@ -29,7 +32,9 @@ const PasteOption = () => {
     }
   }, [])
 
-  const importSchedule = async (value) => {
+  const importSchedule = async (value, termGeneration = StorageAPI.getTermGeneration()) => {
+    if (StorageAPI.getTermGeneration() !== termGeneration) return
+
     const url = value
     const decoded_url = Buffer.from(url, 'base64').toString()
     const isImporteFromClipboard: boolean = value
@@ -72,12 +77,21 @@ const PasteOption = () => {
     })
 
     if (uncheckedCoursesIds.length > 0) {
+      if (!activeTerm) {
+        toast({
+          title: 'Erro ao colar a opção',
+          description: 'Ainda não foi possível determinar o semestre ativo.',
+          duration: 3000,
+        })
+        return
+      }
+
       let courses: CourseInfo[]
       try {
         courses = (
           await Promise.all(
             uncheckedCoursesIds.map(async (course_unit_id) => {
-              return await occurrenceService.getClasses(Number(course_unit_id))
+              return await occurrenceService.getClasses(Number(course_unit_id), activeTerm.year)
             }),
           )
         ).flat()
@@ -90,6 +104,8 @@ const PasteOption = () => {
         })
         return
       }
+
+      if (StorageAPI.getTermGeneration() !== termGeneration) return
 
       setPickedCourses((current) =>
         current.concat(courses.filter((course) => !current.some((c) => c.id === course.id))),
@@ -150,8 +166,9 @@ const PasteOption = () => {
               square
               size="sm"
               onClick={async () => {
+                const termGeneration = StorageAPI.getTermGeneration()
                 const value = await navigator.clipboard.readText()
-                importSchedule(value)
+                importSchedule(value, termGeneration)
               }}
               className="bg-primary hover:bg-primary/90"
             >

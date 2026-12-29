@@ -2,6 +2,7 @@ import { Elysia, status, t } from 'elysia'
 
 import { createCreateEnrollmentRequest } from '@/application/use-cases/enrollment-requests/create-enrollment-request'
 import type { CreateEnrollmentRequestFailure } from '@/application/use-cases/enrollment-requests/create-enrollment-request'
+import { createCancelEnrollmentRequestOption } from '@/application/use-cases/enrollment-requests/cancel-enrollment-request-option'
 import { createGetEnrollmentRequest } from '@/application/use-cases/enrollment-requests/get-enrollment-request'
 import { createWithdrawEnrollmentRequest } from '@/application/use-cases/enrollment-requests/withdraw-enrollment-request'
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
@@ -184,6 +185,12 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
               'Only pending enrollment requests can be withdrawn',
               409,
             )
+          case 'partially-decided':
+            throw new HttpError(
+              'enrollment-request-partially-decided',
+              'Some options were already decided; cancel the remaining options one by one',
+              409,
+            )
         }
       },
       {
@@ -200,5 +207,64 @@ export const enrollmentRequestRoutes = ({ sessions }: EnrollmentRequestRoutesDep
           summary: 'Withdraw an enrollment request',
           operationId: 'withdrawEnrollmentRequest',
         }),
+      },
+    )
+    // DELETE /v1/enrollment-requests/:id/options/:occurrenceId/:occurrenceYear
+    .delete(
+      '/:id/options/:occurrenceId/:occurrenceYear',
+      async ({ user, repositories, params }) => {
+        if (!user) throw httpError.unauthorized()
+
+        const cancelEnrollmentRequestOption = createCancelEnrollmentRequestOption({
+          enrollmentRequests: repositories.enrollmentRequestRepository,
+        })
+        const result = await cancelEnrollmentRequestOption(
+          user.id,
+          params.id,
+          params.occurrenceId,
+          params.occurrenceYear,
+        )
+
+        switch (result.kind) {
+          case 'ok':
+            return toEnrollmentRequestResponse(result.request)
+          case 'not-found':
+            throw new HttpError('enrollment-request-not-found', `Enrollment request ${params.id} not found`, 404)
+          case 'forbidden':
+            throw httpError.forbidden()
+          case 'option-not-found':
+            throw new HttpError(
+              'enrollment-option-not-found',
+              `Enrollment request ${params.id} has no option for occurrence ${params.occurrenceId} in ${params.occurrenceYear}`,
+              404,
+            )
+          case 'option-already-decided':
+            throw new HttpError(
+              'enrollment-option-already-decided',
+              'Only options still waiting for a decision can be cancelled',
+              409,
+            )
+          case 'not-pending':
+            throw new HttpError(
+              'enrollment-request-not-pending',
+              'Only pending enrollment requests can be changed',
+              409,
+            )
+        }
+      },
+      {
+        params: t.Object({
+          id: t.String({ minLength: 1 }),
+          occurrenceId: t.Integer(),
+          occurrenceYear: t.Integer(),
+        }),
+        response: {
+          200: enrollmentRequestSchema,
+          401: 'ApiError',
+          403: 'ApiError',
+          404: 'ApiError',
+          409: 'ApiError',
+        },
+        detail: { tags: ['enrollment-requests'], summary: 'Cancel one option of my enrollment request' },
       },
     )

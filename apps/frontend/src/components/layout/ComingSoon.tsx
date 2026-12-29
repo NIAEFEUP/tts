@@ -1,6 +1,6 @@
 export const ComingSoon = () => {
   return (
-    <div className="flex min-h-[80vh] w-full flex-col items-center justify-center">
+    <div className="flex min-h-[80svh] w-full flex-col items-center justify-center">
       <h1 className="mb-16 text-center font-headings text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
         Coming soon
       </h1>

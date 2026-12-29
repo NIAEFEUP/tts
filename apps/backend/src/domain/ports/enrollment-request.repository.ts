@@ -4,11 +4,26 @@
 
 import type { CourseUnitSemester } from './course-unit.repository'
 
-/** Lifecycle of a request. `CANCELLED` means the student withdrew it. */
-export type EnrollmentRequestStatus = 'PENDING' | 'ACCEPTED' | 'CANCELLED'
+/** Lifecycle of a request. `CANCELLED` means the student withdrew every option. */
+export type EnrollmentRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'PARTIALLY_ACCEPTED' | 'CANCELLED'
 
-/** Admin review state, mirroring `AdminValidationState` in the contract. */
-export type EnrollmentRequestAdminState = 'UNTREATED' | 'TREATED' | 'REJECTED' | 'AWAITING_INFORMATION'
+/**
+ * Admin progress on a request. `PARTIALLY_TREATED` means some options are still
+ * waiting for their admin; `TREATED` means every option was handled, whichever
+ * way. The outcome of the request lives in `status`.
+ */
+export type EnrollmentRequestAdminState =
+  | 'UNTREATED'
+  | 'TREATED'
+  | 'REJECTED'
+  | 'AWAITING_INFORMATION'
+  | 'PARTIALLY_TREATED'
+
+/**
+ * Decision of a single option, mirroring `EnrollmentRequestOptionState`.
+ * `CANCELLED` is set by the student and only for an `UNTREATED` option.
+ */
+export type EnrollmentRequestOptionAdminState = 'UNTREATED' | 'TREATED' | 'REJECTED' | 'CANCELLED'
 
 /**
  * One option of a request, enriched with the occurrence and course-unit data
@@ -29,6 +44,8 @@ export type EnrollmentRequestOption = {
   }
   /** `true` = enroll in the occurrence, `false` = drop it. */
   enrolling: boolean
+  /** How the admin responsible for this occurrence decided the option. */
+  adminState: EnrollmentRequestOptionAdminState
 }
 
 /** A request as returned by the API, independent of transport formatting. */
@@ -48,6 +65,22 @@ export type NewEnrollmentRequestOption = {
   occurrenceYear: number
   enrolling: boolean
 }
+
+/** Natural key of one option: an occurrence is the `(id, year)` pair. */
+export type EnrollmentRequestOptionKey = {
+  occurrenceId: number
+  occurrenceYear: number
+}
+
+/** Result of withdrawing a whole request. */
+export type WithdrawEnrollmentRequestOutcome = 'withdrawn' | 'not-pending' | 'partially-decided'
+
+/** Result of withdrawing one option. */
+export type CancelEnrollmentRequestOptionOutcome =
+  | { kind: 'cancelled'; request: EnrollmentRequest }
+  | { kind: 'not-found' }
+  | { kind: 'not-pending' }
+  | { kind: 'already-decided' }
 
 /**
  * Result of a create attempt. `duplicate` means an active (non-cancelled)
@@ -74,9 +107,18 @@ export type EnrollmentRequestRepository = {
   create(input: { userId: string; options: NewEnrollmentRequestOption[] }): Promise<CreateEnrollmentRequestOutcome>
 
   /**
-   * Moves a `PENDING` request to `CANCELLED`. Returns `false` when the request
-   * was not pending anymore (or no longer exists), so the caller can answer a
-   * conflict instead of pretending the withdrawal succeeded.
+   * Withdraws a whole request, but only while every option is still
+   * `UNTREATED`. `partially-decided` means an admin already handled an option;
+   * the student must then cancel the remaining options one by one. A successful
+   * withdrawal marks every option `CANCELLED` and the request `CANCELLED`.
    */
-  withdraw(id: string): Promise<boolean>
+  withdraw(id: string): Promise<WithdrawEnrollmentRequestOutcome>
+
+  /**
+   * Withdraws one option of a `PENDING` request. Only an `UNTREATED` option can
+   * be cancelled: `already-decided` means an admin already acted on it (or
+   * another call cancelled it first). No enrollment is touched, because a
+   * waiting option never wrote one.
+   */
+  cancelOption(id: string, option: EnrollmentRequestOptionKey): Promise<CancelEnrollmentRequestOptionOutcome>
 }

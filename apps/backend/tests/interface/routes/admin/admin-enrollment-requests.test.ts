@@ -139,9 +139,22 @@ describe('admin enrollment requests routes', () => {
 
       // A request that touches two occurrences only shows the options inside my scope.
       const mixedRow = (
-        body as { requests: Array<{ id: string; options: Array<{ occurrence: { id: number } }> }> }
+        body as {
+          requests: Array<{
+            id: string
+            options: Array<{ occurrence: { id: number } }>
+            canDecide: boolean
+          }>
+        }
       ).requests.find((row) => row.id === 'req-mixed')
       expect(mixedRow?.options.map((option) => option.occurrence.id)).toEqual([IN_SCOPE.id])
+      // My option still waits, so I can decide my part even though the request
+      // also touches another admin's scope.
+      expect(mixedRow?.canDecide).toBe(true)
+      expect(
+        (body as { requests: Array<{ id: string; canDecide: boolean }> }).requests.find((row) => row.id === 'req-in')
+          ?.canDecide,
+      ).toBe(true)
     })
 
     it('returns an empty page when I have no scope', async () => {
@@ -419,10 +432,10 @@ describe('admin enrollment requests routes', () => {
       expect(errorCode(result.body)).toBe('occurrence-has-no-classes')
       expect(adminEnrollments).toEqual([])
 
-      // The request is still pending, so it can be rejected.
+      // The request is untouched, so it can still be rejected.
       const rejected = await request('POST', reject('req-no-classes'))
       expect(rejected.status).toBe(200)
-      expect(rejected.body).toMatchObject({ status: 'PENDING', adminState: 'REJECTED' })
+      expect(rejected.body).toMatchObject({ status: 'REJECTED', adminState: 'TREATED' })
     })
 
     it('accepts a drop request even when the occurrence has no classes', async () => {
@@ -462,7 +475,7 @@ describe('admin enrollment requests routes', () => {
   })
 
   describe('POST reject', () => {
-    it('rejects a pending request without changing its status or the enrollments', async () => {
+    it('rejects every waiting option, closing the request when nothing is left', async () => {
       const pending = makeRequest({
         id: 'req-reject',
         userId: STUDENT,
@@ -473,7 +486,9 @@ describe('admin enrollment requests routes', () => {
 
       const result = await request('POST', reject('req-reject'))
       expect(result.status).toBe(200)
-      expect(result.body).toMatchObject({ id: 'req-reject', status: 'PENDING', adminState: 'REJECTED' })
+      // Every option was handled, so adminState is TREATED; the outcome is in
+      // `status`. Enrollments are untouched.
+      expect(result.body).toMatchObject({ id: 'req-reject', status: 'REJECTED', adminState: 'TREATED' })
       expect(adminEnrollments).toEqual([enroll(STUDENT, { id: 587178, year: 2024 }, 0)])
     })
 
@@ -489,7 +504,7 @@ describe('admin enrollment requests routes', () => {
       const rejected = await request('POST', reject('req-final'))
       expect(rejected.status).toBe(200)
 
-      // `status` is still PENDING here, so only the admin state can stop this.
+      // The request is no longer PENDING once every option was decided.
       const accepted = await request('POST', accept('req-final'))
       expect(accepted.status).toBe(409)
       expect(errorCode(accepted.body)).toBe('enrollment-request-not-pending')
@@ -502,45 +517,64 @@ describe('admin enrollment requests routes', () => {
   })
 
   describe('scope on decisions', () => {
-    const mixed = makeRequest({
-      id: 'req-mixed',
-      userId: STUDENT,
-      options: [
-        occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true),
-        occurrenceOption(OUT_OF_SCOPE.id, OUT_OF_SCOPE.year, false),
-      ],
+    const mixed = () =>
+      makeRequest({
+        id: 'req-mixed',
+        userId: STUDENT,
+        options: [
+          occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true),
+          occurrenceOption(OUT_OF_SCOPE.id, OUT_OF_SCOPE.year, false),
+        ],
+      })
+
+    it('accepts only my option, leaves the other one waiting, and enrolls only mine', async () => {
+      const adminEnrollments: FakeEnrollment[] = []
+      const { request } = createEnrollmentRequestsApp({
+        requests: [mixed()],
+        role: 'ADMIN',
+        occurrenceScopes: { [TEST_USER.id]: [IN_SCOPE] },
+        adminEnrollments,
+      })
+
+      const result = await request('POST', accept('req-mixed'))
+      expect(result.status).toBe(200)
+      expect(result.body).toMatchObject({ id: 'req-mixed', status: 'PENDING', adminState: 'PARTIALLY_TREATED' })
+      expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+        expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'TREATED' }),
+      ])
+      expect(adminEnrollments).toEqual([enroll(STUDENT, IN_SCOPE, 0)])
+
+      // Nothing of mine is left, so a second decision is a conflict.
+      const again = await request('POST', accept('req-mixed'))
+      expect(again.status).toBe(409)
+      expect(errorCode(again.body)).toBe('enrollment-request-not-pending')
+    })
+
+    it('rejects only my option and leaves the other one waiting', async () => {
+      const adminEnrollments = [enroll(STUDENT, OUT_OF_SCOPE, 0)]
+      const { request } = createEnrollmentRequestsApp({
+        requests: [mixed()],
+        role: 'ADMIN',
+        occurrenceScopes: { [TEST_USER.id]: [IN_SCOPE] },
+        adminEnrollments,
+      })
+
+      const result = await request('POST', reject('req-mixed'))
+      expect(result.status).toBe(200)
+      expect(result.body).toMatchObject({ id: 'req-mixed', status: 'PENDING', adminState: 'PARTIALLY_TREATED' })
+      expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+        expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'REJECTED' }),
+      ])
+      expect(adminEnrollments).toEqual([enroll(STUDENT, OUT_OF_SCOPE, 0)])
     })
 
     for (const [name, path] of [
       ['accept', accept('req-mixed')],
       ['reject', reject('req-mixed')],
     ] as const) {
-      it(`answers 403 to ${name} when one option is in scope and another is not, and changes nothing`, async () => {
-        const adminEnrollments = [enroll(STUDENT, OUT_OF_SCOPE, 0)]
-        const { request } = createEnrollmentRequestsApp({
-          requests: [mixed],
-          role: 'ADMIN',
-          occurrenceScopes: { [TEST_USER.id]: [IN_SCOPE] },
-          adminEnrollments,
-        })
-
-        const result = await request('POST', path)
-        expect(result.status).toBe(403)
-        expect(result.body).toEqual(FORBIDDEN_BODY)
-        expect(adminEnrollments).toEqual([enroll(STUDENT, OUT_OF_SCOPE, 0)])
-
-        // Still untouched: pending and untreated.
-        const listed = await request('GET', LIST)
-        expect((listed.body as { requests: unknown[] }).requests[0]).toMatchObject({
-          id: 'req-mixed',
-          status: 'PENDING',
-          adminState: 'UNTREATED',
-        })
-      })
-
       it(`answers 403 to ${name} when I have no scope at all`, async () => {
         const { request } = createEnrollmentRequestsApp({
-          requests: [mixed],
+          requests: [mixed()],
           role: 'ADMIN',
           occurrenceScopes: {},
         })
@@ -550,6 +584,67 @@ describe('admin enrollment requests routes', () => {
         expect(result.body).toEqual(FORBIDDEN_BODY)
       })
     }
+
+    it('lets a SUPERUSER decide every option even without a scope', async () => {
+      const adminEnrollments: FakeEnrollment[] = []
+      const { request } = createEnrollmentRequestsApp({
+        requests: [mixed()],
+        role: 'SUPERUSER',
+        occurrenceScopes: {},
+        adminEnrollments,
+      })
+
+      const result = await request('POST', accept('req-mixed'))
+      expect(result.status).toBe(200)
+      expect(result.body).toMatchObject({ id: 'req-mixed', status: 'ACCEPTED', adminState: 'TREATED' })
+      // A SUPERUSER gets every option, including the drop outside any scope.
+      expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+        expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'TREATED' }),
+        expect.objectContaining({
+          occurrence: expect.objectContaining({ id: OUT_OF_SCOPE.id }),
+          adminState: 'TREATED',
+        }),
+      ])
+      // The second option is a drop, so it removes rather than adds.
+      expect(adminEnrollments).toEqual([enroll(STUDENT, IN_SCOPE, 0)])
+    })
+
+    it('closes a request as PARTIALLY_ACCEPTED when one option was accepted and another rejected', async () => {
+      const partially = makeRequest({
+        id: 'req-mixed-final',
+        userId: STUDENT,
+        options: [
+          occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true, 'TREATED'),
+          occurrenceOption(OUT_OF_SCOPE.id, OUT_OF_SCOPE.year, false),
+        ],
+      })
+      const { request } = createEnrollmentRequestsApp({
+        requests: [partially],
+        role: 'SUPERUSER',
+        occurrenceScopes: {},
+      })
+
+      const result = await request('POST', reject('req-mixed-final'))
+      expect(result.status).toBe(200)
+      // Every option was handled, so adminState is TREATED; the mixed outcome
+      // is explicit in the status instead of pretending the request is pending.
+      expect(result.body).toMatchObject({
+        id: 'req-mixed-final',
+        status: 'PARTIALLY_ACCEPTED',
+        adminState: 'TREATED',
+      })
+      expect((result.body as { options: Array<{ occurrence: { id: number }; adminState: string }> }).options).toEqual([
+        expect.objectContaining({ occurrence: expect.objectContaining({ id: IN_SCOPE.id }), adminState: 'TREATED' }),
+        expect.objectContaining({
+          occurrence: expect.objectContaining({ id: OUT_OF_SCOPE.id }),
+          adminState: 'REJECTED',
+        }),
+      ])
+
+      const again = await request('POST', accept('req-mixed-final'))
+      expect(again.status).toBe(409)
+      expect(errorCode(again.body)).toBe('enrollment-request-not-pending')
+    })
 
     for (const [name, path] of [
       ['accept', accept('req-out-decided')],
@@ -575,7 +670,7 @@ describe('admin enrollment requests routes', () => {
     }
 
     it('answers 404 for an unknown request even without scope', async () => {
-      const { request } = createEnrollmentRequestsApp({ requests: [mixed], role: 'ADMIN', occurrenceScopes: {} })
+      const { request } = createEnrollmentRequestsApp({ requests: [mixed()], role: 'ADMIN', occurrenceScopes: {} })
 
       const result = await request('POST', accept('missing'))
       expect(result.status).toBe(404)
