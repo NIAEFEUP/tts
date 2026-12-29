@@ -80,7 +80,14 @@ export const CreateRequestCard = ({
       return
     }
 
-    const selectionKey = `${currentStudent.mecNumber}:${currentStudent.classInfo?.id ?? 'none'}:${issuerOriginClassName ?? ''}`
+    const selectionKey = JSON.stringify([
+      currentStudent.mecNumber,
+      currentStudent.name,
+      currentStudent.classInfo?.id ?? null,
+      currentStudent.classInfo?.name ?? null,
+      currentStudent.classInfo?.slots ?? null,
+      issuerOriginClassName,
+    ])
     if (appliedSelectionRef.current === selectionKey) return
     appliedSelectionRef.current = selectionKey
 
@@ -102,7 +109,7 @@ export const CreateRequestCard = ({
     setIssuerOriginClass(findClassInfoByName(originClassName))
 
     const request = requests.get(courseInfo.id)
-    if (request) {
+    if (request && !selectedDestinationStudent) {
       const destinationClass = findClassInfoByName(request.classNameRequesterGoesTo)
       setSelectedDestinationClass(destinationClass)
     }
@@ -160,22 +167,28 @@ export const CreateRequestCard = ({
   const exchangeableStudents = filterExchangeableStudents(requestMetadata?.students ?? [], issuerOriginClassName)
 
   const togglePreview = (destinationClass: ClassInfo, slots: SlotInfo[]) => {
-    setBeforePreviewClass(exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id))
-    const newExchangeSchedule = exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id)
+    setBeforePreviewClass(
+      (previous) => previous ?? exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id),
+    )
+    setExchangeSchedule((previousSchedule) => {
+      const newExchangeSchedule = previousSchedule.filter(
+        (scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id,
+      )
 
-    for (const slot of slots) {
-      newExchangeSchedule.push({
-        courseInfo: courseInfo,
-        classInfo: {
-          id: destinationClass.id,
-          name: destinationClass.name,
-          slots: [slot],
-          filteredTeachers: [],
-        },
-      })
-    }
+      for (const slot of slots) {
+        newExchangeSchedule.push({
+          courseInfo: courseInfo,
+          classInfo: {
+            id: destinationClass.id,
+            name: destinationClass.name,
+            slots: [slot],
+            filteredTeachers: [],
+          },
+        })
+      }
 
-    setExchangeSchedule(newExchangeSchedule)
+      return newExchangeSchedule
+    })
   }
 
   return (
