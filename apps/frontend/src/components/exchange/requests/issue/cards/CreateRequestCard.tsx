@@ -57,9 +57,12 @@ export const CreateRequestCard = ({
 
     if (!selectedDestinationStudent) return
     if (filterExchangeableStudents([selectedDestinationStudent], issuerOriginClassName).length === 0) {
-      const updated = new Map(requests)
-      updated.delete(courseInfo.id)
-      setRequests(updated)
+      setRequests((previous) => {
+        if (!previous.has(courseInfo.id)) return previous
+        const updated = new Map(previous)
+        updated.delete(courseInfo.id)
+        return updated
+      })
       setSelectedDestinationStudent(null)
       return
     }
@@ -100,11 +103,12 @@ export const CreateRequestCard = ({
   }
 
   const excludeClass = () => {
-    if (requests.get(courseInfo.id)) {
-      const newRequests = new Map(requests)
-      newRequests.delete(courseInfo.id)
-      setRequests(newRequests)
-    }
+    setRequests((previous) => {
+      if (!previous.has(courseInfo.id)) return previous
+      const updated = new Map(previous)
+      updated.delete(courseInfo.id)
+      return updated
+    })
 
     const newExchangeSchedule = exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id)
     newExchangeSchedule.push(
@@ -128,8 +132,11 @@ export const CreateRequestCard = ({
       other_student: selectedDestinationStudent,
     }
 
-    requests.set(courseInfo.id, currentRequest)
-    setRequests(new Map(requests))
+    setRequests((previous) => {
+      const updated = new Map(previous)
+      updated.set(courseInfo.id, currentRequest)
+      return updated
+    })
   }
 
   const exchangeableStudents = filterExchangeableStudents(requestMetadata?.students ?? [], issuerOriginClassName)
@@ -242,15 +249,22 @@ export const CreateRequestCard = ({
                           key={'dropdown-student-' + student.mecNumber}
                           className="w-full"
                           onSelect={() => {
-                            const request = requests.get(courseInfo.id)
-                            if (request) {
-                              request.other_student = student
-                              if (student.classInfo) {
-                                request.classNameRequesterGoesTo = student.classInfo.name
-                                request.toClassId = student.classInfo.id
-                              }
-                              setRequests(new Map(requests))
-                            }
+                            setRequests((previous) => {
+                              const request = previous.get(courseInfo.id)
+                              if (!request) return previous
+                              const updated = new Map(previous)
+                              updated.set(courseInfo.id, {
+                                ...request,
+                                other_student: student,
+                                ...(student.classInfo
+                                  ? {
+                                      classNameRequesterGoesTo: student.classInfo.name,
+                                      toClassId: student.classInfo.id,
+                                    }
+                                  : {}),
+                              })
+                              return updated
+                            })
 
                             setSelectedDestinationStudent(student)
                             setStudentDropdownOpen(false)
