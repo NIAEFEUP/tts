@@ -173,7 +173,7 @@ export type NewDirectExchange = {
 export type CreateDirectExchangeOutcome =
   | { kind: 'created'; offer: ExchangeRequest }
   /** A pending direct exchange with exactly the same moves already involves the creator. */
-  | { kind: 'duplicate' }
+  | { kind: 'duplicate'; createdByOtherStudent: boolean }
 
 /** A creator editing the justification of their `URGENT` offer. */
 export type UpdateOfferMessageRequest = {

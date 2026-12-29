@@ -1,50 +1,52 @@
 import { ClassInfo, CourseInfo, CreateRequestData } from '../../@types'
-import api from '../backend'
 import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
 import { exchangeErrorToText } from '../../utils/error'
 import { getAcademicYear } from '../../utils'
 import { toCourseInfoWithClasses } from './occurrenceService'
+import exchangeService, { CreateExchangeBody } from './exchangeService'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   for (const request of requests) {
-    if (!request.other_student) return false
+    if (request.other_student) return true
   }
 
-  return true
+  return false
 }
 
 const submitExchangeRequest = async (
   requests: Map<number, CreateRequestData>,
   urgentMessage: string = '',
   replace: boolean = false,
-) => {
-  const formData = new FormData()
-
-  for (const request of requests.values()) {
-    formData.append('exchangeChoices[]', JSON.stringify(request))
+  completed: Set<number> = new Set(),
+): Promise<void> => {
+  const entries = Array.from(requests.entries())
+  if (entries.length === 0) {
+    throw new Error('Seleciona pelo menos uma unidade curricular para submeter a troca.')
   }
 
-  if (urgentMessage !== '') formData.append('urgentMessage', urgentMessage)
+  const moves = entries.map(([key, request]) => {
+    const { occurrenceId, occurrenceYear, fromClassId, toClassId } = request
+    if (
+      !Number.isInteger(occurrenceId) ||
+      !Number.isInteger(occurrenceYear) ||
+      !Number.isInteger(fromClassId) ||
+      !Number.isInteger(toClassId)
+    ) {
+      throw new Error('Seleciona a turma de origem e a turma de destino em todas as unidades curriculares.')
+    }
 
-  formData.append('replace', replace.toString())
+    return [key, { occurrenceId, occurrenceYear, fromClassId, toClassId }] as const
+  })
 
-  try {
-    const res = await fetch(
-      `${api.BACKEND_URL}/exchange/${isDirectExchange(requests.values()) ? 'direct/' : 'marketplace/'}`,
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'X-CSRFToken': api.getCSRFToken(),
-        },
-        body: formData,
-      },
-    )
-    return res
-  } catch (error) {
-    console.error(error)
-    throw new Error('Network error')
+  for (const [key, move] of moves) {
+    const body: CreateExchangeBody =
+      urgentMessage !== ''
+        ? { type: 'URGENT', message: urgentMessage, items: [move] }
+        : { type: 'MARKETPLACE', items: [move] }
+
+    await exchangeService.createExchange(body, { replace })
+    completed.add(key)
   }
 }
 

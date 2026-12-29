@@ -1310,8 +1310,10 @@ not applied either. The checks, in order:
 
 A pending direct exchange involving the session user with exactly the same
 moves (in any order, whoever created it) is a duplicate:
-`409 duplicate-request`. `replace=true` never cancels the other student's
-request.
+`409 duplicate-request` when the session user created it, or
+`409 duplicate-request-by-other-student` when the other student did (the
+session user should accept that proposal instead). `replace=true` never cancels
+the other student's request.
 
 ### `POST /exchanges` with `type: DIRECT` — response
 

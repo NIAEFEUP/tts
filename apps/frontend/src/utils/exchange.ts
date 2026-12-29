@@ -9,7 +9,7 @@ const exchangeIsValid = (exchange: Array<CreateRequestData>) => {
 }
 
 const isDirectExchange = (exchanges: Array<CreateRequestData>) => {
-  return exchanges.every((exchange) => exchange.other_student)
+  return exchanges.some((exchange) => exchange.other_student)
 }
 
 export enum DirectExchangePendingMotive {
