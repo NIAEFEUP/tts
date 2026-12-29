@@ -56,6 +56,13 @@ export const CreateRequestCard = ({
     }
 
     if (!selectedDestinationStudent) return
+    if (filterExchangeableStudents([selectedDestinationStudent], issuerOriginClassName).length === 0) {
+      const updated = new Map(requests)
+      updated.delete(courseInfo.id)
+      setRequests(updated)
+      setSelectedDestinationStudent(null)
+      return
+    }
 
     if (selectedDestinationStudent?.classInfo) {
       togglePreview(selectedDestinationStudent.classInfo, selectedDestinationStudent.classInfo.slots)
@@ -64,7 +71,7 @@ export const CreateRequestCard = ({
     } else {
       restoreBeforePreviewClass()
     }
-  }, [selectedDestinationStudent, hasStudentToExchange])
+  }, [selectedDestinationStudent, hasStudentToExchange, issuerOriginClassName])
 
   useEffect(() => {
     if (!originalExchangeSchedule || !courseInfo) return

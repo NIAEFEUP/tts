@@ -22,4 +22,10 @@ describe('filterExchangeableStudents', () => {
 
     expect(filterExchangeableStudents(students, '1MESW02').map((row) => row.mecNumber)).toEqual([2])
   })
+
+  it('hides every student while the issuer class is unknown', () => {
+    const students = [student(1, '1MESW02'), student(2, '1MESW01')]
+
+    expect(filterExchangeableStudents(students, null)).toEqual([])
+  })
 })
