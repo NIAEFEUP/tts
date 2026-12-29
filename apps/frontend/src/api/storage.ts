@@ -6,10 +6,18 @@ import { CURRENT_VISIT_KEY, createVisitMarker, isVisitForTerm, parseStoredVisit 
 import type { StoredVisit } from './currentVisit'
 
 let currentActiveTerm: ActiveTerm | null = null
+let termGeneration = 0
 
 const setActiveTerm = (term: ActiveTerm | null) => {
+  const previous = currentActiveTerm
   currentActiveTerm = term
+
+  if (term && (!previous || previous.year !== term.year || previous.semester !== term.semester)) {
+    termGeneration += 1
+  }
 }
+
+const getTermGeneration = () => termGeneration
 
 const getCurrentVisit = (): StoredVisit | null => parseStoredVisit(localStorage.getItem(CURRENT_VISIT_KEY))
 
@@ -230,6 +238,7 @@ const StorageAPI = {
   getCurrentVisit,
   isVisitForTerm,
   setActiveTerm,
+  getTermGeneration,
   storeCurrentVisit,
   getShowExchangeAlertStorage,
   setShowExchangeAlertStorage,

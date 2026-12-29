@@ -5,6 +5,7 @@ import fillOptions from './fillOptions'
 import { Tooltip } from '../../../ui/new/tooltip'
 import { ImportedCourses, CourseOption, CourseInfo } from '../../../../@types'
 import occurrenceService from '../../../../api/services/occurrenceService'
+import StorageAPI from '../../../../api/storage'
 import CourseContext from '../../../../contexts/CourseContext'
 import ConfigContext from '../../../../contexts/ConfigContext'
 import MultipleOptionsContext from '../../../../contexts/MultipleOptionsContext'
@@ -31,7 +32,9 @@ const PasteOption = () => {
     }
   }, [])
 
-  const importSchedule = async (value) => {
+  const importSchedule = async (value, termGeneration = StorageAPI.getTermGeneration()) => {
+    if (StorageAPI.getTermGeneration() !== termGeneration) return
+
     const url = value
     const decoded_url = Buffer.from(url, 'base64').toString()
     const isImporteFromClipboard: boolean = value
@@ -102,6 +105,8 @@ const PasteOption = () => {
         return
       }
 
+      if (StorageAPI.getTermGeneration() !== termGeneration) return
+
       setPickedCourses((current) =>
         current.concat(courses.filter((course) => !current.some((c) => c.id === course.id))),
       )
@@ -161,8 +166,9 @@ const PasteOption = () => {
               square
               size="sm"
               onClick={async () => {
+                const termGeneration = StorageAPI.getTermGeneration()
                 const value = await navigator.clipboard.readText()
-                importSchedule(value)
+                importSchedule(value, termGeneration)
               }}
               className="bg-primary hover:bg-primary/90"
             >
