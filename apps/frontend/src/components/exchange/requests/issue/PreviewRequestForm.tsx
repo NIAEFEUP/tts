@@ -14,6 +14,7 @@ import Alert, { AlertType } from '../../../planner/Alert'
 import { AlertCircle, CheckCircle, XCircle } from 'lucide-react'
 import { exchangeErrorToText } from '../../../../utils/error'
 import { useNavigate } from 'react-router-dom'
+import { useSWRConfig } from 'swr'
 import { MoonLoader } from 'react-spinners'
 import ConflictsContext from '../../../../contexts/ConflictsContext'
 
@@ -44,6 +45,7 @@ const PreviewRequestForm = ({
   setCurrentView,
 }: Props) => {
   const navigate = useNavigate()
+  const { mutate: globalMutate } = useSWRConfig()
   const requestsRef = useRef(requests)
   const submittingRef = useRef(false)
 
@@ -98,6 +100,10 @@ const PreviewRequestForm = ({
       }
 
       await exchangeRequestService.submitExchangeRequest(pending, urgentMessage, replace, completed)
+      await Promise.all([
+        globalMutate((key) => Array.isArray(key) && key[0] === 'v1/users/me/exchanges'),
+        globalMutate((key) => Array.isArray(key) && key[0] === 'v1/exchanges'),
+      ])
       setCompletedRequests(new Set())
       setHasDuplicate(false)
       setCurrentView(CurrentView.ACCEPTANCE)
