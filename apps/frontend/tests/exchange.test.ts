@@ -11,6 +11,7 @@ const classInfo = (id: number, name: string): ClassInfo => ({
 })
 
 const student = (mecNumber: number, className?: string): Student => ({
+  userId: `up2020${String(mecNumber).padStart(5, '0')}`,
   name: `Student ${mecNumber}`,
   mecNumber,
   classInfo: className ? classInfo(mecNumber, className) : undefined,
