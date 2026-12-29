@@ -38,11 +38,11 @@ export const CreateRequestCard = ({
   const restoreBeforePreviewClass = () => {
     if (!beforePreviewClass) return
 
-    const newExchangeSchedule = exchangeSchedule.filter(
-      (scheduleItem) =>
-        beforePreviewClass.filter((item) => item.courseInfo.id === scheduleItem.courseInfo.id).length === 0,
+    setExchangeSchedule((prevExchangeSchedule) =>
+      prevExchangeSchedule
+        .filter((scheduleItem) => !beforePreviewClass.some((item) => item.courseInfo.id === scheduleItem.courseInfo.id))
+        .concat(beforePreviewClass),
     )
-    setExchangeSchedule(newExchangeSchedule.concat(beforePreviewClass))
 
     setSelectedDestinationClass(null)
     setBeforePreviewClass(null)
