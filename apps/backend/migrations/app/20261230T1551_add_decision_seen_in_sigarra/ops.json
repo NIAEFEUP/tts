@@ -1,0 +1,70 @@
+[
+  {
+    "id": "column.public.EnrollmentRequestOption.seenInSigarraAt",
+    "label": "Add column \"seenInSigarraAt\" to \"EnrollmentRequestOption\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "seenInSigarraAt",
+        "table": "EnrollmentRequestOption"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"seenInSigarraAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "EnrollmentRequestOption", "seenInSigarraAt"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"seenInSigarraAt\"",
+        "sql": "ALTER TABLE \"public\".\"EnrollmentRequestOption\" ADD COLUMN \"seenInSigarraAt\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"seenInSigarraAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "EnrollmentRequestOption", "seenInSigarraAt"]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ExchangeItem.seenInSigarraAt",
+    "label": "Add column \"seenInSigarraAt\" to \"ExchangeItem\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "seenInSigarraAt",
+        "table": "ExchangeItem"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"seenInSigarraAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "ExchangeItem", "seenInSigarraAt"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"seenInSigarraAt\"",
+        "sql": "ALTER TABLE \"public\".\"ExchangeItem\" ADD COLUMN \"seenInSigarraAt\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"seenInSigarraAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "ExchangeItem", "seenInSigarraAt"]
+      }
+    ]
+  }
+]

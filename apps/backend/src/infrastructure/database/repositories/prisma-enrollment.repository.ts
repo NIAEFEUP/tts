@@ -50,57 +50,89 @@ function addToOccurrence(byOccurrence: Map<string, Set<number>>, occurrence: Occ
   byOccurrence.set(key, classIds)
 }
 
-/**
- * Occurrences where TTS already applied an admin decision that the Sigarra
- * snapshot does not show yet. Approving a swap or an enrollment request only
- * writes locally; someone still has to make the change in Sigarra.
- */
-async function findOccurrencesAheadOfSigarra(
-  tx: Transaction,
-  userId: string,
-  local: ReadonlyMap<string, ReadonlySet<number>>,
-  fresh: ReadonlyMap<string, ReadonlySet<number>>,
-): Promise<Set<string>> {
-  const ahead = new Set<string>()
+type ClassIdsByOccurrence = ReadonlyMap<string, ReadonlySet<number>>
 
-  const moves = await tx.orm.public.ExchangeItem.where({ userId })
+/**
+ * Admin decisions that no Sigarra snapshot has shown yet, `fresh` included.
+ * Approving a swap or an enrollment request only writes locally; someone still
+ * has to make the change in Sigarra. Decisions that `fresh` shows are marked as
+ * seen, so later Sigarra changes to the same occurrence are followed.
+ */
+async function settleDecisionsShownBySigarra(tx: Transaction, userId: string, fresh: ClassIdsByOccurrence) {
+  const seenInSigarraAt = Temporal.Now.instant()
+
+  const unseenMoves = await tx.orm.public.ExchangeItem.where({ userId })
+    .where((item) => item.seenInSigarraAt.isNull())
     .select('cycleId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
     .all()
-  const pendingMoves = moves.filter((move) => {
-    const localIds = local.get(occurrenceKey(move))
-    const freshIds = fresh.get(occurrenceKey(move))
-    return (
-      localIds?.has(move.toClassId) &&
-      !localIds.has(move.fromClassId) &&
-      freshIds?.has(move.fromClassId) &&
-      !freshIds.has(move.toClassId)
-    )
-  })
-  if (pendingMoves.length > 0) {
-    const approved = await tx.orm.public.ExchangeCycle.where((cycle) =>
-      and(cycle.id.in(pendingMoves.map((move) => move.cycleId)), cycle.adminState.eq('TREATED')),
-    )
-      .select('id')
-      .all()
-    const approvedIds = new Set(approved.map((cycle) => cycle.id))
-    for (const move of pendingMoves) if (approvedIds.has(move.cycleId)) ahead.add(occurrenceKey(move))
+  const approvedCycles =
+    unseenMoves.length === 0
+      ? []
+      : await tx.orm.public.ExchangeCycle.where((cycle) =>
+          and(cycle.id.in(unseenMoves.map((move) => move.cycleId)), cycle.adminState.eq('TREATED')),
+        )
+          .select('id')
+          .all()
+  const approvedIds = new Set(approvedCycles.map((cycle) => cycle.id))
+  const moves: typeof unseenMoves = []
+  for (const move of unseenMoves) {
+    if (!approvedIds.has(move.cycleId)) continue
+    if (!fresh.get(occurrenceKey(move))?.has(move.toClassId)) {
+      moves.push(move)
+      continue
+    }
+    const { cycleId, occurrenceId, occurrenceYear } = move
+    await tx.orm.public.ExchangeItem.where({ cycleId, userId, occurrenceId, occurrenceYear }).update({
+      seenInSigarraAt,
+    })
   }
 
   const requests = await tx.orm.public.EnrollmentRequest.where({ userId }).select('id').all()
-  if (requests.length > 0) {
-    const accepted = await tx.orm.public.EnrollmentRequestOption.where((option) =>
-      and(option.requestId.in(requests.map((request) => request.id)), option.adminState.eq('TREATED')),
-    )
-      .select('occurrenceId', 'occurrenceYear', 'enrolling')
-      .all()
-    for (const option of accepted) {
-      const key = occurrenceKey(option)
-      // An accepted enrollment is ahead while only TTS has the occurrence, an
-      // accepted drop while only Sigarra has it.
-      if (local.has(key) === option.enrolling && fresh.has(key) !== option.enrolling) ahead.add(key)
+  const unseenOptions =
+    requests.length === 0
+      ? []
+      : await tx.orm.public.EnrollmentRequestOption.where((option) =>
+          and(
+            option.requestId.in(requests.map((request) => request.id)),
+            option.adminState.eq('TREATED'),
+            option.seenInSigarraAt.isNull(),
+          ),
+        )
+          .select('requestId', 'occurrenceId', 'occurrenceYear', 'enrolling')
+          .all()
+  const options: typeof unseenOptions = []
+  for (const option of unseenOptions) {
+    if (fresh.has(occurrenceKey(option)) !== option.enrolling) {
+      options.push(option)
+      continue
     }
+    const { requestId, occurrenceId, occurrenceYear } = option
+    await tx.orm.public.EnrollmentRequestOption.where({ requestId, occurrenceId, occurrenceYear }).update({
+      seenInSigarraAt,
+    })
   }
 
+  return { moves, options }
+}
+
+/** Occurrences whose local rows apply an admin decision that Sigarra has not shown yet. */
+function findOccurrencesAheadOfSigarra(
+  { moves, options }: Awaited<ReturnType<typeof settleDecisionsShownBySigarra>>,
+  local: ClassIdsByOccurrence,
+  fresh: ClassIdsByOccurrence,
+): Set<string> {
+  const ahead = new Set<string>()
+  for (const move of moves) {
+    const key = occurrenceKey(move)
+    const localIds = local.get(key)
+    if (localIds?.has(move.toClassId) && !localIds.has(move.fromClassId) && fresh.get(key)?.has(move.fromClassId)) {
+      ahead.add(key)
+    }
+  }
+  for (const option of options) {
+    const key = occurrenceKey(option)
+    if (local.has(key) === option.enrolling) ahead.add(key)
+  }
   return ahead
 }
 
@@ -292,9 +324,10 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         const user = await tx.orm.public.User.where({ id: userId }).forNoKeyUpdate().select('id').first()
         if (!user) throw new Error(`User ${userId} not found`)
 
-        const { classIds, missing } = await resolveClassIds(tx, enrollments)
+        const { classIds, classIdsByOccurrence, missing } = await resolveClassIds(tx, enrollments)
         if (missing.length > 0) return { kind: 'missing-classes', missing }
 
+        await settleDecisionsShownBySigarra(tx, userId, classIdsByOccurrence)
         await tx.orm.public.Enrollment.where({ userId }).deleteAll()
         if (classIds.size > 0) {
           await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
@@ -332,7 +365,8 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         }
 
         const next = new Map(fresh)
-        for (const key of await findOccurrencesAheadOfSigarra(tx, userId, local, fresh)) {
+        const unseen = await settleDecisionsShownBySigarra(tx, userId, fresh)
+        for (const key of findOccurrencesAheadOfSigarra(unseen, local, fresh)) {
           const kept = local.get(key)
           if (kept) next.set(key, kept)
           else next.delete(key)

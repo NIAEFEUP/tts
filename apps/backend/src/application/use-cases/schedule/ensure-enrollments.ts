@@ -17,11 +17,13 @@ export type EnsureEnrollmentsDeps = {
   enrollments: Pick<EnrollmentRepository, 'getSyncState' | 'fillForUserIfEmpty' | 'refreshForUser'>
   /** Age at which saved enrollments are refreshed. Omit to sync on the first visit only. */
   ttlMinutes?: number
-  /** Longest a caller waits for a stale refresh before the saved rows are served. */
+  /** How long after a stale refresh starts reads stop waiting and serve the saved rows. */
   staleRefreshWaitMs?: number
   now?: () => number
   log?: Pick<Console, 'warn'>
 }
+
+type PendingSync = { result: Promise<EnsureEnrollmentsResult>; startedAt: number }
 
 const errorOf = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
 
@@ -45,7 +47,7 @@ export function createEnsureEnrollments({
   now = Date.now,
   log = console,
 }: EnsureEnrollmentsDeps): EnsureEnrollments {
-  const inFlight = new Map<string, Promise<EnsureEnrollmentsResult>>()
+  const inFlight = new Map<string, PendingSync>()
 
   // An unknown user has nothing to sync; the regular read path answers for it.
   function needsSync(state: EnrollmentSyncState | null): state is EnrollmentSyncState {
@@ -84,13 +86,17 @@ export function createEnsureEnrollments({
   }
 
   /** Gives up waiting, not syncing: the refresh still saves its result when it lands. */
-  async function waitForStaleRefresh(refresh: Promise<EnsureEnrollmentsResult>): Promise<EnsureEnrollmentsResult> {
+  async function waitForStaleRefresh({ result, startedAt }: PendingSync): Promise<EnsureEnrollmentsResult> {
+    // Counted from the start of the refresh, so later reads do not wait the full limit again.
+    const remainingMs = startedAt + staleRefreshWaitMs - now()
+    if (remainingMs <= 0) return { kind: 'initialized' }
+
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<EnsureEnrollmentsResult>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: 'initialized' }), staleRefreshWaitMs)
+      timer = setTimeout(() => resolve({ kind: 'initialized' }), remainingMs)
     })
     try {
-      return await Promise.race([refresh, timeout])
+      return await Promise.race([result, timeout])
     } finally {
       clearTimeout(timer)
     }
@@ -105,13 +111,16 @@ export function createEnsureEnrollments({
 
     let pending = inFlight.get(userId)
     if (!pending) {
-      const started = syncOnce(userId).finally(() => {
-        if (inFlight.get(userId) === started) inFlight.delete(userId)
-      })
+      const started: PendingSync = {
+        startedAt: now(),
+        result: syncOnce(userId).finally(() => {
+          if (inFlight.get(userId) === started) inFlight.delete(userId)
+        }),
+      }
       inFlight.set(userId, started)
       pending = started
     }
 
-    return state.initialized ? waitForStaleRefresh(pending) : pending
+    return state.initialized ? waitForStaleRefresh(pending) : pending.result
   }
 }

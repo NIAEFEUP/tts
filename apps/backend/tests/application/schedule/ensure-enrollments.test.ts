@@ -28,11 +28,13 @@ function createTtlHarness({
   fetchEnrollments = async () => latest,
   refreshResult = () => ({ kind: 'replaced', written: 1 }),
   staleRefreshWaitMs,
+  now = () => NOW,
 }: {
   state?: EnrollmentSyncState | null
   fetchEnrollments?: () => Promise<ScheduleEnrollment[]>
   refreshResult?: () => RefreshEnrollmentsResult
   staleRefreshWaitMs?: number
+  now?: () => number
 } = {}) {
   let current = state
   let fetches = 0
@@ -60,7 +62,7 @@ function createTtlHarness({
     },
     ttlMinutes: 60,
     staleRefreshWaitMs,
-    now: () => NOW,
+    now,
     log: { warn: (message) => warnings.push(message) },
   })
 
@@ -362,6 +364,30 @@ describe('ensure enrollments use case', () => {
       release(latest)
       while (refreshes.length === 0) await new Promise((resolve) => setTimeout(resolve, 1))
       expect(fetches()).toBe(1)
+    })
+
+    it('answers right away once the pending refresh has passed the wait limit', async () => {
+      let clock = NOW
+      let release: (enrollments: ScheduleEnrollment[]) => void = () => {}
+      const gate = new Promise<ScheduleEnrollment[]>((resolve) => {
+        release = resolve
+      })
+      const { ensure, fetches } = createTtlHarness({
+        fetchEnrollments: () => gate,
+        staleRefreshWaitMs: 60_000,
+        now: () => clock,
+      })
+
+      const first = ensure('202012345')
+      while (fetches() === 0) await Promise.resolve()
+
+      // With a full new wait this read would outlast the test timeout.
+      clock += 60_000
+      expect(await ensure('202012345')).toEqual({ kind: 'initialized' })
+      expect(fetches()).toBe(1)
+
+      release(latest)
+      await first
     })
   })
 })

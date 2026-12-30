@@ -763,16 +763,19 @@ than `SCHEDULE_SYNC_TTL_MINUTES` (default `60`). Once it is older, or when rows
 exist without a marker, the next read refetches the assignments from Sigarra and
 replaces the saved rows before answering:
 
-- The read waits at most 10 s. After that it answers with the saved rows, and
-  the refresh finishes in the background for a later read.
+- Reads wait until at most 10 s after the refresh started. After that they answer
+  with the saved rows right away, and the refresh finishes in the background for
+  a later read.
 - A Sigarra failure or unmatched catalog class is logged and still answers `200`
   with the saved rows. The marker does not move, so the next read retries.
 - The write is conditional on the marker being unchanged, so a manual refresh or
   admin decision that lands during the fetch is never overwritten.
 - Admin decisions are applied in TTS before anyone makes the change in Sigarra.
   A course unit with an approved swap or accepted enrollment request that Sigarra
-  does not show yet keeps its local rows; the other course units are refreshed.
-  The manual refresh has no such exception and always stores what Sigarra returns.
+  has not shown yet keeps its local rows; the other course units are refreshed.
+  Once a saved Sigarra answer shows the decision, `seenInSigarraAt` is stamped on
+  it and later Sigarra changes to that course unit are followed again. The manual
+  refresh has no such exception and always stores what Sigarra returns.
 
 Only script-issued reads trigger a sync: cross-site/top-level document
 navigations never write.
@@ -863,10 +866,11 @@ empty set. Tests inject a fake `ScheduleSync`.
 
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
 academic year (newest first), then occurrence id. A missing or invalid session
-returns `401 unauthorized`. Like the schedule route, an uninitialized student or a
-schedule older than `SCHEDULE_SYNC_TTL_MINUTES` is synced from Sigarra first
-(unless the request is a cross-site/document navigation), with the same 10 s
-limit and fallback to the saved rows; a concurrent schedule request shares that
+returns `401 unauthorized`. Like the schedule route, an uninitialized student is
+synced from Sigarra first, and the response waits for that sync to finish or
+fail. A schedule older than `SCHEDULE_SYNC_TTL_MINUTES` is refreshed first with
+the same 10 s limit and fallback to the saved rows. Neither runs for a
+cross-site/document navigation, and a concurrent schedule request shares the
 same fetch.
 
 ```json

@@ -227,6 +227,13 @@ describeDb('admin enrollment request repository against the database', () => {
     return { sync, fetches: () => fetches }
   }
 
+  const refreshFrom = (classRows: ClassRow[]) =>
+    createEnsureEnrollments({
+      sync: syncReturning(classRows).sync,
+      enrollments: enrollmentRepository,
+      ttlMinutes: 0,
+    })(STUDENT_ID)
+
   // Gives `OTHER_STUDENT_ID` a second admin with a scope in `outOfScopeOccurrence`.
   const makeOtherAdmin = async () => {
     await db.orm.public.User.where({ id: OTHER_STUDENT_ID }).update({ role: 'ADMIN' })
@@ -603,6 +610,38 @@ describeDb('admin enrollment request repository against the database', () => {
 
     expect(fetches()).toBe(1)
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+  })
+
+  it('follows Sigarra when it removes an accepted enrollment it had already shown', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-reversed', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-reversed')).kind).toBe('ok')
+
+    await refreshFrom([scopeClasses[0]!, outOfScopeClasses[0]!])
+    await refreshFrom([outOfScopeClasses[0]!])
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+  })
+
+  it('follows Sigarra when it re-enrolls the student after showing an accepted drop', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await addRequest({ id: 'req-drop-reversed', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-drop-reversed')).kind).toBe('ok')
+
+    await refreshFrom([])
+    await refreshFrom([scopeClasses[0]!])
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+  })
+
+  it('does not protect an accepted enrollment the student already had', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await addRequest({ id: 'req-no-op', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-no-op')).kind).toBe('ok')
+
+    await refreshFrom([])
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
   })
 
   it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {

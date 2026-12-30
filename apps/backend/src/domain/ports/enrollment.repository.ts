@@ -101,6 +101,8 @@ export type EnrollmentRepository = {
    * written (nor marked initialized) and the unmatched assignments are
    * returned: a stale catalog must never silently wipe the student's
    * enrollments.
+   *
+   * Admin decisions that `enrollments` shows are marked as seen in Sigarra.
    */
   replaceForUser(userId: string, enrollments: ScheduleEnrollment[]): Promise<ReplaceEnrollmentsResult>
   /**
@@ -108,9 +110,10 @@ export type EnrollmentRepository = {
    * still equals `expectedSyncedAt`, so a manual refresh or admin decision that
    * landed after the caller read the state is never overwritten.
    *
-   * Occurrences where an admin-approved swap or accepted enrollment request is
-   * not in `enrollments` yet keep their local rows; every other occurrence is
-   * replaced. `written` counts the kept rows too.
+   * Occurrences where an admin-approved swap or accepted enrollment request has
+   * not been seen in Sigarra yet keep their local rows; every other occurrence
+   * is replaced. A decision is seen once any saved Sigarra answer shows it, and
+   * from then on Sigarra wins. `written` counts the kept rows too.
    */
   refreshForUser(
     userId: string,

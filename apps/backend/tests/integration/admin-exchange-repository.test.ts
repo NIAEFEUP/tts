@@ -828,12 +828,16 @@ describeDb('admin exchange repository against the database', () => {
     expect(await classIdsOf(CREATOR_ID)).toEqual([to.id])
     expect(await classIdsOf(TARGET_ID)).toEqual([from.id])
 
-    // Once Sigarra shows the swap, its next change is followed again.
+    // Once Sigarra shows the swap, undoing it there is followed.
     await refresh(CREATOR_ID, to)
     expect(await classIdsOf(CREATOR_ID)).toEqual([to.id])
-    expect(
-      await enrollments.refreshForUser(CREATOR_ID, [], (await enrollments.getSyncState(CREATOR_ID))!.syncedAt),
-    ).toEqual({ kind: 'replaced', written: 0 })
+    await refresh(CREATOR_ID, from)
+    expect(await classIdsOf(CREATOR_ID)).toEqual([from.id])
+
+    // A manual refresh that shows the swap counts too.
+    await enrollments.replaceForUser(TARGET_ID, snapshotOf(from))
+    await refresh(TARGET_ID, to)
+    expect(await classIdsOf(TARGET_ID)).toEqual([to.id])
   })
 
   it('refuses decisions when any occurrence in the cycle is outside admin scope', async () => {
