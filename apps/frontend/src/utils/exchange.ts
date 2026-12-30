@@ -34,6 +34,7 @@ export const resolveExchangeSelection = (
   issuerClassName: string | null,
 ): ExchangeSelectionResolution => {
   if (!selected) return { kind: 'none' }
+  if (!issuerClassName) return { kind: 'invalid' }
 
   const current = roster ? roster.find((student) => student.mecNumber === selected.mecNumber) : selected
   if (!current) return { kind: 'invalid' }

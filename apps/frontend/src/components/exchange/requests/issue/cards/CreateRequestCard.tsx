@@ -42,6 +42,7 @@ export const CreateRequestCard = ({
   const { exchangeSchedule, originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
   const appliedSelectionRef = useRef<string | null>(null)
+  const appliedStudentMecRef = useRef<number | null>(null)
   const previewBaselineRef = useRef<string | null>(null)
   const requestBeforeStudentRef = useRef<{ request: CreateRequestData | undefined } | null>(null)
   const originalCourseSchedule = originalExchangeSchedule.filter((item) => item.courseInfo.id === courseInfo.id)
@@ -64,6 +65,7 @@ export const CreateRequestCard = ({
   useEffect(() => {
     if (!hasStudentToExchange) {
       appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
       requestBeforeStudentRef.current = null
       setSelectedDestinationStudent(null)
       return
@@ -76,24 +78,44 @@ export const CreateRequestCard = ({
     )
     if (resolution.kind === 'none') {
       appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
       requestBeforeStudentRef.current = null
       return
     }
-    if (resolution.kind === 'pending') return
+    if (resolution.kind === 'pending') {
+      if (!selectedDestinationStudent) return
+      if (appliedStudentMecRef.current !== selectedDestinationStudent.mecNumber) {
+        appliedSelectionRef.current = null
+        appliedStudentMecRef.current = selectedDestinationStudent.mecNumber
+        setRequests((prev) => {
+          if (!prev.has(courseInfo.id)) return prev
+          const updated = new Map(prev)
+          updated.delete(courseInfo.id)
+          return updated
+        })
+        restoreBeforePreviewClass()
+        setSelectedDestinationClass(null)
+      }
+      return
+    }
 
     if (resolution.kind === 'invalid') {
       appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
       const previous = requestBeforeStudentRef.current
       requestBeforeStudentRef.current = null
+      const issuerUnresolved = !issuerOriginClassName
+
       setRequests((prev) => {
         const updated = new Map(prev)
-        if (previous?.request) updated.set(courseInfo.id, previous.request)
+        if (!issuerUnresolved && previous?.request) updated.set(courseInfo.id, previous.request)
         else updated.delete(courseInfo.id)
         return updated
       })
 
       const baseline = restoreBaseline()
-      const priorClass = previous?.request ? findClassInfoByName(previous.request.classNameRequesterGoesTo) : null
+      const priorClass =
+        !issuerUnresolved && previous?.request ? findClassInfoByName(previous.request.classNameRequesterGoesTo) : null
       setExchangeSchedule((prev) => {
         const restored = restoreCoursePreview(prev, courseInfo.id, baseline)
         return priorClass ? applyCoursePreview(restored, courseInfo, priorClass, priorClass.slots) : restored
@@ -115,10 +137,8 @@ export const CreateRequestCard = ({
       issuerOriginClassName,
     ])
     if (appliedSelectionRef.current === selectionKey) return
-    if (appliedSelectionRef.current === null) {
-      requestBeforeStudentRef.current = { request: requests.get(courseInfo.id) }
-    }
     appliedSelectionRef.current = selectionKey
+    appliedStudentMecRef.current = currentStudent.mecNumber
 
     if (currentStudent !== selectedDestinationStudent) setSelectedDestinationStudent(currentStudent)
     if (currentStudent.classInfo) {
@@ -321,6 +341,12 @@ export const CreateRequestCard = ({
                           key={'dropdown-student-' + student.mecNumber}
                           className="w-full"
                           onSelect={() => {
+                            if (requestBeforeStudentRef.current === null) {
+                              const priorRequest = requests.get(courseInfo.id)
+                              requestBeforeStudentRef.current = {
+                                request: priorRequest ? { ...priorRequest } : undefined,
+                              }
+                            }
                             setRequests((previous) => {
                               const request = previous.get(courseInfo.id)
                               if (!request) return previous

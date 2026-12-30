@@ -70,6 +70,10 @@ describe('resolveExchangeSelection', () => {
     expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({ kind: 'pending' })
   })
 
+  it('invalidates when the issuer class is unresolved even if the student class is missing', () => {
+    expect(resolveExchangeSelection(student(2), [student(2)], null)).toEqual({ kind: 'invalid' })
+  })
+
   it('returns the refreshed eligible student', () => {
     const selected = student(2, '1MESW01')
     const roster = [student(2, '1MESW02')]
