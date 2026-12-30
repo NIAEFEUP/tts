@@ -283,7 +283,7 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(page.requests.find((request) => request.id === 'req-in')?.canDecide).toBe(true)
   })
 
-  it('treats every occurrence of a course in AdminCourse scope as in scope', async () => {
+  it('regression #1180: treats every occurrence of a course in AdminCourse scope as in scope', async () => {
     await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
     await db.orm.public.AdminCourse.create({ userId: ADMIN_ID, courseId: scopeOccurrence.courseId })
     await addRequest({

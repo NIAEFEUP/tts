@@ -175,7 +175,7 @@ describe('admin enrollment requests routes', () => {
       expect(body).toEqual(NO_SCOPE_PAGE)
     })
 
-    it('treats every occurrence of my course as in scope', async () => {
+    it('regression #1180: treats every occurrence of my course as in scope', async () => {
       const sameCourse = makeRequest({
         id: 'req-same-course',
         userId: STUDENT,
@@ -198,7 +198,7 @@ describe('admin enrollment requests routes', () => {
       expect(listedIds(body)).toEqual(['req-same-course'])
     })
 
-    it('lists every request for a SUPERUSER with no scope rows', async () => {
+    it('regression #1180: lists every request for a SUPERUSER with no scope rows', async () => {
       const inScope = makeRequest({
         id: 'req-super-in',
         userId: STUDENT,
@@ -654,7 +654,7 @@ describe('admin enrollment requests routes', () => {
       })
     }
 
-    it('decides an option covered by my course scope', async () => {
+    it('regression #1180: decides an option covered by my course scope', async () => {
       const adminEnrollments: FakeEnrollment[] = []
       const { request } = createEnrollmentRequestsApp({
         requests: [

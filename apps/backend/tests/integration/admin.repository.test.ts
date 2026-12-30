@@ -60,7 +60,7 @@ describeDb('admin repository (database)', () => {
     ])
   })
 
-  it('gives course scope every occurrence of that course, while the scope editor reads explicit rows', async () => {
+  it('regression #1180: gives course scope every occurrence of that course, while the scope editor reads explicit rows', async () => {
     const [scopeOccurrence] = await listOccurrenceDetails()
     if (!scopeOccurrence) throw new Error('Run `bun run db:seed:demo` before the database tests')
 
@@ -93,7 +93,7 @@ describeDb('admin repository (database)', () => {
     }
   })
 
-  it('lets a SUPERUSER list every course and occurrence without scope rows', async () => {
+  it('regression #1180: lets a SUPERUSER list every course and occurrence without scope rows', async () => {
     await createTestUsers([
       { id: ADMIN_ID, name: 'DB Scope Superuser', email: 'db-scope-super@up.pt', role: 'SUPERUSER' },
     ])

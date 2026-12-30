@@ -1698,7 +1698,7 @@ describeDb('admin exchange repository against the database', () => {
     expect(outcome).toEqual({ kind: 'forbidden' })
   })
 
-  it('lets a SUPERUSER materialise an urgent assignment outside any scope rows', async () => {
+  it('regression #1180: lets a SUPERUSER materialise an urgent assignment outside any scope rows', async () => {
     await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
     await db.orm.public.AdminCourse.where({ userId: ADMIN_ID }).deleteAll()
     await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'SUPERUSER' })
@@ -1771,7 +1771,7 @@ describeDb('admin exchange repository against the database', () => {
     })
   })
 
-  it('grants every occurrence of a course in AdminCourse scope', async () => {
+  it('regression #1180: grants every occurrence of a course in AdminCourse scope', async () => {
     await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
     await db.orm.public.AdminCourse.create({ userId: ADMIN_ID, courseId: secondOccurrence.courseId })
     await addOffer({
@@ -1798,7 +1798,7 @@ describeDb('admin exchange repository against the database', () => {
     expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'course-scoped')).toEqual({ kind: 'ok' })
   })
 
-  it('lets a SUPERUSER read and decide every offer without scope rows', async () => {
+  it('regression #1180: lets a SUPERUSER read and decide every offer without scope rows', async () => {
     await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
     await db.orm.public.AdminCourse.where({ userId: ADMIN_ID }).deleteAll()
     await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'SUPERUSER' })

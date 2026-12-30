@@ -67,7 +67,7 @@ describe('GET /v1/admin/courses', () => {
     expect(body).toEqual([])
   })
 
-  it('lets a SUPERUSER see every course with no scope rows', async () => {
+  it('regression #1180: lets a SUPERUSER see every course with no scope rows', async () => {
     const { get } = createAdminApp({ role: 'SUPERUSER' })
     const { status, body } = await get(COURSES_PATH)
 
@@ -135,7 +135,7 @@ describe('GET /v1/admin/occurrences', () => {
     expect(body).toEqual([])
   })
 
-  it('grants every occurrence of a course I administer', async () => {
+  it('regression #1180: grants every occurrence of a course I administer', async () => {
     // I am admin of course 22841, which has occurrences 587177/2025 and
     // 587179/2025, even with no explicit AdminOccurrence rows.
     const { get } = createAdminApp({ courseScopes: { [ADMIN.id]: [22841] } })
@@ -148,7 +148,7 @@ describe('GET /v1/admin/occurrences', () => {
     ])
   })
 
-  it('lets a SUPERUSER see every occurrence with no scope rows', async () => {
+  it('regression #1180: lets a SUPERUSER see every occurrence with no scope rows', async () => {
     const { get } = createAdminApp({ role: 'SUPERUSER' })
     const { status, body } = await get(OCCURRENCES_PATH)
 
