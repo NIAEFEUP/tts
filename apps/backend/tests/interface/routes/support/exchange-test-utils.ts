@@ -314,18 +314,21 @@ export function createExchangesApp({
     },
     // Writes the offer and its cycle in one step. The duplicate rule is owned
     // by the Prisma repository and covered in tests/integration; this fake only
-    // answers `duplicate` for an exact repeat by the same creator, so the
+    // answers `duplicate` for an exact repeat involving the creator, so the
     // route's 409 mapping can be asserted.
     async createDirectExchange(input) {
       const key = directKey(input.items)
       const repeat = [...store.values()].find(
         (offer) =>
           offer.type === 'DIRECT' &&
-          offer.creatorId === input.creatorId &&
           offer.cycle?.status === 'PENDING' &&
-          directKey(offer.cycle.items) === key,
+          directKey(offer.cycle.items) === key &&
+          (offer.creatorId === input.creatorId || offer.targetUserId === input.creatorId),
       )
-      if (repeat && !input.replace) return { kind: 'duplicate' }
+      const createdByOtherStudent = repeat !== undefined && repeat.creatorId !== input.creatorId
+      if (repeat && (!input.replace || createdByOtherStudent)) {
+        return { kind: 'duplicate', createdByOtherStudent }
+      }
       if (repeat?.cycle) {
         repeat.status = 'CANCELLED'
         repeat.cycle.status = 'CANCELLED'
@@ -482,7 +485,8 @@ export function createExchangesApp({
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
-    hasSyncedEnrollments: async () => true,
+    getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
+    refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 

@@ -119,10 +119,12 @@ export type CreateRequestCardMetadata = {
 }
 
 export type CreateRequestData = {
-  courseUnitId: number
+  occurrenceId: number
+  occurrenceYear: number
   courseUnitName: string
   courseUnitAcronym: string
-  classIdRequesterGoesFrom?: number
+  fromClassId?: number
+  toClassId?: number
   classNameRequesterGoesFrom: string
   classNameRequesterGoesTo: string
   other_student?: Student
@@ -206,6 +208,7 @@ export type StudentCourseMetadata = {
 }
 
 export type Student = {
+  userId: string
   name: string
   mecNumber: number
   classInfo?: ClassInfo
@@ -225,4 +228,11 @@ export type CollabSession = {
   expirationTime: number
   link: string
   participants: Array<Participant>
+}
+
+/** The academic term the app is serving, from `GET /v1/config`. */
+export type ActiveTerm = {
+  /** First year of the academic year, e.g. 2026 for 2026/27. */
+  year: number
+  semester: 1 | 2
 }

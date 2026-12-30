@@ -2,6 +2,7 @@ import { Temporal } from 'temporal-polyfill'
 import type {
   EnrollmentRepository,
   FillEnrollmentsResult,
+  RefreshEnrollmentsResult,
   ReplaceEnrollmentsResult,
 } from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment } from '@/domain/ports/schedule-sync'
@@ -17,6 +18,7 @@ type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0]
 // first would lose enrollments we cannot rebuild.
 async function resolveClassIds(tx: Transaction, enrollments: ScheduleEnrollment[]) {
   const classIds = new Set<number>()
+  const classIdsByOccurrence = new Map<string, Set<number>>()
   const missing: ScheduleEnrollment[] = []
   for (const enrollment of enrollments) {
     const matching = await tx.orm.public.Class.where((row) =>
@@ -29,13 +31,147 @@ async function resolveClassIds(tx: Transaction, enrollments: ScheduleEnrollment[
       .select('id')
       .first()
 
-    if (matching) classIds.add(matching.id)
-    else missing.push(enrollment)
+    if (matching) {
+      classIds.add(matching.id)
+      addToOccurrence(classIdsByOccurrence, enrollment, matching.id)
+    } else missing.push(enrollment)
   }
-  return { classIds, missing }
+  return { classIds, classIdsByOccurrence, missing }
 }
 
-export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentRepository {
+type OccurrenceRef = { occurrenceId: number; occurrenceYear: number }
+
+const occurrenceKey = ({ occurrenceId, occurrenceYear }: OccurrenceRef) => `${occurrenceId}:${occurrenceYear}`
+
+function addToOccurrence(byOccurrence: Map<string, Set<number>>, occurrence: OccurrenceRef, classId: number) {
+  const key = occurrenceKey(occurrence)
+  const classIds = byOccurrence.get(key) ?? new Set<number>()
+  classIds.add(classId)
+  byOccurrence.set(key, classIds)
+}
+
+type ClassIdsByOccurrence = ReadonlyMap<string, ReadonlySet<number>>
+
+/**
+ * Admin decisions that no Sigarra snapshot has shown yet, `fresh` included.
+ * Approving a swap or an enrollment request only writes locally; someone still
+ * has to make the change in Sigarra. Decisions that `fresh` shows are marked as
+ * seen, so later Sigarra changes to the same occurrence are followed.
+ */
+async function settleDecisionsShownBySigarra(tx: Transaction, userId: string, fresh: ClassIdsByOccurrence) {
+  const seenInSigarraAt = Temporal.Now.instant()
+
+  const unseenMoves = await tx.orm.public.ExchangeItem.where({ userId })
+    .where((item) => item.seenInSigarraAt.isNull())
+    .select('cycleId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
+    .all()
+  // Approval is final, so a cycle has at most one of these actions.
+  const approvals =
+    unseenMoves.length === 0
+      ? []
+      : await tx.orm.public.ExchangeCycleAdminAction.where((action) =>
+          and(action.cycleId.in(unseenMoves.map((move) => move.cycleId)), action.toState.eq('TREATED')),
+        )
+          .select('cycleId', 'createdAt')
+          .all()
+  const approvedAt = new Map(approvals.map((action) => [action.cycleId, action.createdAt]))
+  const moves: Array<(typeof unseenMoves)[number] & { decidedAt: Temporal.Instant }> = []
+  for (const move of unseenMoves) {
+    const decidedAt = approvedAt.get(move.cycleId)
+    if (!decidedAt) continue
+    if (!fresh.get(occurrenceKey(move))?.has(move.toClassId)) {
+      moves.push({ ...move, decidedAt })
+      continue
+    }
+    const { cycleId, occurrenceId, occurrenceYear } = move
+    await tx.orm.public.ExchangeItem.where({ cycleId, userId, occurrenceId, occurrenceYear }).update({
+      seenInSigarraAt,
+    })
+  }
+
+  const requests = await tx.orm.public.EnrollmentRequest.where({ userId }).select('id').all()
+  const unseenOptions =
+    requests.length === 0
+      ? []
+      : await tx.orm.public.EnrollmentRequestOption.where((option) =>
+          and(
+            option.requestId.in(requests.map((request) => request.id)),
+            option.adminState.eq('TREATED'),
+            option.seenInSigarraAt.isNull(),
+          ),
+        )
+          .select('requestId', 'occurrenceId', 'occurrenceYear', 'enrolling', 'decidedAt')
+          .all()
+  const options: typeof unseenOptions = []
+  for (const option of unseenOptions) {
+    if (fresh.has(occurrenceKey(option)) !== option.enrolling) {
+      options.push(option)
+      continue
+    }
+    const { requestId, occurrenceId, occurrenceYear } = option
+    await tx.orm.public.EnrollmentRequestOption.where({ requestId, occurrenceId, occurrenceYear }).update({
+      seenInSigarraAt,
+    })
+  }
+
+  return { moves, options }
+}
+
+/**
+ * Occurrences whose local rows apply admin decisions that Sigarra has not shown
+ * yet, when the latest decision on the occurrence was made since `keepSince`.
+ *
+ * Swaps can build on each other: after A -> B and B -> C the student is in C
+ * while Sigarra may still show A. Undoing the moves from the local class,
+ * newest first, finds the class Sigarra is expected to show.
+ */
+function findOccurrencesAheadOfSigarra(
+  { moves, options }: Awaited<ReturnType<typeof settleDecisionsShownBySigarra>>,
+  local: ClassIdsByOccurrence,
+  fresh: ClassIdsByOccurrence,
+  keepSince: Temporal.Instant,
+): Set<string> {
+  const recent = new Set<string>()
+  for (const decision of [...moves, ...options]) {
+    if (decision.decidedAt && Temporal.Instant.compare(decision.decidedAt, keepSince) >= 0) {
+      recent.add(occurrenceKey(decision))
+    }
+  }
+
+  const ahead = new Set<string>()
+  const newestFirst = [...moves].sort((a, b) => Temporal.Instant.compare(b.decidedAt, a.decidedAt))
+  for (const key of recent) {
+    const localIds = local.get(key)
+    const freshIds = fresh.get(key)
+    if (!localIds || !freshIds) continue
+
+    for (const localId of localIds) {
+      let classId = localId
+      for (const move of newestFirst) {
+        if (occurrenceKey(move) === key && move.toClassId === classId) classId = move.fromClassId
+      }
+      if (!freshIds.has(localId) && freshIds.has(classId) && !localIds.has(classId)) ahead.add(key)
+    }
+  }
+  for (const option of options) {
+    const key = occurrenceKey(option)
+    if (recent.has(key) && local.has(key) === option.enrolling) ahead.add(key)
+  }
+  return ahead
+}
+
+export const DEFAULT_ADMIN_DECISION_KEEP_DAYS = 7
+
+export type EnrollmentRepositoryDeps = {
+  db: Db
+  /** Days an admin decision that Sigarra has not shown yet is kept over its answer. */
+  adminDecisionKeepDays?: number
+}
+
+export function createEnrollmentRepository({
+  db,
+  adminDecisionKeepDays = DEFAULT_ADMIN_DECISION_KEEP_DAYS,
+}: EnrollmentRepositoryDeps): EnrollmentRepository {
   return {
     // Whether the two students have a class in the same occurrence. An
     // occurrence is the `(occurrenceId, occurrenceYear)` pair: Sigarra reuses
@@ -202,15 +338,15 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
       })
     },
 
-    async hasSyncedEnrollments(userId) {
+    async getSyncState(userId) {
       const user = await db.orm.public.User.where({ id: userId }).select('enrollmentsSyncedAt').first()
-      // A missing user row is not an account to initialize; let the route's
-      // regular read path answer for it.
-      if (!user) return true
-      if (user.enrollmentsSyncedAt !== null) return true
+      if (!user) return null
+      if (user.enrollmentsSyncedAt !== null) {
+        return { initialized: true, syncedAt: user.enrollmentsSyncedAt.epochMilliseconds }
+      }
 
       const enrollment = await db.orm.public.Enrollment.where({ userId }).select('classId').first()
-      return enrollment !== null
+      return { initialized: enrollment !== null, syncedAt: null }
     },
 
     async replaceForUser(userId, enrollments) {
@@ -223,9 +359,10 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         const user = await tx.orm.public.User.where({ id: userId }).forNoKeyUpdate().select('id').first()
         if (!user) throw new Error(`User ${userId} not found`)
 
-        const { classIds, missing } = await resolveClassIds(tx, enrollments)
+        const { classIds, classIdsByOccurrence, missing } = await resolveClassIds(tx, enrollments)
         if (missing.length > 0) return { kind: 'missing-classes', missing }
 
+        await settleDecisionsShownBySigarra(tx, userId, classIdsByOccurrence)
         await tx.orm.public.Enrollment.where({ userId }).deleteAll()
         if (classIds.size > 0) {
           await tx.orm.public.Enrollment.createAll([...classIds].map((classId) => ({ userId, classId })))
@@ -236,6 +373,49 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
         await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
 
         return { kind: 'replaced', written: classIds.size }
+      })
+    },
+
+    async refreshForUser(userId, enrollments, expectedSyncedAt) {
+      return db.transaction(async (tx): Promise<RefreshEnrollmentsResult> => {
+        // Same lock as `replaceForUser`. Admin decisions take it too, so none
+        // can commit between the checks below and the write.
+        const user = await tx.orm.public.User.where({ id: userId })
+          .forNoKeyUpdate()
+          .select('id', 'enrollmentsSyncedAt')
+          .first()
+        if (!user) throw new Error(`User ${userId} not found`)
+        if ((user.enrollmentsSyncedAt?.epochMilliseconds ?? null) !== expectedSyncedAt) return { kind: 'skipped' }
+
+        const { classIdsByOccurrence: fresh, missing } = await resolveClassIds(tx, enrollments)
+        if (missing.length > 0) return { kind: 'missing-classes', missing }
+
+        const local = new Map<string, Set<number>>()
+        const rows = await tx.orm.public.Enrollment.where({ userId }).select('classId').all()
+        if (rows.length > 0) {
+          const classes = await tx.orm.public.Class.where((row) => row.id.in(rows.map(({ classId }) => classId)))
+            .select('id', 'occurrenceId', 'occurrenceYear')
+            .all()
+          for (const row of classes) addToOccurrence(local, row, row.id)
+        }
+
+        const next = new Map(fresh)
+        const unseen = await settleDecisionsShownBySigarra(tx, userId, fresh)
+        const keepSince = Temporal.Now.instant().subtract({ hours: adminDecisionKeepDays * 24 })
+        for (const key of findOccurrencesAheadOfSigarra(unseen, local, fresh, keepSince)) {
+          const kept = local.get(key)
+          if (kept) next.set(key, kept)
+          else next.delete(key)
+        }
+        const classIds = [...next.values()].flatMap((ids) => [...ids])
+
+        await tx.orm.public.Enrollment.where({ userId }).deleteAll()
+        if (classIds.length > 0) {
+          await tx.orm.public.Enrollment.createAll(classIds.map((classId) => ({ userId, classId })))
+        }
+        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+
+        return { kind: 'replaced', written: classIds.length }
       })
     },
 

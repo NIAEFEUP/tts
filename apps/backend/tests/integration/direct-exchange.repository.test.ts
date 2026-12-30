@@ -155,7 +155,7 @@ describeDb('direct exchange creation against the database', () => {
 
     const result = await exchanges.createDirectExchange(direct({ items: [...swap(first)].reverse() }))
 
-    expect(result).toEqual({ kind: 'duplicate' })
+    expect(result).toEqual({ kind: 'duplicate', createdByOtherStudent: false })
     expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
   })
 
@@ -174,7 +174,7 @@ describeDb('direct exchange creation against the database', () => {
     const result = await exchanges.createDirectExchange(direct({ replace: true }))
 
     // `replace` never cancels the other student's request.
-    expect(result).toEqual({ kind: 'duplicate' })
+    expect(result).toEqual({ kind: 'duplicate', createdByOtherStudent: true })
     expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
   })
 
@@ -224,7 +224,7 @@ describeDb('direct exchange creation against the database', () => {
       onTimeout: 'replacement never blocked on the offer lock',
     })
 
-    expect(replacing).toEqual({ kind: 'duplicate' })
+    expect(replacing).toEqual({ kind: 'duplicate', createdByOtherStudent: false })
     expect(await exchanges.findById(offerId)).toMatchObject({
       status: 'MATCHED',
       cycle: { status: 'ACCEPTED' },

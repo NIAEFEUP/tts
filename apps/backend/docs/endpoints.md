@@ -749,17 +749,40 @@ they have no stored enrollments), the route syncs their class assignments from
 Sigarra and saves them before answering, so the schedule is populated without a
 manual refresh. The marker is stamped by every authoritative local write
 (auto-fill, manual refresh — even when it leaves zero rows — and admin-accepted
-enrollment requests, which initialize the student before applying the request),
-so a legitimately empty schedule is never re-imported. The auto-fill is also
+enrollment requests, which initialize the student before applying the request,
+and admin-approved swaps), so a legitimately empty schedule is never re-imported. The auto-fill is also
 conditional on the marker/no-rows state being unchanged, so an explicit refresh
 or admin decision landing while the Sigarra fetch is in flight is never
 overwritten. An empty Sigarra answer is recorded as the initialized empty
 schedule (no rows written): a student with no classes is not refetched on every
-visit, and the manual refresh can resync later. Only script-issued reads trigger
-it: cross-site/top-level document navigations do not write. A sync failure or
-unmatched catalog class is logged and leaves the student uninitialized, so the
-next visit retries. Students already initialized are served from the database
-without calling Sigarra.
+visit. A sync failure or unmatched catalog class is logged and leaves the
+student uninitialized, so the next visit retries.
+
+An initialized student is served from the database while the marker is younger
+than `SCHEDULE_SYNC_TTL_MINUTES` (default `60`). Once it is older, or when rows
+exist without a marker, the next read refetches the assignments from Sigarra and
+replaces the saved rows before answering:
+
+- Reads wait until at most 10 s after the refresh started. After that they answer
+  with the saved rows right away, and the refresh finishes in the background for
+  a later read.
+- A Sigarra failure or unmatched catalog class is logged and still answers `200`
+  with the saved rows. The marker does not move, so the next read retries.
+- The write is conditional on the marker being unchanged, so a manual refresh or
+  admin decision that lands during the fetch is never overwritten.
+- Admin decisions are applied in TTS before anyone makes the change in Sigarra.
+  A course unit with an approved swap or accepted enrollment request that Sigarra
+  has not shown yet keeps its local rows; the other course units are refreshed.
+  Once a saved Sigarra answer shows the decision, `seenInSigarraAt` is stamped on
+  it and later Sigarra changes to that course unit are followed again. A decision
+  Sigarra never shows is kept for `ADMIN_DECISION_KEEP_DAYS` (default `7`) after
+  it was made. When several decisions build on each other in one course unit, such
+  as swaps A → B and then B → C, they are kept together and the limit counts from
+  the latest one. The manual refresh has no such exception and always stores what
+  Sigarra returns.
+
+Only script-issued reads trigger a sync: cross-site/top-level document
+navigations never write.
 
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so
@@ -826,7 +849,9 @@ The refresh is a convenience snapshot, not a guarantee: exchange actions re-read
 Sigarra at action time (see
 [enrollment freshness](#enrollment-freshness-at-action-time)). If an action
 answers `409 exchange-enrollment-stale`, call this refresh and retry the action;
-the server does not refresh or retry automatically.
+the server does not retry the action automatically. Schedule reads also refresh
+on their own once the saved rows are older than `SCHEDULE_SYNC_TTL_MINUTES`; this
+endpoint refreshes immediately, whatever their age.
 
 After a successful enrollment replacement the refresh also refreshes the
 authenticated student's `StudentCourseMetadata` cache from their Sigarra
@@ -846,8 +871,11 @@ empty set. Tests inject a fake `ScheduleSync`.
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
 academic year (newest first), then occurrence id. A missing or invalid session
 returns `401 unauthorized`. Like the schedule route, an uninitialized student is
-synced from Sigarra first (unless the request is a cross-site/document
-navigation); a concurrent schedule request shares that same fetch.
+synced from Sigarra first, and the response waits for that sync to finish or
+fail. A schedule older than `SCHEDULE_SYNC_TTL_MINUTES` is refreshed first with
+the same 10 s limit and fallback to the saved rows. Neither runs for a
+cross-site/document navigation, and a concurrent schedule request shares the
+same fetch.
 
 ```json
 [
@@ -992,23 +1020,56 @@ Legacy mapping:
 
 Cross-device persistence for the planner. Per-device settings stay in `localStorage`.
 
+The planner state is a string the frontend owns, stored in `PlannerState.state`,
+one row per student and academic year. It holds the schedule titles, the options
+and the classes picked in each, in a format the frontend chooses. The backend
+stores it as sent and never reads it, so there is no schema version. Avatars are
+not stored: the frontend generates them from the schedule titles (Blobatar).
+
 | Method   | Path                            | Auth | Purpose                                           |
 | -------- | ------------------------------- | ---- | ------------------------------------------------- |
-| `GET`    | `/users/me/planner-state`       | `?`  | Get my planner state for the current/default year |
-| `GET`    | `/users/me/planner-state/:year` | `?`  | Get planner state for a specific academic year    |
-| `PUT`    | `/users/me/planner-state/:year` | `?`  | Save planner state                                |
-| `DELETE` | `/users/me/planner-state/:year` | `?`  | Clear planner state                               |
+| `GET`    | `/users/me/planner-state`       | yes  | Get my planner state for the active academic year |
+| `GET`    | `/users/me/planner-state/:year` | yes  | Get my planner state for an academic year         |
+| `PUT`    | `/users/me/planner-state/:year` | yes  | Save my planner state for an academic year        |
+| `DELETE` | `/users/me/planner-state/:year` | yes  | Clear my planner state for an academic year       |
+
+`:year` is the calendar year the academic year starts in (`2026` = 2026/27), an
+integer between 2000 and 2100; anything else is a `422 validation-error`. Without
+`:year`, `GET` uses the year of the active term (`GET /v1/config`), never the
+date.
+
+### Planner state — response
+
+`GET` and `PUT` answer `200` with:
+
+```json
+{
+  "year": 2026,
+  "state": "{\"selectedOption\":0,\"options\":[{\"name\":\"Horário 1\",…}]}",
+  "updatedAt": "2026-12-11T15:00:00.000Z"
+}
+```
+
+`updatedAt` moves forward on every save. The frontend compares it with its local
+last-write timestamp to decide which state is newer.
+
+`GET` answers `404` with `code: "planner-state-not-found"` when nothing was
+saved for that year.
 
 ### `PUT /users/me/planner-state/:year` — body
 
 ```json
 {
-  "state": {/* frontend-owned shape */},
-  "schemaVersion": 1
+  "state": "{\"selectedOption\":0,\"options\":[{\"name\":\"Horário 1\",…}]}"
 }
 ```
 
-The backend stores the blob as JSON and updates `updatedAt`. The frontend compares `updatedAt` with its local last-write timestamp to resolve conflicts.
+`state` is a string of 1 to 65 536 characters (not bytes), room for every option
+of a planner. A second save for the same year replaces the first. Any other field is ignored and never stored.
+
+### `DELETE /users/me/planner-state/:year`
+
+Answers `204` with no body, also when nothing was saved for that year.
 
 ---
 
@@ -1065,7 +1126,8 @@ once per participant per action. It applies to:
 - approving a cycle as an admin (every move).
 
 If the check cannot confirm the classes, the action is refused and nothing is
-written. The server never auto-retries or auto-refreshes; the client should show
+written. The server never auto-retries or refreshes the saved schedule as part of
+the action, even when it is older than the schedule TTL; the client should show
 the message and let the user refresh and retry. Error messages are
 participant-neutral and never expose another participant's class names or
 occurrence ids.
@@ -1277,8 +1339,10 @@ not applied either. The checks, in order:
 
 A pending direct exchange involving the session user with exactly the same
 moves (in any order, whoever created it) is a duplicate:
-`409 duplicate-request`. `replace=true` never cancels the other student's
-request.
+`409 duplicate-request` when the session user created it, or
+`409 duplicate-request-by-other-student` when the other student did (the
+session user should accept that proposal instead). `replace=true` never cancels
+the other student's request.
 
 ### `POST /exchanges` with `type: DIRECT` — response
 
@@ -2347,7 +2411,7 @@ Before applying anything, a student whose schedule has never been initialized
 (no `enrollmentsSyncedAt` marker and no stored enrollments) has their class
 schedule loaded from Sigarra, so the accepted changes apply on top of their full
 timetable. An already initialized student (marker set, or existing enrollment
-rows) is used as-is without contacting Sigarra. A rejection never touches
+rows) is used as-is without contacting Sigarra, however old the marker is. A rejection never touches
 enrollments and therefore does not sync.
 
 Decides every `UNTREATED` option inside the admin's scope in one transaction,

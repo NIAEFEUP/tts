@@ -4,6 +4,7 @@ import { healthRoutes } from './health.routes'
 import { configRoutes } from './config.routes'
 import { scheduleRoutes } from './users/schedule.routes'
 import { scheduleRefreshRoutes } from './users/schedule-refresh.routes'
+import { plannerStateRoutes } from './users/planner-state.routes'
 import { facultyRoutes } from './faculties.routes'
 import { courseRoutes } from './courses.routes'
 import { courseUnitRoutes } from './course-units.routes'
@@ -37,7 +38,10 @@ import type { CheckTermSchedules } from '@/application/use-cases/config/check-te
 export const createApiRoutes = (
   deps: AuthRoutesDeps & {
     scheduleSync: ScheduleSync
+    /** First-visit sync only, for admin decisions. */
     ensureEnrollments: EnsureEnrollments
+    /** First-visit sync plus TTL refresh, for the student's own reads. */
+    ensureFreshEnrollments: EnsureEnrollments
     classesRefresh?: EnsureOccurrenceClasses
     classesRefreshWaitMs?: number
     studentPhotos: StudentPhotoSource
@@ -62,9 +66,9 @@ export const createApiRoutes = (
     .use(authCompatRoutes(deps))
     .use(meRoutes({ sessions: deps.sessions }))
     .use(enrollmentRoutes(deps.sessions))
-    .use(eligibleOccurrencesRoutes(deps.sessions, deps.ensureEnrollments))
+    .use(eligibleOccurrencesRoutes(deps.sessions, deps.ensureFreshEnrollments))
     .use(enrollmentRequestRoutes({ sessions: deps.sessions }))
-    .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureEnrollments }))
+    .use(scheduleRoutes({ sessions: deps.sessions, ensureEnrollments: deps.ensureFreshEnrollments }))
     .use(
       scheduleRefreshRoutes({
         sessions: deps.sessions,
@@ -72,6 +76,7 @@ export const createApiRoutes = (
         refreshStudentCourseMetadata: deps.refreshStudentCourseMetadata,
       }),
     )
+    .use(plannerStateRoutes({ sessions: deps.sessions }))
     .use(studentRoutes({ sessions: deps.sessions, photos: deps.studentPhotos }))
     .use(classRoutes({ sessions: deps.sessions }))
     .use(slotRoutes({ sessions: deps.sessions }))

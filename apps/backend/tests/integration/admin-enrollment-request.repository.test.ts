@@ -227,6 +227,13 @@ describeDb('admin enrollment request repository against the database', () => {
     return { sync, fetches: () => fetches }
   }
 
+  const refreshFrom = (classRows: ClassRow[]) =>
+    createEnsureEnrollments({
+      sync: syncReturning(classRows).sync,
+      enrollments: enrollmentRepository,
+      ttlMinutes: 0,
+    })(STUDENT_ID)
+
   // Gives `OTHER_STUDENT_ID` a second admin with a scope in `outOfScopeOccurrence`.
   const makeOtherAdmin = async () => {
     await db.orm.public.User.where({ id: OTHER_STUDENT_ID }).update({ role: 'ADMIN' })
@@ -564,6 +571,93 @@ describeDb('admin enrollment request repository against the database', () => {
     const getSchedule = createGetSchedule({ enrollments: enrollmentRepository, ensureEnrollments: ensure })
     expect((await getSchedule(STUDENT_ID)).map((entry) => entry.classId)).toEqual([outOfScopeClasses[0]!.id])
     expect(fetches()).toBe(0)
+  })
+
+  it('keeps an accepted enrollment that Sigarra does not show yet while refreshing the other occurrences', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-ahead', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-ahead')).kind).toBe('ok')
+    const expected = [{ classId: scopeClasses[0]!.id }]
+
+    // Sigarra has neither the accepted class nor the old one any more.
+    const { sync, fetches } = syncReturning([])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, ttlMinutes: 0 })
+    await ensure(STUDENT_ID)
+
+    expect(fetches()).toBe(1)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual(expected)
+  })
+
+  it('takes the class Sigarra assigned once it shows an accepted enrollment', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-caught-up', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-caught-up')).kind).toBe('ok')
+
+    const { sync } = syncReturning([scopeClasses[1]!])
+    await createEnsureEnrollments({ sync, enrollments: enrollmentRepository, ttlMinutes: 0 })(STUDENT_ID)
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[1]!.id }])
+  })
+
+  it('does not restore an accepted drop that Sigarra still lists', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-drop-ahead', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-drop-ahead')).kind).toBe('ok')
+
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    await createEnsureEnrollments({ sync, enrollments: enrollmentRepository, ttlMinutes: 0 })(STUDENT_ID)
+
+    expect(fetches()).toBe(1)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+  })
+
+  it('follows Sigarra when it removes an accepted enrollment it had already shown', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-reversed', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-reversed')).kind).toBe('ok')
+
+    await refreshFrom([scopeClasses[0]!, outOfScopeClasses[0]!])
+    await refreshFrom([outOfScopeClasses[0]!])
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+  })
+
+  it('follows Sigarra when it re-enrolls the student after showing an accepted drop', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await addRequest({ id: 'req-drop-reversed', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-drop-reversed')).kind).toBe('ok')
+
+    await refreshFrom([])
+    await refreshFrom([scopeClasses[0]!])
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
+  })
+
+  it('follows Sigarra again when it never shows an accepted enrollment within the time limit', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-expired', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-expired')).kind).toBe('ok')
+    const refreshAcceptedDaysAgo = async (days: number) => {
+      await db.orm.public.EnrollmentRequestOption.where({ requestId: 'req-expired' }).updateAndCount({
+        decidedAt: Temporal.Now.instant().subtract({ hours: days * 24 }),
+      })
+      await refreshFrom([])
+      return enrollmentsOf(STUDENT_ID)
+    }
+
+    expect(await refreshAcceptedDaysAgo(6)).toEqual([{ classId: scopeClasses[0]!.id }])
+    expect(await refreshAcceptedDaysAgo(8)).toEqual([])
+  })
+
+  it('does not protect an accepted enrollment the student already had', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await addRequest({ id: 'req-no-op', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-no-op')).kind).toBe('ok')
+
+    await refreshFrom([])
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([])
   })
 
   it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {

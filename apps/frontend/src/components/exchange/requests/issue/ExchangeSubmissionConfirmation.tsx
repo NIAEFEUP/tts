@@ -63,7 +63,7 @@ export const ExchangeSubmissionConfirmation = ({
         ) : (
           <div>
             {Array.from(requests.values()).map((request) => (
-              <PreviewRequestCard key={request.courseUnitId} request={request} />
+              <PreviewRequestCard key={request.occurrenceId} request={request} />
             ))}
           </div>
         )}

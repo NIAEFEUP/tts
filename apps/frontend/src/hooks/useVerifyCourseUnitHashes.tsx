@@ -1,21 +1,21 @@
+import { useContext } from 'react'
 import useSWR from 'swr'
 import occurrenceService from '../api/services/occurrenceService'
 import { CourseInfo } from '../@types'
-import { getAcademicYear } from '../utils'
+import ConfigContext from '../contexts/ConfigContext'
 
 /**
  * Compares the stored hashes of picked occurrences with their current hashes.
  * @param courseUnits Picked occurrences with stored hashes
  * @returns Map of occurrence IDs to current hashes for entries that differ
  */
-const fetchAndVerifyCourseUnitHashes = async (courseUnits: CourseInfo[]) => {
+const fetchAndVerifyCourseUnitHashes = async (courseUnits: CourseInfo[], academicYear: number) => {
   if (!courseUnits || courseUnits.length === 0) {
     return new Map<number, string>()
   }
 
   try {
     // Older planner selections may have been stored without an academic year.
-    const academicYear = getAcademicYear()
     const occurrences = courseUnits.map(({ id, occurrenceYear }) => ({
       id,
       occurrenceYear: occurrenceYear ?? academicYear,
@@ -44,9 +44,17 @@ const fetchAndVerifyCourseUnitHashes = async (courseUnits: CourseInfo[]) => {
  * @returns The occurrence hash mismatches, any error, and a function to trigger revalidation
  */
 const useVerifyCourseUnitHashes = (courseUnits: CourseInfo[]) => {
-  const { data, error, mutate } = useSWR(courseUnits.length > 0 ? courseUnits : null, fetchAndVerifyCourseUnitHashes, {
-    dedupingInterval: 3600000,
-  })
+  const { activeTerm } = useContext(ConfigContext)
+  const academicYear = activeTerm?.year
+  const { data, error, mutate } = useSWR(
+    courseUnits.length > 0 && academicYear !== undefined
+      ? (['verify-hashes', academicYear, courseUnits] as const)
+      : null,
+    ([, year, units]: readonly [string, number, CourseInfo[]]) => fetchAndVerifyCourseUnitHashes(units, year),
+    {
+      dedupingInterval: 3600000,
+    },
+  )
 
   return {
     mismatchedMap: data ?? new Map<number, string>(),

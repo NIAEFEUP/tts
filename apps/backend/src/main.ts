@@ -144,7 +144,7 @@ export function createTermScheduleChecker(
 }
 
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
-  const defaults = createRepositories(db)
+  const defaults = createRepositories(db, { adminDecisionKeepDays: ENV.ADMIN_DECISION_KEEP_DAYS })
   const config = dependencies.auth?.config ?? loadAuthConfig()
 
   const repositories: Repositories = {
@@ -179,9 +179,17 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         metadata: repositories.studentCourseMetadataRepository,
       })
     : undefined
+  // Admin decisions only need the schedule to exist, so they never wait on
+  // Sigarra for a student who is already initialized.
   const ensureEnrollments = createEnsureEnrollments({
     sync: scheduleSync,
     enrollments: repositories.enrollmentRepository,
+  })
+  // One instance for every read route, so parallel reads share a fetch.
+  const ensureFreshEnrollments = createEnsureEnrollments({
+    sync: scheduleSync,
+    enrollments: repositories.enrollmentRepository,
+    ttlMinutes: ENV.SCHEDULE_SYNC_TTL_MINUTES,
   })
   const classesRefresh = createClassesRefresh(config.devAccount, dependencies.classesRefresh)
   const checkTermSchedules = createTermScheduleChecker(config.devAccount, dependencies.checkTermSchedules)
@@ -218,6 +226,7 @@ export function createApp(dependencies: Partial<AppDependencies> = {}) {
         config,
         scheduleSync,
         ensureEnrollments,
+        ensureFreshEnrollments,
         classesRefresh,
         classesRefreshWaitMs: dependencies.classesRefreshWaitMs,
         studentPhotos,

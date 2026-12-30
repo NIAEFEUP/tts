@@ -651,6 +651,10 @@ model ExchangeItem {
   statusReason String?
   updatedAt    temporal.updatedAt()
 
+  // When a Sigarra snapshot first showed this approved move. While null, the
+  // automatic schedule refresh keeps the move over an older Sigarra answer.
+  seenInSigarraAt DateTime?
+
   // Natural key — one row per participant's move per occurrence per cycle.
   @@id([cycleId, userId, occurrenceId, occurrenceYear])
   @@index([userId, status])
@@ -788,6 +792,14 @@ model EnrollmentRequestOption {
   // decision has to live on the option rather than on the request alone.
   adminState EnrollmentRequestOptionState @default(UNTREATED)
 
+  // When an admin accepted or rejected this option.
+  decidedAt DateTime?
+
+  // When a Sigarra snapshot first showed this accepted option, or when it was
+  // accepted if the student's schedule already matched it. While null, the
+  // automatic schedule refresh keeps the option over an older Sigarra answer.
+  seenInSigarraAt DateTime?
+
   // Natural key - one option per occurrence per request.
   @@id([requestId, occurrenceId, occurrenceYear])
   // The admin list filters requests by occurrence scope through this column.
@@ -838,15 +850,14 @@ model Setting {
 
 // The student's cross-device planner: which course units they've picked,
 // and for each of the (up to 10) timetable drafts, which class they chose
-// per picked course unit. Everything per-device (theme, language, locked
-// toggles, hidden lesson types, the "active draft" pointer, draft icons
-// and names) stays in localStorage.
+// per picked course unit. Per-device settings (theme, language) stay in
+// localStorage. Avatars are not stored: the FE generates them from the
+// schedule titles.
 //
-// `state` is a hash of the planner object tree (e.g. sha256 hex of the
-// canonical JSON) produced by the FE. Storing the hash (a short opaque
-// string) instead of the JSON keeps writes cheap, makes "no change" writes
-// true no-ops, and gives the FE a single token to merge on. The FE is the
-// one that canonicalizes and hashes — the BE is dumb storage.
+// `state` is the full planner state (schedule titles, options and picked
+// classes) as one string, in a format the FE chooses. The BE is dumb
+// storage: it saves the string as sent and never reads it. Every save
+// rewrites the row and bumps `updatedAt`, even when nothing changed.
 //
 // Last writer wins per row; cross-device conflict resolution is the
 // client's problem (compare `updatedAt` against the local last-write
@@ -859,7 +870,7 @@ model PlannerState {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   year          Int // e.g. 2025 = academic year 2025/26
 
-  state         String // hash of the planner state, owned by the FE
+  state         String // planner state (titles and options), owned by the FE
   updatedAt     temporal.updatedAt()
 
   @@id([userId, year])

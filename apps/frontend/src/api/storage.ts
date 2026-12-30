@@ -1,22 +1,39 @@
 import { MultipleOptions, Major, PickedCourses } from '../@types/index'
 import API from './backend'
-import { getSemester, getSchoolYear } from '../utils'
-const storeCurrentVisit = () => {
-  const currentSemester = getSemester()
-  const currentYear = getSchoolYear()
-  const multipleOptions = getMultipleOptionsStorage()
-  const storedVisit = JSON.parse(localStorage.getItem('niaefeup-tts.current-visit'))
+import { formatSchoolYear } from '../utils'
+import type { ActiveTerm } from '../@types'
+import { CURRENT_VISIT_KEY, createVisitMarker, isVisitForTerm, parseStoredVisit } from './currentVisit'
+import type { StoredVisit } from './currentVisit'
 
-  if (
-    (storedVisit == null && multipleOptions[0]?.course_options.length === 0) ||
-    storedVisit?.year !== currentYear ||
-    storedVisit?.semester !== currentSemester
-  ) {
-    localStorage.clear()
+let currentActiveTerm: ActiveTerm | null = null
+let termGeneration = 0
+
+const setActiveTerm = (term: ActiveTerm | null) => {
+  const previous = currentActiveTerm
+  currentActiveTerm = term
+
+  if (term && (!previous || previous.year !== term.year || previous.semester !== term.semester)) {
+    termGeneration += 1
   }
-
-  localStorage.setItem('niaefeup-tts.current-visit', JSON.stringify({ year: currentYear, semester: currentSemester }))
 }
+
+const getTermGeneration = () => termGeneration
+
+const getCurrentVisit = (): StoredVisit | null => parseStoredVisit(localStorage.getItem(CURRENT_VISIT_KEY))
+
+// A stale tab must not persist planner data after another tab moved the visit marker.
+const canPersistPlannerData = () => currentActiveTerm === null || isVisitForTerm(getCurrentVisit(), currentActiveTerm)
+
+const storeCurrentVisit = (term: ActiveTerm): boolean => {
+  const storedVisit = getCurrentVisit()
+  const sameTerm = isVisitForTerm(storedVisit, term)
+
+  if (!sameTerm) localStorage.clear()
+
+  localStorage.setItem(CURRENT_VISIT_KEY, JSON.stringify(createVisitMarker(term)))
+  return !sameTerm
+}
+
 const isStorageValid = (key: string) => {
   const storedFetchDate = JSON.parse(localStorage.getItem(key + '.fetch-date'))
   if (storedFetchDate === null) return false
@@ -24,11 +41,13 @@ const isStorageValid = (key: string) => {
 }
 
 const writeStorage = (key: string, value: any) => {
+  if (!canPersistPlannerData()) return
   localStorage.setItem(key, JSON.stringify(value))
   localStorage.setItem(key + '.fetch-date', JSON.stringify(new Date()))
 }
 
 const writeStorageInvalid = (key: string, INITIAL_VALUE?: any) => {
+  if (!canPersistPlannerData()) return
   localStorage.setItem(key, JSON.stringify(INITIAL_VALUE))
   localStorage.setItem(key + '.fetch-date', null)
 }
@@ -177,15 +196,15 @@ const updateBackendDataVersion = async (): Promise<void> => {
 
 const SHOW_EXCHANGE_ALERT_SESSION_KEY = 'niaefeup-tts.show-exchange-alert.session'
 
-const setShowExchangeAlertStorage = (): void => {
+const setShowExchangeAlertStorage = (term: ActiveTerm): void => {
   const session = {
-    year: getSchoolYear(),
-    semester: String(import.meta.env.VITE_APP_SEMESTER),
+    year: formatSchoolYear(term.year),
+    semester: String(term.semester),
   }
   localStorage.setItem(SHOW_EXCHANGE_ALERT_SESSION_KEY, JSON.stringify(session))
 }
 
-const getShowExchangeAlertStorage = (): boolean => {
+const getShowExchangeAlertStorage = (term: ActiveTerm): boolean => {
   const storedSession = localStorage.getItem(SHOW_EXCHANGE_ALERT_SESSION_KEY)
 
   if (storedSession === null) return true
@@ -193,8 +212,8 @@ const getShowExchangeAlertStorage = (): boolean => {
   try {
     const lastSession = JSON.parse(storedSession)
 
-    const currentYear = String(getSchoolYear())
-    const currentSemester = String(import.meta.env.VITE_APP_SEMESTER)
+    const currentYear = formatSchoolYear(term.year)
+    const currentSemester = String(term.semester)
 
     if (currentYear !== String(lastSession.year) || currentSemester !== String(lastSession.semester)) {
       return true
@@ -216,6 +235,10 @@ const StorageAPI = {
   getPickedCoursesStorage,
   setPickedCoursesStorage,
   getCourseFilteredTeachersStorage,
+  getCurrentVisit,
+  isVisitForTerm,
+  setActiveTerm,
+  getTermGeneration,
   storeCurrentVisit,
   getShowExchangeAlertStorage,
   setShowExchangeAlertStorage,

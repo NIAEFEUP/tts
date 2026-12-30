@@ -18,6 +18,7 @@ import type { EnrollmentRequestRepository } from '@/domain/ports/enrollment-requ
 import type { AdminEnrollmentRequestRepository } from '@/domain/ports/admin-enrollment-request.repository'
 import type { AdminExchangeRepository } from '@/domain/ports/admin-exchange.repository'
 import type { SettingsRepository } from '@/domain/ports/settings.repository'
+import type { PlannerStateRepository } from '@/domain/ports/planner-state.repository'
 
 import { createExchangePeriodsRepository } from './prisma-exchange-periods.repository'
 import { createCourseRepository } from './prisma-course.repository'
@@ -38,6 +39,7 @@ import { createEnrollmentRequestRepository } from './prisma-enrollment-request.r
 import { createPrismaAdminEnrollmentRequestRepository } from './prisma-admin-enrollment-request.repository'
 import { createPrismaAdminExchangeRepository } from './prisma-admin-exchange.repository'
 import { createSettingsRepository } from './prisma-settings.repository'
+import { createPlannerStateRepository } from './prisma-planner-state.repository'
 
 export type Repositories = {
   courseRepository: CourseRepository
@@ -59,9 +61,15 @@ export type Repositories = {
   adminEnrollmentRequestRepository: AdminEnrollmentRequestRepository
   settingsRepository: SettingsRepository
   adminExchangeRepository: AdminExchangeRepository
+  plannerStateRepository: PlannerStateRepository
 }
 
-export function createRepositories(db: Db): Repositories {
+export type RepositoryOptions = {
+  /** Days an admin decision that Sigarra has not shown yet is kept over its answer. */
+  adminDecisionKeepDays?: number
+}
+
+export function createRepositories(db: Db, { adminDecisionKeepDays }: RepositoryOptions = {}): Repositories {
   return {
     courseRepository: createCourseRepository({ db }),
     courseUnitRepository: createCourseUnitRepository({ db }),
@@ -69,7 +77,7 @@ export function createRepositories(db: Db): Repositories {
     occurrenceRepository: createOccurrenceRepository({ db }),
     userRepository: createUserRepository({ db }),
     sessionRepository: createSessionRepository({ db }),
-    enrollmentRepository: createEnrollmentRepository({ db }),
+    enrollmentRepository: createEnrollmentRepository({ db, adminDecisionKeepDays }),
     eligibleOccurrenceRepository: createEligibleOccurrenceRepository({ db }),
     studentCourseMetadataRepository: createStudentCourseMetadataRepository({ db }),
     classRepository: createClassRepository({ db }),
@@ -82,5 +90,6 @@ export function createRepositories(db: Db): Repositories {
     adminEnrollmentRequestRepository: createPrismaAdminEnrollmentRequestRepository({ db }),
     adminExchangeRepository: createPrismaAdminExchangeRepository({ db }),
     settingsRepository: createSettingsRepository({ db }),
+    plannerStateRepository: createPlannerStateRepository({ db }),
   }
 }

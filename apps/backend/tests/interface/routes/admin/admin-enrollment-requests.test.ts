@@ -349,6 +349,30 @@ describe('admin enrollment requests routes', () => {
       expect(errorCode(decidedAgain.body)).toBe('enrollment-request-not-pending')
     })
 
+    it('does not contact Sigarra for a student whose saved schedule is past the TTL', async () => {
+      let fetches = 0
+      const { request } = createEnrollmentRequestsApp({
+        requests: [
+          makeRequest({
+            id: 'req-stale-schedule',
+            userId: STUDENT,
+            options: [occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true)],
+          }),
+        ],
+        role: 'ADMIN',
+        syncedAt: 0,
+        scheduleSync: {
+          fetchEnrollments: async () => {
+            fetches++
+            return []
+          },
+        },
+      })
+
+      expect((await request('POST', accept('req-stale-schedule'))).status).toBe(200)
+      expect(fetches).toBe(0)
+    })
+
     it('accepts a request that is awaiting information', async () => {
       const awaiting = makeRequest({
         id: 'req-awaiting',

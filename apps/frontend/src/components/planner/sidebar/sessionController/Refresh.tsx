@@ -16,6 +16,7 @@ const Refresh = () => {
   const [isLoading, setIsLoading] = useState(false)
 
   const updateCourses = async () => {
+    const termGeneration = StorageAPI.getTermGeneration()
     setIsLoading(true)
 
     try {
@@ -31,6 +32,7 @@ const Refresh = () => {
             }
           }),
         )
+        if (StorageAPI.getTermGeneration() !== termGeneration) return
 
         const finalCourses = pickedCourses.map((course) =>
           mismatchedMap.has(course.id)
