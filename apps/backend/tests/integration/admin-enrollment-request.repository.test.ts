@@ -634,6 +634,22 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
   })
 
+  it('follows Sigarra again when it never shows an accepted enrollment within the time limit', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-expired', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-expired')).kind).toBe('ok')
+    const refreshAcceptedDaysAgo = async (days: number) => {
+      await db.orm.public.EnrollmentRequestOption.where({ requestId: 'req-expired' }).updateAndCount({
+        decidedAt: Temporal.Now.instant().subtract({ hours: days * 24 }),
+      })
+      await refreshFrom([])
+      return enrollmentsOf(STUDENT_ID)
+    }
+
+    expect(await refreshAcceptedDaysAgo(6)).toEqual([{ classId: scopeClasses[0]!.id }])
+    expect(await refreshAcceptedDaysAgo(8)).toEqual([])
+  })
+
   it('does not protect an accepted enrollment the student already had', async () => {
     await enroll(STUDENT_ID, scopeClasses[0]!.id)
     await addRequest({ id: 'req-no-op', options: [{ occurrence: scopeOccurrence, enrolling: true }] })

@@ -840,6 +840,42 @@ describeDb('admin exchange repository against the database', () => {
     expect(await classIdsOf(TARGET_ID)).toEqual([to.id])
   })
 
+  it('follows Sigarra again when it never shows an approved swap within the time limit', async () => {
+    const enrollments = createEnrollmentRepository({ db, adminDecisionKeepDays: 7 })
+    const from = primaryClasses[0]!
+    const to = primaryClasses[1]!
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: from.id },
+      { userId: TARGET_ID, classId: to.id },
+    ])
+    await addOffer({
+      id: 'direct-expired',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: from.id,
+      toClassId: to.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+    const outcome = await repository.acceptForAdmin(ADMIN_ID, 'direct-expired')
+    if (outcome.kind !== 'ok') throw new Error(`Expected the swap to be approved, got ${outcome.kind}`)
+
+    const refreshApprovedDaysAgo = async (days: number) => {
+      await db.orm.public.ExchangeCycleAdminAction.where({ cycleId: outcome.cycle.id }).updateAndCount({
+        createdAt: Temporal.Now.instant().subtract({ hours: days * 24 }),
+      })
+      await enrollments.refreshForUser(
+        CREATOR_ID,
+        [{ occurrenceId: from.occurrenceId, occurrenceYear: from.occurrenceYear, className: from.name }],
+        (await enrollments.getSyncState(CREATOR_ID))!.syncedAt,
+      )
+      return db.orm.public.Enrollment.where({ userId: CREATOR_ID }).select('classId').all()
+    }
+
+    expect(await refreshApprovedDaysAgo(6)).toEqual([{ classId: to.id }])
+    expect(await refreshApprovedDaysAgo(8)).toEqual([{ classId: from.id }])
+  })
+
   it('refuses decisions when any occurrence in the cycle is outside admin scope', async () => {
     await addOffer({
       id: 'bundle-out-of-scope',

@@ -65,20 +65,22 @@ async function settleDecisionsShownBySigarra(tx: Transaction, userId: string, fr
     .where((item) => item.seenInSigarraAt.isNull())
     .select('cycleId', 'occurrenceId', 'occurrenceYear', 'fromClassId', 'toClassId')
     .all()
-  const approvedCycles =
+  // Approval is final, so a cycle has at most one of these actions.
+  const approvals =
     unseenMoves.length === 0
       ? []
-      : await tx.orm.public.ExchangeCycle.where((cycle) =>
-          and(cycle.id.in(unseenMoves.map((move) => move.cycleId)), cycle.adminState.eq('TREATED')),
+      : await tx.orm.public.ExchangeCycleAdminAction.where((action) =>
+          and(action.cycleId.in(unseenMoves.map((move) => move.cycleId)), action.toState.eq('TREATED')),
         )
-          .select('id')
+          .select('cycleId', 'createdAt')
           .all()
-  const approvedIds = new Set(approvedCycles.map((cycle) => cycle.id))
-  const moves: typeof unseenMoves = []
+  const approvedAt = new Map(approvals.map((action) => [action.cycleId, action.createdAt]))
+  const moves: Array<(typeof unseenMoves)[number] & { decidedAt: Temporal.Instant }> = []
   for (const move of unseenMoves) {
-    if (!approvedIds.has(move.cycleId)) continue
+    const decidedAt = approvedAt.get(move.cycleId)
+    if (!decidedAt) continue
     if (!fresh.get(occurrenceKey(move))?.has(move.toClassId)) {
-      moves.push(move)
+      moves.push({ ...move, decidedAt })
       continue
     }
     const { cycleId, occurrenceId, occurrenceYear } = move
@@ -98,7 +100,7 @@ async function settleDecisionsShownBySigarra(tx: Transaction, userId: string, fr
             option.seenInSigarraAt.isNull(),
           ),
         )
-          .select('requestId', 'occurrenceId', 'occurrenceYear', 'enrolling')
+          .select('requestId', 'occurrenceId', 'occurrenceYear', 'enrolling', 'decidedAt')
           .all()
   const options: typeof unseenOptions = []
   for (const option of unseenOptions) {
@@ -115,14 +117,22 @@ async function settleDecisionsShownBySigarra(tx: Transaction, userId: string, fr
   return { moves, options }
 }
 
-/** Occurrences whose local rows apply an admin decision that Sigarra has not shown yet. */
+/**
+ * Occurrences whose local rows apply an admin decision made since `keepSince`
+ * that Sigarra has not shown yet.
+ */
 function findOccurrencesAheadOfSigarra(
   { moves, options }: Awaited<ReturnType<typeof settleDecisionsShownBySigarra>>,
   local: ClassIdsByOccurrence,
   fresh: ClassIdsByOccurrence,
+  keepSince: Temporal.Instant,
 ): Set<string> {
+  const isKept = (decidedAt: Temporal.Instant | null) =>
+    decidedAt !== null && Temporal.Instant.compare(decidedAt, keepSince) >= 0
+
   const ahead = new Set<string>()
   for (const move of moves) {
+    if (!isKept(move.decidedAt)) continue
     const key = occurrenceKey(move)
     const localIds = local.get(key)
     if (localIds?.has(move.toClassId) && !localIds.has(move.fromClassId) && fresh.get(key)?.has(move.fromClassId)) {
@@ -130,13 +140,25 @@ function findOccurrencesAheadOfSigarra(
     }
   }
   for (const option of options) {
+    if (!isKept(option.decidedAt)) continue
     const key = occurrenceKey(option)
     if (local.has(key) === option.enrolling) ahead.add(key)
   }
   return ahead
 }
 
-export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentRepository {
+export const DEFAULT_ADMIN_DECISION_KEEP_DAYS = 7
+
+export type EnrollmentRepositoryDeps = {
+  db: Db
+  /** Days an admin decision that Sigarra has not shown yet is kept over its answer. */
+  adminDecisionKeepDays?: number
+}
+
+export function createEnrollmentRepository({
+  db,
+  adminDecisionKeepDays = DEFAULT_ADMIN_DECISION_KEEP_DAYS,
+}: EnrollmentRepositoryDeps): EnrollmentRepository {
   return {
     // Whether the two students have a class in the same occurrence. An
     // occurrence is the `(occurrenceId, occurrenceYear)` pair: Sigarra reuses
@@ -366,7 +388,8 @@ export function createEnrollmentRepository({ db }: { db: Db }): EnrollmentReposi
 
         const next = new Map(fresh)
         const unseen = await settleDecisionsShownBySigarra(tx, userId, fresh)
-        for (const key of findOccurrencesAheadOfSigarra(unseen, local, fresh)) {
+        const keepSince = Temporal.Now.instant().subtract({ hours: adminDecisionKeepDays * 24 })
+        for (const key of findOccurrencesAheadOfSigarra(unseen, local, fresh, keepSince)) {
           const kept = local.get(key)
           if (kept) next.set(key, kept)
           else next.delete(key)

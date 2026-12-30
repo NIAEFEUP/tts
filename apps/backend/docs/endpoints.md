@@ -774,8 +774,10 @@ replaces the saved rows before answering:
   A course unit with an approved swap or accepted enrollment request that Sigarra
   has not shown yet keeps its local rows; the other course units are refreshed.
   Once a saved Sigarra answer shows the decision, `seenInSigarraAt` is stamped on
-  it and later Sigarra changes to that course unit are followed again. The manual
-  refresh has no such exception and always stores what Sigarra returns.
+  it and later Sigarra changes to that course unit are followed again. A decision
+  Sigarra never shows is kept for `ADMIN_DECISION_KEEP_DAYS` (default `7`) after
+  it was made. The manual refresh has no such exception and always stores what
+  Sigarra returns.
 
 Only script-issued reads trigger a sync: cross-site/top-level document
 navigations never write.

@@ -792,6 +792,9 @@ model EnrollmentRequestOption {
   // decision has to live on the option rather than on the request alone.
   adminState EnrollmentRequestOptionState @default(UNTREATED)
 
+  // When an admin accepted or rejected this option.
+  decidedAt DateTime?
+
   // When a Sigarra snapshot first showed this accepted option, or when it was
   // accepted if the student's schedule already matched it. While null, the
   // automatic schedule refresh keeps the option over an older Sigarra answer.

@@ -286,7 +286,10 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
             occurrenceYear: option.occurrenceYear,
           })
             .where((optionRow) => optionRow.adminState.eq('UNTREATED'))
-            .updateAndCount({ adminState: option.decision === 'accept' ? 'TREATED' : 'REJECTED' })
+            .updateAndCount({
+              adminState: option.decision === 'accept' ? 'TREATED' : 'REJECTED',
+              decidedAt: Temporal.Now.instant(),
+            })
           if (affected !== 1) continue
           applied += 1
           if (option.decision === 'accept') appliedAccept = true

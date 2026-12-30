@@ -144,7 +144,7 @@ export function createTermScheduleChecker(
 }
 
 export function createApp(dependencies: Partial<AppDependencies> = {}) {
-  const defaults = createRepositories(db)
+  const defaults = createRepositories(db, { adminDecisionKeepDays: ENV.ADMIN_DECISION_KEEP_DAYS })
   const config = dependencies.auth?.config ?? loadAuthConfig()
 
   const repositories: Repositories = {

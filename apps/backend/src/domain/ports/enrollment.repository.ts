@@ -112,8 +112,9 @@ export type EnrollmentRepository = {
    *
    * Occurrences where an admin-approved swap or accepted enrollment request has
    * not been seen in Sigarra yet keep their local rows; every other occurrence
-   * is replaced. A decision is seen once any saved Sigarra answer shows it, and
-   * from then on Sigarra wins. `written` counts the kept rows too.
+   * is replaced. A decision is seen once any saved Sigarra answer shows it. From
+   * then on, or once the decision is too old, Sigarra wins. `written` counts the
+   * kept rows too.
    */
   refreshForUser(
     userId: string,
