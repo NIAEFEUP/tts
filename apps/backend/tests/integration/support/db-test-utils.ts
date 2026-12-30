@@ -21,7 +21,7 @@ if (!RUN_DB_TESTS && process.env.npm_lifecycle_event === 'test:db') {
 
 export const describeDb = RUN_DB_TESTS ? describe : describe.skip
 
-type TransactionClient = Parameters<Parameters<Db['transaction']>[0]>[0]
+export type TransactionClient = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 export type HeldTransactionLock<T = void> = {
   /** Transaction id of the connection holding the lock. */
@@ -62,20 +62,20 @@ export async function holdTransactionLock<T = void>(
   })
 
   // If acquiring the lock throws, surface that failure instead of hanging on
-  // the `locked` promise forever.
-  const xid = await Promise.race([
-    locked,
-    result.then(
-      () => {
-        throw new Error('Lock holder transaction finished before reporting its lock')
-      },
-      (error: unknown) => {
-        throw error
-      },
-    ),
-  ])
+  // the `locked` promise forever. Returning an outcome instead of throwing from
+  // this branch avoids an unhandled rejection if the holder later fails after
+  // `locked` has already won the race.
+  const finished = result.then(
+    () => ({ kind: 'finished' as const }),
+    (error: unknown) => ({ kind: 'failed' as const, error }),
+  )
+  const acquiredOutcome = await Promise.race([locked.then((xid) => ({ kind: 'locked' as const, xid })), finished])
+  if (acquiredOutcome.kind === 'failed') throw acquiredOutcome.error
+  if (acquiredOutcome.kind === 'finished') {
+    throw new Error('Lock holder transaction finished before reporting its lock')
+  }
 
-  return { xid, release, result }
+  return { xid: acquiredOutcome.xid, release, result }
 }
 
 async function countLockWaiters(xid: string): Promise<number> {
@@ -135,15 +135,17 @@ function postgresSqlState(error: unknown): string | undefined {
   return postgresSqlState(record.cause)
 }
 
-/**
- * Awaits concurrent operations and fails clearly if any of them hit a Postgres
- * deadlock (`40P01`). Use instead of bare `Promise.all` so a deadlock cannot be
- * mistaken for one of the expected refusal outcomes.
- */
-export async function raceWithoutDeadlock<T extends readonly unknown[]>(operations: {
-  readonly [K in keyof T]: Promise<T[K]>
-}): Promise<{ [K in keyof T]: T[K] }> {
-  const settled = await Promise.allSettled(operations)
+type SettledOutcome<T> = { status: 'fulfilled'; value: T } | { status: 'rejected'; reason: unknown }
+
+/** Attaches rejection handling immediately so failures never go unobserved. */
+function settle<T>(promise: Promise<T>): Promise<SettledOutcome<T>> {
+  return promise.then(
+    (value) => ({ status: 'fulfilled' as const, value }),
+    (reason: unknown) => ({ status: 'rejected' as const, reason }),
+  )
+}
+
+function unwrapSettled<T extends readonly unknown[]>(settled: { readonly [K in keyof T]: SettledOutcome<T[K]> }): T {
   for (const result of settled) {
     if (result.status === 'rejected' && postgresSqlState(result.reason) === '40P01') {
       throw new Error('Concurrent operations deadlocked (PostgreSQL 40P01)', { cause: result.reason })
@@ -152,8 +154,71 @@ export async function raceWithoutDeadlock<T extends readonly unknown[]>(operatio
   for (const result of settled) {
     if (result.status === 'rejected') throw result.reason
   }
-  return settled.map((result) => (result as PromiseFulfilledResult<unknown>).value) as {
-    [K in keyof T]: T[K]
+  return settled.map((result) => (result as { status: 'fulfilled'; value: unknown }).value) as unknown as T
+}
+
+/**
+ * Awaits concurrent operations and fails clearly if any of them hit a Postgres
+ * deadlock (`40P01`). Use instead of bare `Promise.all` so a deadlock cannot be
+ * mistaken for one of the expected refusal outcomes.
+ */
+export async function raceWithoutDeadlock<T extends readonly unknown[]>(operations: {
+  readonly [K in keyof T]: Promise<T[K]>
+}): Promise<{ [K in keyof T]: T[K] }> {
+  const settled = await Promise.all(operations.map((operation) => settle(operation)))
+  return unwrapSettled(settled as { readonly [K in keyof T]: SettledOutcome<T[K]> })
+}
+
+/**
+ * Holds a row lock, starts the contended operations, waits until `minimum`
+ * queries are actually blocked on the lock, then releases it and settles both
+ * the holder transaction and every operation.
+ *
+ * Cleanup is guaranteed if waiter detection fails: the holder is always
+ * released and every started promise has a rejection handler attached
+ * immediately, so a polling failure cannot leave locks or connections open for
+ * fixture cleanup. Deadlocks and other failures are surfaced after draining.
+ */
+export async function raceWhileHoldingLock<const Ops extends readonly Promise<unknown>[], T = void>(options: {
+  lock: (tx: TransactionClient) => Promise<unknown>
+  afterRelease?: (tx: TransactionClient) => Promise<T>
+  start: () => Ops
+  minimum?: number
+  onTimeout: string
+}): Promise<{ holder: T; results: { readonly [K in keyof Ops]: Awaited<Ops[K]> } }> {
+  const held = await holdTransactionLock(options.lock, options.afterRelease)
+  const holderOutcome = settle(held.result)
+  let operations: Ops
+  try {
+    operations = options.start()
+  } catch (error) {
+    held.release()
+    await holderOutcome
+    throw error
+  }
+  const operationOutcomes = operations.map((operation) => settle(operation))
+  const outcomes = [holderOutcome, ...operationOutcomes]
+  const releaseAndDrain = async (): Promise<SettledOutcome<unknown>[]> => {
+    held.release()
+    return Promise.all(outcomes)
+  }
+
+  try {
+    await waitForLockWaiters(held.xid, {
+      minimum: options.minimum ?? operations.length,
+      onTimeout: options.onTimeout,
+    })
+  } catch (error) {
+    await releaseAndDrain()
+    throw error
+  }
+
+  const settled = await releaseAndDrain()
+  const [holderResult, ...operationResults] = settled
+  const settledValues = unwrapSettled([holderResult, ...operationResults] as const)
+  return {
+    holder: settledValues[0] as T,
+    results: settledValues.slice(1) as unknown as { readonly [K in keyof Ops]: Awaited<Ops[K]> },
   }
 }
 

@@ -21,11 +21,9 @@ import {
   createTestUsers,
   deleteTestUsers,
   describeDb,
-  holdTransactionLock,
   listClasses,
   listOccurrenceDetails,
-  raceWithoutDeadlock,
-  waitForLockWaiters,
+  raceWhileHoldingLock,
   type ClassRow,
   type OccurrenceDetails,
 } from './support/db-test-utils'
@@ -93,12 +91,6 @@ describeDb('admin exchange repository against the database', () => {
     return db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(sources.map((source) => source.cycleId)))
       .select('status', 'adminState')
       .first()
-  }
-
-  function holdOfferLock(offerId: string) {
-    return holdTransactionLock(async (tx) => {
-      await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
-    })
   }
 
   async function deleteTestOffers(): Promise<void> {
@@ -880,15 +872,19 @@ describeDb('admin exchange repository against the database', () => {
     const first = await exchanges.acceptCycle({ offerId: 'admin-vs-accept', userId: CREATOR_ID })
     expect(first.kind).toBe('accepted')
 
-    const holder = await holdOfferLock('admin-vs-accept')
-    const adminDecision = repository.acceptForAdmin(ADMIN_ID, 'admin-vs-accept')
-    const participantAccept = exchanges.acceptCycle({ offerId: 'admin-vs-accept', userId: TARGET_ID })
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [adminOutcome, participantOutcome],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: 'admin-vs-accept' }).forNoKeyUpdate().select('id').first()
+      },
+      start: () =>
+        [
+          repository.acceptForAdmin(ADMIN_ID, 'admin-vs-accept'),
+          exchanges.acceptCycle({ offerId: 'admin-vs-accept', userId: TARGET_ID }),
+        ] as const,
       onTimeout: 'admin approval and participant accept never both blocked on the offer lock',
     })
-    holder.release()
-    const [adminOutcome, participantOutcome] = await raceWithoutDeadlock([adminDecision, participantAccept] as const)
 
     expect(adminOutcome.kind).toBe('ok')
     expect(participantOutcome.kind).toBe('accepted')
@@ -947,18 +943,22 @@ describeDb('admin exchange repository against the database', () => {
       cycle: { status: 'PENDING', adminState: 'UNTREATED' },
     })
 
-    const holder = await holdOfferLock('admin-vs-cancel')
-    const adminDecision = repository.acceptForAdmin(ADMIN_ID, 'admin-vs-cancel')
-    const cancellation = exchanges.cancelOffer({
-      offerId: 'admin-vs-cancel',
-      reason: 'Cancelled by the offer creator',
-    })
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [adminOutcome, cancelOutcome],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: 'admin-vs-cancel' }).forNoKeyUpdate().select('id').first()
+      },
+      start: () =>
+        [
+          repository.acceptForAdmin(ADMIN_ID, 'admin-vs-cancel'),
+          exchanges.cancelOffer({
+            offerId: 'admin-vs-cancel',
+            reason: 'Cancelled by the offer creator',
+          }),
+        ] as const,
       onTimeout: 'admin approval and participant cancellation never both blocked on the offer lock',
     })
-    holder.release()
-    const [adminOutcome, cancelOutcome] = await raceWithoutDeadlock([adminDecision, cancellation] as const)
 
     const source = await db.orm.public.ExchangeCycleSource.where({ requestId: 'admin-vs-cancel' })
       .select('cycleId')

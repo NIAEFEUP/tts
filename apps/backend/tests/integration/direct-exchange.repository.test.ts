@@ -12,10 +12,8 @@ import {
   createTestUsers,
   deleteTestUsers,
   describeDb,
-  holdTransactionLock,
   listClasses,
-  raceWithoutDeadlock,
-  waitForLockWaiters,
+  raceWhileHoldingLock,
 } from './support/db-test-utils'
 
 const CREATOR_ID = '900000011'
@@ -213,23 +211,20 @@ describeDb('direct exchange creation against the database', () => {
     // Hold the offer lock a concurrent acceptance takes, then mark the cycle
     // accepted before releasing it. The replacement must re-read the cycle
     // after acquiring the same lock instead of cancelling the accepted swap.
-    const acceptance = await holdTransactionLock(
-      async (tx) => {
+    const {
+      results: [replacing],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
         await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
       },
-      async (tx) => {
+      afterRelease: async (tx) => {
         await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
       },
-    )
-    const replacing = exchanges.createDirectExchange(direct({ replace: true }))
+      start: () => [exchanges.createDirectExchange(direct({ replace: true }))] as const,
+      onTimeout: 'replacement never blocked on the offer lock',
+    })
 
-    // Release only once the replacement is actually blocked on the offer lock;
-    // a fixed sleep is not enough under load.
-    await waitForLockWaiters(acceptance.xid, { onTimeout: 'replacement never blocked on the offer lock' })
-    acceptance.release()
-    await acceptance.result
-
-    expect(await replacing).toEqual({ kind: 'duplicate' })
+    expect(replacing).toEqual({ kind: 'duplicate' })
     expect(await exchanges.findById(offerId)).toMatchObject({
       status: 'MATCHED',
       cycle: { status: 'ACCEPTED' },
@@ -248,18 +243,15 @@ describeDb('direct exchange creation against the database', () => {
   })
 
   it('serializes two identical concurrent submissions: one is created, the other is a duplicate', async () => {
-    const holder = await holdTransactionLock(async (tx) => {
-      await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
-    })
-    const first = exchanges.createDirectExchange(direct())
-    const second = exchanges.createDirectExchange(direct())
-
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [firstOutcome, secondOutcome],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
+      },
+      start: () => [exchanges.createDirectExchange(direct()), exchanges.createDirectExchange(direct())] as const,
       onTimeout: 'both direct exchange submissions never blocked on the user lock',
     })
-    holder.release()
-    const [, firstOutcome, secondOutcome] = await raceWithoutDeadlock([holder.result, first, second] as const)
 
     expect([firstOutcome.kind, secondOutcome.kind].sort()).toEqual(['created', 'duplicate'])
     expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
@@ -269,24 +261,25 @@ describeDb('direct exchange creation against the database', () => {
     // Holding the shared student's row makes both submissions wait before
     // taking either participant lock, with reversed creator/target order and
     // different moves so sorting is what prevents a deadlock.
-    const holder = await holdTransactionLock(async (tx) => {
-      await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
-    })
-    const creatorFirst = exchanges.createDirectExchange(direct())
-    const otherFirst = exchanges.createDirectExchange(
-      direct({
-        creatorId: OTHER_ID,
-        targetUserId: CREATOR_ID,
-        items: [...swap(second)].reverse(),
-      }),
-    )
-
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [creatorResult, otherResult],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
+      },
+      start: () =>
+        [
+          exchanges.createDirectExchange(direct()),
+          exchanges.createDirectExchange(
+            direct({
+              creatorId: OTHER_ID,
+              targetUserId: CREATOR_ID,
+              items: [...swap(second)].reverse(),
+            }),
+          ),
+        ] as const,
       onTimeout: 'both direct exchanges never blocked on the shared user lock',
     })
-    holder.release()
-    const [, creatorResult, otherResult] = await raceWithoutDeadlock([holder.result, creatorFirst, otherFirst] as const)
 
     expect(creatorResult.kind).toBe('created')
     expect(otherResult.kind).toBe('created')

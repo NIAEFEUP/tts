@@ -9,13 +9,12 @@ import {
   createTestUsers,
   deleteTestUsers,
   describeDb,
-  holdTransactionLock,
   listOccurrenceDetails,
   listOccurrenceRows,
-  raceWithoutDeadlock,
-  waitForLockWaiters,
+  raceWhileHoldingLock,
   type OccurrenceDetails,
   type OccurrenceKey,
+  type TransactionClient,
 } from './support/db-test-utils'
 
 // Exercises the real Prisma implementation of the exchange-period writes.
@@ -126,13 +125,11 @@ describeDb('exchange period repository writes against the database', () => {
     return (await Promise.all(courseOccurrences.map((target) => testWindowsOf(target)))).flat()
   }
 
-  function holdOccurrenceLock(target: OccurrenceKey) {
-    return holdTransactionLock(async (tx) => {
-      await tx.orm.public.Occurrence.where((row) => and(row.id.eq(target.id), row.year.eq(target.year)))
-        .forNoKeyUpdate()
-        .select('id')
-        .first()
-    })
+  function lockOccurrence(tx: TransactionClient, target: OccurrenceKey) {
+    return tx.orm.public.Occurrence.where((row) => and(row.id.eq(target.id), row.year.eq(target.year)))
+      .forNoKeyUpdate()
+      .select('id')
+      .first()
   }
 
   async function addPendingRequest(target: OccurrenceDetails, createdAt: Date): Promise<void> {
@@ -388,24 +385,25 @@ describeDb('exchange period repository writes against the database', () => {
   })
 
   it('serializes concurrent overlapping creates so only one period is stored', async () => {
-    const holder = await holdOccurrenceLock(occurrence)
-    const primary = periods.create({
-      occurrenceId: occurrence.id,
-      occurrenceYear: occurrence.year,
-      ...PRIMARY,
-    })
-    const inside = periods.create({
-      occurrenceId: occurrence.id,
-      occurrenceYear: occurrence.year,
-      ...INSIDE_PRIMARY,
-    })
-
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [primaryOutcome, insideOutcome],
+    } = await raceWhileHoldingLock({
+      lock: (tx) => lockOccurrence(tx, occurrence),
+      start: () =>
+        [
+          periods.create({
+            occurrenceId: occurrence.id,
+            occurrenceYear: occurrence.year,
+            ...PRIMARY,
+          }),
+          periods.create({
+            occurrenceId: occurrence.id,
+            occurrenceYear: occurrence.year,
+            ...INSIDE_PRIMARY,
+          }),
+        ] as const,
       onTimeout: 'both period creates never blocked on the occurrence lock',
     })
-    holder.release()
-    const [, primaryOutcome, insideOutcome] = await raceWithoutDeadlock([holder.result, primary, inside] as const)
 
     expect([primaryOutcome.kind, insideOutcome.kind].sort()).toEqual(['created', 'overlap'])
     const winnerWindow = primaryOutcome.kind === 'created' ? PRIMARY : INSIDE_PRIMARY
@@ -433,25 +431,26 @@ describeDb('exchange period repository writes against the database', () => {
     })
     if (existing.kind !== 'created') throw new Error('the create should succeed')
 
-    const holder = await holdOccurrenceLock(occurrence)
-    const creating = periods.create({
-      occurrenceId: occurrence.id,
-      occurrenceYear: occurrence.year,
-      ...SECOND,
-    })
-    const updating = periods.update({
-      id: existing.period.id,
-      occurrenceId: occurrence.id,
-      occurrenceYear: occurrence.year,
-      ...SECOND,
-    })
-
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [createOutcome, updateOutcome],
+    } = await raceWhileHoldingLock({
+      lock: (tx) => lockOccurrence(tx, occurrence),
+      start: () =>
+        [
+          periods.create({
+            occurrenceId: occurrence.id,
+            occurrenceYear: occurrence.year,
+            ...SECOND,
+          }),
+          periods.update({
+            id: existing.period.id,
+            occurrenceId: occurrence.id,
+            occurrenceYear: occurrence.year,
+            ...SECOND,
+          }),
+        ] as const,
       onTimeout: 'period create and update never both blocked on the occurrence lock',
     })
-    holder.release()
-    const [, createOutcome, updateOutcome] = await raceWithoutDeadlock([holder.result, creating, updating] as const)
 
     if (createOutcome.kind === 'created') {
       expect(updateOutcome).toEqual({ kind: 'overlap' })
@@ -499,16 +498,17 @@ describeDb('exchange period repository writes against the database', () => {
 
   it('serializes concurrent overlapping course period writes', async () => {
     const firstOccurrence = courseOccurrences[0]!
-    const holder = await holdOccurrenceLock(firstOccurrence)
-    const primary = periods.createForCourse({ courseId, ...PRIMARY })
-    const inside = periods.createForCourse({ courseId, ...INSIDE_PRIMARY })
-
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [primaryOutcome, insideOutcome],
+    } = await raceWhileHoldingLock({
+      lock: (tx) => lockOccurrence(tx, firstOccurrence),
+      start: () =>
+        [
+          periods.createForCourse({ courseId, ...PRIMARY }),
+          periods.createForCourse({ courseId, ...INSIDE_PRIMARY }),
+        ] as const,
       onTimeout: 'both course period writes never blocked on the occurrence lock',
     })
-    holder.release()
-    const [, primaryOutcome, insideOutcome] = await raceWithoutDeadlock([holder.result, primary, inside] as const)
 
     expect([primaryOutcome.kind, insideOutcome.kind].sort()).toEqual(['created', 'overlap'])
     const winnerWindow = primaryOutcome.kind === 'created' ? PRIMARY : INSIDE_PRIMARY
@@ -538,20 +538,21 @@ describeDb('exchange period repository writes against the database', () => {
 
   it('serializes a course period write racing a single occurrence create', async () => {
     const firstOccurrence = courseOccurrences[0]!
-    const holder = await holdOccurrenceLock(firstOccurrence)
-    const single = periods.create({
-      occurrenceId: firstOccurrence.id,
-      occurrenceYear: firstOccurrence.year,
-      ...PRIMARY,
-    })
-    const course = periods.createForCourse({ courseId, ...INSIDE_PRIMARY })
-
-    await waitForLockWaiters(holder.xid, {
-      minimum: 2,
+    const {
+      results: [singleOutcome, courseOutcome],
+    } = await raceWhileHoldingLock({
+      lock: (tx) => lockOccurrence(tx, firstOccurrence),
+      start: () =>
+        [
+          periods.create({
+            occurrenceId: firstOccurrence.id,
+            occurrenceYear: firstOccurrence.year,
+            ...PRIMARY,
+          }),
+          periods.createForCourse({ courseId, ...INSIDE_PRIMARY }),
+        ] as const,
       onTimeout: 'course and single period writes never both blocked on the occurrence lock',
     })
-    holder.release()
-    const [, singleOutcome, courseOutcome] = await raceWithoutDeadlock([holder.result, single, course] as const)
 
     const rows = await courseTestWindows()
     if (singleOutcome.kind === 'created') {
