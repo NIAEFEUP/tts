@@ -15,6 +15,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import { db } from '@/infrastructure/database/prisma'
 import { createPrismaAdminExchangeRepository } from '@/infrastructure/database/repositories/prisma-admin-exchange.repository'
+import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
 import { createExchangeRepository } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 
 import {
@@ -788,6 +789,51 @@ describeDb('admin exchange repository against the database', () => {
         .select('adminId', 'fromState', 'toState')
         .all(),
     ).toEqual([{ adminId: ADMIN_ID, fromState: 'UNTREATED', toState: 'TREATED' }])
+  })
+
+  it('keeps an approved swap through automatic refreshes until Sigarra shows it', async () => {
+    const enrollments = createEnrollmentRepository({ db })
+    const from = primaryClasses[0]!
+    const to = primaryClasses[1]!
+    const snapshotOf = (classRow: ClassRow) => [
+      { occurrenceId: classRow.occurrenceId, occurrenceYear: classRow.occurrenceYear, className: classRow.name },
+    ]
+    const classIdsOf = async (userId: string) =>
+      (await db.orm.public.Enrollment.where({ userId }).select('classId').all()).map((row) => row.classId)
+    const refresh = async (userId: string, classRow: ClassRow) =>
+      enrollments.refreshForUser(userId, snapshotOf(classRow), (await enrollments.getSyncState(userId))!.syncedAt)
+
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: from.id },
+      { userId: TARGET_ID, classId: to.id },
+    ])
+    await addOffer({
+      id: 'direct-ahead',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: from.id,
+      toClassId: to.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+    const before = (await enrollments.getSyncState(CREATOR_ID))!.syncedAt
+    expect((await repository.acceptForAdmin(ADMIN_ID, 'direct-ahead')).kind).toBe('ok')
+
+    // A refresh that read the state before the approval is discarded.
+    expect(await enrollments.refreshForUser(CREATOR_ID, snapshotOf(from), before)).toEqual({ kind: 'skipped' })
+
+    // Later refreshes still get the pre-swap class from Sigarra.
+    expect(await refresh(CREATOR_ID, from)).toEqual({ kind: 'replaced', written: 1 })
+    expect(await refresh(TARGET_ID, to)).toEqual({ kind: 'replaced', written: 1 })
+    expect(await classIdsOf(CREATOR_ID)).toEqual([to.id])
+    expect(await classIdsOf(TARGET_ID)).toEqual([from.id])
+
+    // Once Sigarra shows the swap, its next change is followed again.
+    await refresh(CREATOR_ID, to)
+    expect(await classIdsOf(CREATOR_ID)).toEqual([to.id])
+    expect(
+      await enrollments.refreshForUser(CREATOR_ID, [], (await enrollments.getSyncState(CREATOR_ID))!.syncedAt),
+    ).toEqual({ kind: 'replaced', written: 0 })
   })
 
   it('refuses decisions when any occurrence in the cycle is outside admin scope', async () => {

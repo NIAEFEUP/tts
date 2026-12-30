@@ -566,6 +566,45 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(fetches()).toBe(0)
   })
 
+  it('keeps an accepted enrollment that Sigarra does not show yet while refreshing the other occurrences', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-ahead', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-ahead')).kind).toBe('ok')
+    const expected = [{ classId: scopeClasses[0]!.id }]
+
+    // Sigarra has neither the accepted class nor the old one any more.
+    const { sync, fetches } = syncReturning([])
+    const ensure = createEnsureEnrollments({ sync, enrollments: enrollmentRepository, ttlMinutes: 0 })
+    await ensure(STUDENT_ID)
+
+    expect(fetches()).toBe(1)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual(expected)
+  })
+
+  it('takes the class Sigarra assigned once it shows an accepted enrollment', async () => {
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-caught-up', options: [{ occurrence: scopeOccurrence, enrolling: true }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-caught-up')).kind).toBe('ok')
+
+    const { sync } = syncReturning([scopeClasses[1]!])
+    await createEnsureEnrollments({ sync, enrollments: enrollmentRepository, ttlMinutes: 0 })(STUDENT_ID)
+
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[1]!.id }])
+  })
+
+  it('does not restore an accepted drop that Sigarra still lists', async () => {
+    await enroll(STUDENT_ID, scopeClasses[0]!.id)
+    await enroll(STUDENT_ID, outOfScopeClasses[0]!.id)
+    await addRequest({ id: 'req-drop-ahead', options: [{ occurrence: scopeOccurrence, enrolling: false }] })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-drop-ahead')).kind).toBe('ok')
+
+    const { sync, fetches } = syncReturning([scopeClasses[0]!, outOfScopeClasses[0]!])
+    await createEnsureEnrollments({ sync, enrollments: enrollmentRepository, ttlMinutes: 0 })(STUDENT_ID)
+
+    expect(fetches()).toBe(1)
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: outOfScopeClasses[0]!.id }])
+  })
+
   it('refuses an enrolling request when an occurrence has no classes, changing nothing', async () => {
     await addRequest({
       id: 'req-no-classes',

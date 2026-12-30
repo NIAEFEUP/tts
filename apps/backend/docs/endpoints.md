@@ -749,17 +749,33 @@ they have no stored enrollments), the route syncs their class assignments from
 Sigarra and saves them before answering, so the schedule is populated without a
 manual refresh. The marker is stamped by every authoritative local write
 (auto-fill, manual refresh — even when it leaves zero rows — and admin-accepted
-enrollment requests, which initialize the student before applying the request),
-so a legitimately empty schedule is never re-imported. The auto-fill is also
+enrollment requests, which initialize the student before applying the request,
+and admin-approved swaps), so a legitimately empty schedule is never re-imported. The auto-fill is also
 conditional on the marker/no-rows state being unchanged, so an explicit refresh
 or admin decision landing while the Sigarra fetch is in flight is never
 overwritten. An empty Sigarra answer is recorded as the initialized empty
 schedule (no rows written): a student with no classes is not refetched on every
-visit, and the manual refresh can resync later. Only script-issued reads trigger
-it: cross-site/top-level document navigations do not write. A sync failure or
-unmatched catalog class is logged and leaves the student uninitialized, so the
-next visit retries. Students already initialized are served from the database
-without calling Sigarra.
+visit. A sync failure or unmatched catalog class is logged and leaves the
+student uninitialized, so the next visit retries.
+
+An initialized student is served from the database while the marker is younger
+than `SCHEDULE_SYNC_TTL_MINUTES` (default `60`). Once it is older, or when rows
+exist without a marker, the next read refetches the assignments from Sigarra and
+replaces the saved rows before answering:
+
+- The read waits at most 10 s. After that it answers with the saved rows, and
+  the refresh finishes in the background for a later read.
+- A Sigarra failure or unmatched catalog class is logged and still answers `200`
+  with the saved rows. The marker does not move, so the next read retries.
+- The write is conditional on the marker being unchanged, so a manual refresh or
+  admin decision that lands during the fetch is never overwritten.
+- Admin decisions are applied in TTS before anyone makes the change in Sigarra.
+  A course unit with an approved swap or accepted enrollment request that Sigarra
+  does not show yet keeps its local rows; the other course units are refreshed.
+  The manual refresh has no such exception and always stores what Sigarra returns.
+
+Only script-issued reads trigger a sync: cross-site/top-level document
+navigations never write.
 
 Ordering: items follow the order of the student's enrollments (by class id).
 Within each item, `slots` are sorted by `dayOfWeek` and then `startMinute`, so
@@ -826,7 +842,9 @@ The refresh is a convenience snapshot, not a guarantee: exchange actions re-read
 Sigarra at action time (see
 [enrollment freshness](#enrollment-freshness-at-action-time)). If an action
 answers `409 exchange-enrollment-stale`, call this refresh and retry the action;
-the server does not refresh or retry automatically.
+the server does not retry the action automatically. Schedule reads also refresh
+on their own once the saved rows are older than `SCHEDULE_SYNC_TTL_MINUTES`; this
+endpoint refreshes immediately, whatever their age.
 
 After a successful enrollment replacement the refresh also refreshes the
 authenticated student's `StudentCourseMetadata` cache from their Sigarra
@@ -845,9 +863,11 @@ empty set. Tests inject a fake `ScheduleSync`.
 
 Returns the student’s enrolled occurrences whose exchange period is open. The list is ordered by
 academic year (newest first), then occurrence id. A missing or invalid session
-returns `401 unauthorized`. Like the schedule route, an uninitialized student is
-synced from Sigarra first (unless the request is a cross-site/document
-navigation); a concurrent schedule request shares that same fetch.
+returns `401 unauthorized`. Like the schedule route, an uninitialized student or a
+schedule older than `SCHEDULE_SYNC_TTL_MINUTES` is synced from Sigarra first
+(unless the request is a cross-site/document navigation), with the same 10 s
+limit and fallback to the saved rows; a concurrent schedule request shares that
+same fetch.
 
 ```json
 [
@@ -1098,7 +1118,8 @@ once per participant per action. It applies to:
 - approving a cycle as an admin (every move).
 
 If the check cannot confirm the classes, the action is refused and nothing is
-written. The server never auto-retries or auto-refreshes; the client should show
+written. The server never auto-retries or refreshes the saved schedule as part of
+the action, even when it is older than the schedule TTL; the client should show
 the message and let the user refresh and retry. Error messages are
 participant-neutral and never expose another participant's class names or
 occurrence ids.
@@ -2382,7 +2403,7 @@ Before applying anything, a student whose schedule has never been initialized
 (no `enrollmentsSyncedAt` marker and no stored enrollments) has their class
 schedule loaded from Sigarra, so the accepted changes apply on top of their full
 timetable. An already initialized student (marker set, or existing enrollment
-rows) is used as-is without contacting Sigarra. A rejection never touches
+rows) is used as-is without contacting Sigarra, however old the marker is. A rejection never touches
 enrollments and therefore does not sync.
 
 Decides every `UNTREATED` option inside the admin's scope in one transaction,

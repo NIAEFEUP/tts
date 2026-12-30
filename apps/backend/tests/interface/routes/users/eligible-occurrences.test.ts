@@ -86,6 +86,37 @@ describe('eligible occurrences routes', () => {
     expect(eligibleResponse.body).toEqual(occurrences)
   })
 
+  it('refreshes a stale schedule and shares the fetch with the parallel schedule request', async () => {
+    let fetches = 0
+    let refreshed = false
+    const { repository, refreshes } = createFakeEnrollmentSync({
+      hasSynced: () => true,
+      syncedAt: () => (refreshed ? Date.now() : 0),
+      onRefresh: () => {
+        refreshed = true
+      },
+    })
+    const { get: getStale } = createUsersApp(
+      repository,
+      { findByUserId: async () => (refreshed ? occurrences : []) },
+      undefined,
+      undefined,
+      {
+        fetchEnrollments: async () => {
+          fetches++
+          return [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC01' }]
+        },
+      },
+    )
+
+    const [scheduleResponse, eligibleResponse] = await Promise.all([getStale('/v1/users/me/schedule'), getStale(PATH)])
+
+    expect(fetches).toBe(1)
+    expect(refreshes).toHaveLength(1)
+    expect(scheduleResponse.status).toBe(200)
+    expect(eligibleResponse.body).toEqual(occurrences)
+  })
+
   it('does not backfill on a cross-site top-level navigation', async () => {
     let fetches = 0
     const { repository, fills } = createFakeEnrollmentSync()

@@ -265,7 +265,7 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
 
         // Capture whether the student's schedule was already initialized before
         // an accepted drop can delete their last enrollment row. A student with
-        // rows but no marker is still initialized (hasSyncedEnrollments treats
+        // rows but no marker is still initialized (getSyncState treats
         // rows as loaded). Only stamp when an acceptance changes an initialized
         // schedule; stamping a never-loaded student would make their first
         // schedule page skip Sigarra and show only this change.

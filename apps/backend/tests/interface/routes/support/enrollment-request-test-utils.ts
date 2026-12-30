@@ -1,4 +1,5 @@
 import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
+import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import type { UserRole } from '@/core/auth/user'
 import type {
   EnrollmentRequest,
@@ -240,7 +241,8 @@ export function createFakeEnrollmentRepository(
     // This harness tracks occurrences, not classes; no exchange test uses it.
     isEnrolledInClass: async () => false,
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
-    hasSyncedEnrollments: async () => true,
+    getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
+    refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 }
@@ -264,6 +266,9 @@ export type EnrollmentRequestsAppOptions = {
   occurrencesWithoutClasses?: OccurrenceKey[]
   /** The `Enrollment` table seen by the admin decisions. Mutated by accept, so tests can assert on it. */
   adminEnrollments?: FakeEnrollment[]
+  /** The student's sync marker; defaults to just synced. */
+  syncedAt?: number
+  scheduleSync?: ScheduleSync
   role?: UserRole
 }
 
@@ -274,6 +279,8 @@ export function createEnrollmentRequestsApp({
   occurrenceScopes = DEFAULT_OCCURRENCE_SCOPES,
   occurrencesWithoutClasses = [],
   adminEnrollments = [],
+  syncedAt = Date.now(),
+  scheduleSync,
   role,
 }: EnrollmentRequestsAppOptions = {}) {
   const { enrollmentRequestRepository, adminEnrollmentRequestRepository } = createSharedEnrollmentRequestRepositories({
@@ -284,9 +291,13 @@ export function createEnrollmentRequestsApp({
     adminEnrollments,
   })
   const app = createApp({
+    scheduleSync,
     repositories: {
       enrollmentRequestRepository,
-      enrollmentRepository: createFakeEnrollmentRepository(enrolledOccurrences),
+      enrollmentRepository: {
+        ...createFakeEnrollmentRepository(enrolledOccurrences),
+        getSyncState: async () => ({ initialized: true, syncedAt }),
+      },
       occurrenceRepository: createFakeOccurrenceRepository(),
       exchangePeriodsRepository: createFakeExchangePeriodsRepository({ exchangePeriods }),
       sessionRepository: createFakeSessions(role ? { ...TEST_USER, role } : undefined),

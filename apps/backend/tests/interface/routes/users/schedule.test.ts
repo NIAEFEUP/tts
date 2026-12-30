@@ -154,6 +154,64 @@ describe('schedule routes', () => {
     expect(fills).toEqual([])
   })
 
+  // https://github.com/NIAEFEUP/tts/issues/1174
+  it('regression #1174: refreshes a stale schedule before answering', async () => {
+    let refreshed = false
+    const moved = [{ ...enrollments[0]!, class: { ...enrollments[0]!.class, id: 679, name: '1LEIC02' } }]
+    const { repository, fills, refreshes } = createFakeEnrollmentSync({
+      read: () => (refreshed ? moved : enrollments),
+      syncedAt: () => (refreshed ? Date.now() : Date.now() - 24 * 60 * 60_000),
+      onRefresh: () => {
+        refreshed = true
+      },
+    })
+    const latest = [{ occurrenceId: 12345, occurrenceYear: 2026, className: '1LEIC02' }]
+    const { get: getStale } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => latest,
+    })
+
+    const { status, body } = await getStale('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect((body as Array<{ className: string }>).map((entry) => entry.className)).toEqual(['1LEIC02'])
+    expect(refreshes).toEqual([{ userId: TEST_USER.id, enrollments: latest }])
+    expect(fills).toEqual([])
+  })
+
+  it('serves the saved rows when refreshing a stale schedule fails', async () => {
+    const { repository, refreshes } = createFakeEnrollmentSync({ read: () => enrollments, syncedAt: () => 0 })
+    const { get: getStale } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        throw new Error('Sigarra is down')
+      },
+    })
+
+    const { status, body } = await getStale('/v1/users/me/schedule')
+
+    expect(status).toBe(200)
+    expect(body).toEqual([expect.objectContaining({ classId: 678 })])
+    expect(refreshes).toEqual([])
+  })
+
+  it('does not refresh a stale schedule on a cross-site top-level navigation', async () => {
+    let fetches = 0
+    const { repository, refreshes } = createFakeEnrollmentSync({ read: () => enrollments, syncedAt: () => 0 })
+    const { get: getNavigation } = createUsersApp(repository, undefined, undefined, undefined, {
+      fetchEnrollments: async () => {
+        fetches++
+        return []
+      },
+    })
+
+    const { status } = await getNavigation('/v1/users/me/schedule', {
+      headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+    })
+
+    expect(status).toBe(200)
+    expect(fetches).toBe(0)
+    expect(refreshes).toEqual([])
+  })
+
   it('does not backfill on a cross-site top-level navigation', async () => {
     let fetches = 0
     const { repository, fills } = createFakeEnrollmentSync()
