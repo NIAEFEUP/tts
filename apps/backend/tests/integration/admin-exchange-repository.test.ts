@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { Temporal } from 'temporal-polyfill'
 
 import type {
@@ -15,6 +15,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import { db } from '@/infrastructure/database/prisma'
 import { createPrismaAdminExchangeRepository } from '@/infrastructure/database/repositories/prisma-admin-exchange.repository'
+import { createEnrollmentRepository } from '@/infrastructure/database/repositories/prisma-enrollment.repository'
 import { createExchangeRepository } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 
 import {
@@ -788,6 +789,179 @@ describeDb('admin exchange repository against the database', () => {
         .select('adminId', 'fromState', 'toState')
         .all(),
     ).toEqual([{ adminId: ADMIN_ID, fromState: 'UNTREATED', toState: 'TREATED' }])
+  })
+
+  it('keeps an approved swap through automatic refreshes until Sigarra shows it', async () => {
+    const enrollments = createEnrollmentRepository({ db })
+    const from = primaryClasses[0]!
+    const to = primaryClasses[1]!
+    const snapshotOf = (classRow: ClassRow) => [
+      { occurrenceId: classRow.occurrenceId, occurrenceYear: classRow.occurrenceYear, className: classRow.name },
+    ]
+    const classIdsOf = async (userId: string) =>
+      (await db.orm.public.Enrollment.where({ userId }).select('classId').all()).map((row) => row.classId)
+    const refresh = async (userId: string, classRow: ClassRow) =>
+      enrollments.refreshForUser(userId, snapshotOf(classRow), (await enrollments.getSyncState(userId))!.syncedAt)
+
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: from.id },
+      { userId: TARGET_ID, classId: to.id },
+    ])
+    await addOffer({
+      id: 'direct-ahead',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: from.id,
+      toClassId: to.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+    const before = (await enrollments.getSyncState(CREATOR_ID))!.syncedAt
+    expect((await repository.acceptForAdmin(ADMIN_ID, 'direct-ahead')).kind).toBe('ok')
+
+    // A refresh that read the state before the approval is discarded.
+    expect(await enrollments.refreshForUser(CREATOR_ID, snapshotOf(from), before)).toEqual({ kind: 'skipped' })
+
+    // Later refreshes still get the pre-swap class from Sigarra.
+    expect(await refresh(CREATOR_ID, from)).toEqual({ kind: 'replaced', written: 1 })
+    expect(await refresh(TARGET_ID, to)).toEqual({ kind: 'replaced', written: 1 })
+    expect(await classIdsOf(CREATOR_ID)).toEqual([to.id])
+    expect(await classIdsOf(TARGET_ID)).toEqual([from.id])
+
+    // Once Sigarra shows the swap, undoing it there is followed.
+    await refresh(CREATOR_ID, to)
+    expect(await classIdsOf(CREATOR_ID)).toEqual([to.id])
+    await refresh(CREATOR_ID, from)
+    expect(await classIdsOf(CREATOR_ID)).toEqual([from.id])
+
+    // A manual refresh that shows the swap counts too.
+    await enrollments.replaceForUser(TARGET_ID, snapshotOf(from))
+    await refresh(TARGET_ID, to)
+    expect(await classIdsOf(TARGET_ID)).toEqual([to.id])
+  })
+
+  it('follows Sigarra again when it never shows an approved swap within the time limit', async () => {
+    const enrollments = createEnrollmentRepository({ db, adminDecisionKeepDays: 7 })
+    const from = primaryClasses[0]!
+    const to = primaryClasses[1]!
+    await db.orm.public.Enrollment.createAll([
+      { userId: CREATOR_ID, classId: from.id },
+      { userId: TARGET_ID, classId: to.id },
+    ])
+    await addOffer({
+      id: 'direct-expired',
+      type: 'DIRECT',
+      status: 'MATCHED',
+      occurrence: primaryOccurrence,
+      fromClassId: from.id,
+      toClassId: to.id,
+      cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+    })
+    const outcome = await repository.acceptForAdmin(ADMIN_ID, 'direct-expired')
+    if (outcome.kind !== 'ok') throw new Error(`Expected the swap to be approved, got ${outcome.kind}`)
+
+    const refreshApprovedDaysAgo = async (days: number) => {
+      await db.orm.public.ExchangeCycleAdminAction.where({ cycleId: outcome.cycle.id }).updateAndCount({
+        createdAt: Temporal.Now.instant().subtract({ hours: days * 24 }),
+      })
+      await enrollments.refreshForUser(
+        CREATOR_ID,
+        [{ occurrenceId: from.occurrenceId, occurrenceYear: from.occurrenceYear, className: from.name }],
+        (await enrollments.getSyncState(CREATOR_ID))!.syncedAt,
+      )
+      return db.orm.public.Enrollment.where({ userId: CREATOR_ID }).select('classId').all()
+    }
+
+    expect(await refreshApprovedDaysAgo(6)).toEqual([{ classId: to.id }])
+    expect(await refreshApprovedDaysAgo(8)).toEqual([{ classId: from.id }])
+  })
+
+  describe('with several approved swaps in one occurrence', () => {
+    const enrollments = createEnrollmentRepository({ db, adminDecisionKeepDays: 7 })
+    const classOf = async () =>
+      (await db.orm.public.Enrollment.where({ userId: CREATOR_ID }).select('classId').all()).map((row) => row.classId)
+    const snapshotOf = (classRow: ClassRow) => [
+      { occurrenceId: classRow.occurrenceId, occurrenceYear: classRow.occurrenceYear, className: classRow.name },
+    ]
+    const refreshTo = async (classRow: ClassRow) => {
+      const { syncedAt } = (await enrollments.getSyncState(CREATOR_ID))!
+      await enrollments.refreshForUser(CREATOR_ID, snapshotOf(classRow), syncedAt)
+      return classOf()
+    }
+    /** Approves a swap that moves the creator, and returns its cycle id. */
+    const approveSwap = async (id: string, from: ClassRow, to: ClassRow) => {
+      await db.orm.public.Enrollment.where({ userId: TARGET_ID }).deleteAll()
+      await db.orm.public.Enrollment.create({ userId: TARGET_ID, classId: to.id })
+      await addOffer({
+        id,
+        type: 'DIRECT',
+        status: 'MATCHED',
+        occurrence: primaryOccurrence,
+        fromClassId: from.id,
+        toClassId: to.id,
+        cycle: { status: 'PENDING', adminState: 'UNTREATED', itemStatuses: ['PENDING', 'PENDING'] },
+      })
+      const outcome = await repository.acceptForAdmin(ADMIN_ID, id)
+      if (outcome.kind !== 'ok') throw new Error(`Expected ${id} to be approved, got ${outcome.kind}`)
+      return outcome.cycle.id
+    }
+    const backdate = (cycleId: string, days: number) =>
+      db.orm.public.ExchangeCycleAdminAction.where({ cycleId }).updateAndCount({
+        createdAt: Temporal.Now.instant().subtract({ hours: days * 24 }),
+      })
+
+    let a: ClassRow
+    let b: ClassRow
+    let c: ClassRow
+
+    beforeEach(async () => {
+      a = primaryClasses[0]!
+      b = primaryClasses[1]!
+      // The demo catalog has two classes per occurrence.
+      c = await db.orm.public.Class.create({
+        id: Math.max(...(await listClasses()).map((row) => row.id)) + 1,
+        occurrenceId: a.occurrenceId,
+        occurrenceYear: a.occurrenceYear,
+        name: 'SWAP-CHAIN-TEST',
+      })
+      await db.orm.public.Enrollment.create({ userId: CREATOR_ID, classId: a.id })
+    })
+
+    afterEach(async () => {
+      await deleteTestOffers()
+      await db.orm.public.Enrollment.where({ classId: c.id }).deleteAll()
+      await db.orm.public.Class.where({ id: c.id }).deleteAll()
+    })
+
+    it('keeps the last class while Sigarra catches up one swap at a time', async () => {
+      await approveSwap('chain-1', a, b)
+      await approveSwap('chain-2', b, c)
+
+      expect(await refreshTo(a)).toEqual([c.id])
+      expect(await refreshTo(b)).toEqual([c.id])
+      expect(await refreshTo(c)).toEqual([c.id])
+      // Sigarra has shown both swaps, so its next change is followed.
+      expect(await refreshTo(a)).toEqual([a.id])
+    })
+
+    it('counts the time limit of the whole chain from the latest swap', async () => {
+      const first = await approveSwap('chain-old', a, b)
+      const second = await approveSwap('chain-recent', b, c)
+      await backdate(first, 8)
+      expect(await refreshTo(a)).toEqual([c.id])
+
+      await backdate(first, 9)
+      await backdate(second, 8)
+      expect(await refreshTo(a)).toEqual([a.id])
+    })
+
+    it('ignores a swap that a manual refresh undid before the next one', async () => {
+      await approveSwap('undone', a, b)
+      await enrollments.replaceForUser(CREATOR_ID, snapshotOf(a))
+      await approveSwap('replacement', a, c)
+
+      expect(await refreshTo(a)).toEqual([c.id])
+    })
   })
 
   it('refuses decisions when any occurrence in the cycle is outside admin scope', async () => {

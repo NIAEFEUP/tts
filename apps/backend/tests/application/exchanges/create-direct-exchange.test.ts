@@ -101,7 +101,8 @@ function setup({
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async (userId, classId) => (enrolled[userId] ?? []).includes(classId),
-    hasSyncedEnrollments: fail,
+    getSyncState: fail,
+    refreshForUser: fail,
     replaceForUser: fail,
     fillForUserIfEmpty: fail,
   }

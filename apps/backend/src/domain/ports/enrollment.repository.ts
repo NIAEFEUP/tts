@@ -45,6 +45,23 @@ export type ReplaceEnrollmentsResult =
       missing: ScheduleEnrollment[]
     }
 
+/** Outcome of refreshing saved enrollments that may have changed since they were read. */
+export type RefreshEnrollmentsResult =
+  | ReplaceEnrollmentsResult
+  /** The sync marker moved since it was read, so a newer write already won. */
+  | { kind: 'skipped' }
+
+/** Local sync state of one student. */
+export type EnrollmentSyncState = {
+  /**
+   * Whether the marker is stamped or rows exist. A student who legitimately has
+   * zero rows (an accepted drop, a refresh to empty) is initialized.
+   */
+  initialized: boolean
+  /** Epoch milliseconds of the last authoritative local write, `null` when never stamped. */
+  syncedAt: number | null
+}
+
 /** Outcome of seeding a student's enrollments only when none are stored yet. */
 export type FillEnrollmentsResult =
   | { kind: 'filled'; /** Rows written. */ written: number }
@@ -73,13 +90,8 @@ export type EnrollmentRepository = {
    * require the creator to hold the class they propose to leave.
    */
   isEnrolledInClass(userId: string, classId: number): Promise<boolean>
-  /**
-   * Whether this student's enrollment state is already initialized locally:
-   * either the first-visit marker is stamped or rows exist. A synced student
-   * who legitimately has zero rows (an accepted drop, a refresh to empty) is
-   * complete and must not be re-imported from Sigarra.
-   */
-  hasSyncedEnrollments(userId: string): Promise<boolean>
+  /** The student's local sync state, or `null` when the user does not exist. */
+  getSyncState(userId: string): Promise<EnrollmentSyncState | null>
   /**
    * Replaces every enrollment row of `userId` with `enrollments` and stamps the
    * first-visit marker, including when the new list is empty.
@@ -89,8 +101,26 @@ export type EnrollmentRepository = {
    * written (nor marked initialized) and the unmatched assignments are
    * returned: a stale catalog must never silently wipe the student's
    * enrollments.
+   *
+   * Admin decisions that `enrollments` shows are marked as seen in Sigarra.
    */
   replaceForUser(userId: string, enrollments: ScheduleEnrollment[]): Promise<ReplaceEnrollmentsResult>
+  /**
+   * Automatic counterpart of `replaceForUser`: writes only when the marker
+   * still equals `expectedSyncedAt`, so a manual refresh or admin decision that
+   * landed after the caller read the state is never overwritten.
+   *
+   * Occurrences where an admin-approved swap or accepted enrollment request has
+   * not been seen in Sigarra yet keep their local rows; every other occurrence
+   * is replaced. A decision is seen once any saved Sigarra answer shows it. From
+   * then on, or once the latest decision on the occurrence is too old, Sigarra
+   * wins. `written` counts the kept rows too.
+   */
+  refreshForUser(
+    userId: string,
+    enrollments: ScheduleEnrollment[],
+    expectedSyncedAt: number | null,
+  ): Promise<RefreshEnrollmentsResult>
   /**
    * Saves `enrollments` only when the student is still uninitialized: the
    * first-visit marker is null and no enrollment rows exist.

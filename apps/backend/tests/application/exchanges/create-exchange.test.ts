@@ -113,7 +113,8 @@ function createDeps({
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async () => enrolledInClass,
     replaceForUser: fail,
-    hasSyncedEnrollments: fail,
+    getSyncState: fail,
+    refreshForUser: fail,
     fillForUserIfEmpty: fail,
   }
 
