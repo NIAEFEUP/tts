@@ -194,6 +194,22 @@ const getMyExchanges = async ({
 export type CreateExchangeBody = Parameters<typeof client.v1.exchanges.post>[0]
 export type CreateExchangeResult = NonNullable<Awaited<ReturnType<typeof client.v1.exchanges.post>>['data']>
 export type DirectExchangeMoveInput = Extract<CreateExchangeBody, { type: 'DIRECT' }>['items'][number]
+export type MarketplaceExchangeItem = Extract<CreateExchangeBody, { type: 'MARKETPLACE' }>['items'][number]
+
+export const buildMarketplaceExchangeItem = (request: CreateRequestData): MarketplaceExchangeItem => {
+  const { occurrenceId, occurrenceYear, fromClassId, toClassId } = request
+
+  if (
+    !Number.isInteger(occurrenceId) ||
+    !Number.isInteger(occurrenceYear) ||
+    !Number.isInteger(fromClassId) ||
+    !Number.isInteger(toClassId)
+  ) {
+    throw new Error('Seleciona a turma de origem e a turma de destino em todas as unidades curriculares.')
+  }
+
+  return { occurrenceId, occurrenceYear, fromClassId, toClassId }
+}
 
 export const buildDirectExchangeItems = (requests: Iterable<CreateRequestData>): DirectExchangeMoveInput[] => {
   const entries = Array.from(requests)

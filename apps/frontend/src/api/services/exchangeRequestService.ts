@@ -3,7 +3,7 @@ import { client } from '../client'
 import { edenErrorMessage, readEdenError } from '../errors'
 import { exchangeErrorToText } from '../../utils/error'
 import { toCourseInfoWithClasses } from './occurrenceService'
-import exchangeService, { CreateExchangeBody } from './exchangeService'
+import exchangeService, { buildMarketplaceExchangeItem } from './exchangeService'
 
 const isDirectExchange = (requests: IterableIterator<CreateRequestData>) => {
   for (const request of requests) {
@@ -24,27 +24,18 @@ const submitExchangeRequest = async (
     throw new Error('Seleciona pelo menos uma unidade curricular para submeter a troca.')
   }
 
-  const moves = entries.map(([key, request]) => {
-    const { occurrenceId, occurrenceYear, fromClassId, toClassId } = request
-    if (
-      !Number.isInteger(occurrenceId) ||
-      !Number.isInteger(occurrenceYear) ||
-      !Number.isInteger(fromClassId) ||
-      !Number.isInteger(toClassId)
-    ) {
-      throw new Error('Seleciona a turma de origem e a turma de destino em todas as unidades curriculares.')
-    }
+  const message = urgentMessage.trim()
+  if (urgentMessage !== '' && message.length === 0) {
+    throw new Error('Tens de especificar um motivo!')
+  }
 
-    return [key, { occurrenceId, occurrenceYear, fromClassId, toClassId }] as const
-  })
+  const moves = entries.map(([key, request]) => [key, buildMarketplaceExchangeItem(request)] as const)
 
   for (const [key, move] of moves) {
-    const body: CreateExchangeBody =
-      urgentMessage !== ''
-        ? { type: 'URGENT', message: urgentMessage, items: [move] }
-        : { type: 'MARKETPLACE', items: [move] }
-
-    await exchangeService.createExchange(body, { replace })
+    await exchangeService.createExchange(
+      message.length > 0 ? { type: 'URGENT', message, items: [move] } : { type: 'MARKETPLACE', items: [move] },
+      { replace },
+    )
     completed.add(key)
   }
 }
