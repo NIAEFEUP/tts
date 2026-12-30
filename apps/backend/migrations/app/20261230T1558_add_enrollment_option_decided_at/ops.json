@@ -1,0 +1,65 @@
+[
+  {
+    "id": "column.public.EnrollmentRequestOption.decidedAt",
+    "label": "Add column \"decidedAt\" to \"EnrollmentRequestOption\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "decidedAt",
+        "table": "EnrollmentRequestOption"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"decidedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "EnrollmentRequestOption", "decidedAt"]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"decidedAt\"",
+        "sql": "ALTER TABLE \"public\".\"EnrollmentRequestOption\" ADD COLUMN \"decidedAt\" timestamptz"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"decidedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": ["public", "EnrollmentRequestOption", "decidedAt"]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-enrollment-option-decided-at",
+    "label": "Data transform: backfill-enrollment-option-decided-at",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-enrollment-option-decided-at has work to do",
+        "sql": "SELECT EXISTS (SELECT 1 FROM \"public\".\"EnrollmentRequestOption\" AS o WHERE o.\"adminState\" IN ('TREATED', 'REJECTED') AND o.\"decidedAt\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-enrollment-option-decided-at",
+        "sql": "UPDATE \"public\".\"EnrollmentRequestOption\" AS o SET \"decidedAt\" = r.\"updatedAt\" FROM \"public\".\"EnrollmentRequest\" AS r WHERE r.\"id\" = o.\"requestId\" AND o.\"adminState\" IN ('TREATED', 'REJECTED') AND o.\"decidedAt\" IS NULL",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-enrollment-option-decided-at resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM \"public\".\"EnrollmentRequestOption\" AS o WHERE o.\"adminState\" IN ('TREATED', 'REJECTED') AND o.\"decidedAt\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ]
+  }
+]

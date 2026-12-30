@@ -10,7 +10,7 @@ export type ScheduleEntry = {
 
 export function createGetSchedule(deps: {
   enrollments: EnrollmentRepository
-  /** Runs before the read so a first visit is synced from Sigarra instead of empty. */
+  /** Runs before the read so a first visit or stale schedule is synced from Sigarra. */
   ensureEnrollments?: EnsureEnrollments
 }) {
   return async function getSchedule(userId: string): Promise<ScheduleEntry[]> {

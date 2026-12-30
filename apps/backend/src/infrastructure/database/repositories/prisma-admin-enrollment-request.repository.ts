@@ -265,7 +265,7 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
 
         // Capture whether the student's schedule was already initialized before
         // an accepted drop can delete their last enrollment row. A student with
-        // rows but no marker is still initialized (hasSyncedEnrollments treats
+        // rows but no marker is still initialized (getSyncState treats
         // rows as loaded). Only stamp when an acceptance changes an initialized
         // schedule; stamping a never-loaded student would make their first
         // schedule page skip Sigarra and show only this change.
@@ -286,11 +286,15 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
             occurrenceYear: option.occurrenceYear,
           })
             .where((optionRow) => optionRow.adminState.eq('UNTREATED'))
-            .updateAndCount({ adminState: option.decision === 'accept' ? 'TREATED' : 'REJECTED' })
+            .updateAndCount({
+              adminState: option.decision === 'accept' ? 'TREATED' : 'REJECTED',
+              decidedAt: Temporal.Now.instant(),
+            })
           if (affected !== 1) continue
           applied += 1
           if (option.decision === 'accept') appliedAccept = true
 
+          let changed = false
           if (option.dropOccurrence) {
             // Resolve the dropped occurrence's classes after the student lock:
             // a catalog sync may have added a class and a schedule refresh may
@@ -302,9 +306,10 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
               .select('id')
               .all()
             if (occurrenceClasses.length > 0) {
-              await tx.orm.public.Enrollment.where({ userId })
+              const dropped = await tx.orm.public.Enrollment.where({ userId })
                 .where((enrollment) => enrollment.classId.in(occurrenceClasses.map((classRow) => classRow.id)))
                 .deleteAndCount()
+              changed = dropped > 0
             }
           }
 
@@ -327,7 +332,18 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
               .all()
             if (existing.length === 0) {
               await tx.orm.public.Enrollment.createAll(option.addClassIds.map((classId) => ({ userId, classId })))
+              changed = true
             }
+          }
+
+          // The schedule already matched the option, so there is no local
+          // change for an automatic refresh to keep.
+          if (option.decision === 'accept' && !changed) {
+            await tx.orm.public.EnrollmentRequestOption.where({
+              requestId: write.requestId,
+              occurrenceId: option.occurrenceId,
+              occurrenceYear: option.occurrenceYear,
+            }).update({ seenInSigarraAt: Temporal.Now.instant() })
           }
         }
 

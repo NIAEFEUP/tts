@@ -1,6 +1,6 @@
 /**
- * Whether a schedule/eligibility read may run the first-visit enrollment
- * backfill, which writes rows.
+ * Whether a schedule/eligibility read may sync enrollments from Sigarra,
+ * which writes rows.
  *
  * Script-issued API reads from the exchange client send `Sec-Fetch-Site:
  * same-origin` with a non-document mode/destination and are allowed. Browser

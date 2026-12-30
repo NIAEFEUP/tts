@@ -16,7 +16,7 @@ const scheduleEnrollment = (row: ClassRow): ScheduleEnrollment => ({
   className: row.name,
 })
 
-describeDb('enrollment repository replaceForUser', () => {
+describeDb('enrollment repository schedule sync', () => {
   const enrollments = createEnrollmentRepository({ db })
   let firstClass: ClassRow
   let secondClass: ClassRow
@@ -124,7 +124,7 @@ describeDb('enrollment repository replaceForUser', () => {
     // An accepted drop/refresh to empty stamps the marker while leaving no rows.
     await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
 
-    expect(await enrollments.hasSyncedEnrollments(USER_ID)).toBe(true)
+    expect(await enrollments.getSyncState(USER_ID)).toEqual({ initialized: true, syncedAt: expect.any(Number) })
     expect(await enrollments.fillForUserIfEmpty(USER_ID, [scheduleEnrollment(firstClass)])).toEqual({
       kind: 'skipped',
     })
@@ -134,7 +134,7 @@ describeDb('enrollment repository replaceForUser', () => {
   it('reports an uninitialized student as unsynced', async () => {
     await db.orm.public.Enrollment.where({ userId: USER_ID }).deleteAll()
 
-    expect(await enrollments.hasSyncedEnrollments(USER_ID)).toBe(false)
+    expect(await enrollments.getSyncState(USER_ID)).toEqual({ initialized: false, syncedAt: null })
   })
 
   it('leaves the rows untouched when a class is missing from the catalog', async () => {
@@ -145,5 +145,46 @@ describeDb('enrollment repository replaceForUser', () => {
 
     expect(result).toEqual({ kind: 'missing-classes', missing: [missing] })
     expect(await enrollmentRows()).toEqual([])
+  })
+
+  it('reports rows without a marker as initialized with an unknown age', async () => {
+    expect(await enrollments.getSyncState(USER_ID)).toEqual({ initialized: true, syncedAt: null })
+  })
+
+  it('reports no state for an unknown user', async () => {
+    expect(await enrollments.getSyncState('900000099')).toBeNull()
+  })
+
+  it('refreshes the rows and moves the marker when nothing changed since it was read', async () => {
+    const syncedAt = Temporal.Instant.from('2026-02-01T00:00:00.123456Z')
+    await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: syncedAt })
+    const state = await enrollments.getSyncState(USER_ID)
+
+    const result = await enrollments.refreshForUser(USER_ID, [scheduleEnrollment(firstClass)], state!.syncedAt)
+
+    expect(result).toEqual({ kind: 'replaced', written: 1 })
+    expect(await enrollmentRows()).toEqual([{ classId: firstClass.id }])
+    expect((await marker())!.epochMilliseconds).toBeGreaterThan(syncedAt.epochMilliseconds)
+  })
+
+  it('does not overwrite a manual refresh that landed after the state was read', async () => {
+    const state = await enrollments.getSyncState(USER_ID)
+    await enrollments.replaceForUser(USER_ID, [scheduleEnrollment(firstClass)])
+
+    const result = await enrollments.refreshForUser(USER_ID, [scheduleEnrollment(secondClass)], state!.syncedAt)
+
+    expect(result).toEqual({ kind: 'skipped' })
+    expect(await enrollmentRows()).toEqual([{ classId: firstClass.id }])
+  })
+
+  it('keeps the rows and the marker when a refreshed class is missing from the catalog', async () => {
+    const missing = { ...scheduleEnrollment(firstClass), className: 'CLASS-NOT-IN-CATALOG' }
+
+    expect(await enrollments.refreshForUser(USER_ID, [missing], null)).toEqual({
+      kind: 'missing-classes',
+      missing: [missing],
+    })
+    expect(await enrollmentRows()).toEqual([{ classId: secondClass.id }])
+    expect(await marker()).toBeNull()
   })
 })

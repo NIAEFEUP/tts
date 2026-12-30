@@ -56,7 +56,8 @@ export function createUsersApp(
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
         isEnrolledInClass: async () => false,
-        hasSyncedEnrollments: async () => true,
+        getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
+        refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
         replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
         fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
         ...enrollmentRepository,
@@ -118,7 +119,8 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
-    hasSyncedEnrollments: async () => true,
+    getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
+    refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
     replaceForUser: async (userId, enrollments) => {
       replacements.push({ userId, enrollments })
@@ -130,32 +132,44 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
 }
 
 /**
- * A mutable enrollment repository for first-visit auto-sync route tests.
+ * A mutable enrollment repository for auto-sync route tests.
  * `read` controls what `findByUserId` returns; `fillForUserIfEmpty` records
  * every call and answers with `fillResult` (default: filled with the fetched
  * row count), calling `onFill` before answering so a test can flip its `read`
- * switch.
+ * switch. `refreshForUser` does the same with `refreshes` and `onRefresh`.
  */
 export function createFakeEnrollmentSync({
   read = () => [],
   hasSynced = () => read().length > 0,
+  syncedAt = () => Date.now(),
   fillResult,
   onFill,
+  onRefresh,
 }: {
   read?: () => StudentEnrollment[]
   /** Defaults to "initialized once rows exist", mirroring the real marker. */
   hasSynced?: () => boolean
+  /** The marker of an initialized student; defaults to just synced. */
+  syncedAt?: () => number | null
   fillResult?: FillEnrollmentsResult | ((userId: string, enrollments: ScheduleEnrollment[]) => FillEnrollmentsResult)
   onFill?: (userId: string, enrollments: ScheduleEnrollment[]) => void
+  onRefresh?: (userId: string, enrollments: ScheduleEnrollment[]) => void
 } = {}) {
   const fills: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
+  const refreshes: Array<{ userId: string; enrollments: ScheduleEnrollment[] }> = []
 
   const repository: EnrollmentRepository = {
     findByUserId: async () => read(),
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
-    hasSyncedEnrollments: async () => hasSynced(),
+    getSyncState: async () =>
+      hasSynced() ? { initialized: true, syncedAt: syncedAt() } : { initialized: false, syncedAt: null },
+    refreshForUser: async (userId, enrollments) => {
+      refreshes.push({ userId, enrollments })
+      onRefresh?.(userId, enrollments)
+      return { kind: 'replaced', written: enrollments.length }
+    },
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async (userId, enrollments) => {
       fills.push({ userId, enrollments })
@@ -165,7 +179,7 @@ export function createFakeEnrollmentSync({
     },
   }
 
-  return { repository, fills }
+  return { repository, fills, refreshes }
 }
 
 /**

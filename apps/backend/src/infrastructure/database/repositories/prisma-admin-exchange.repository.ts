@@ -456,7 +456,19 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       if (target.kind !== 'ok') return target
 
       return db.transaction(async (tx): Promise<AdminExchangeDecision> => {
-        const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, expectedCycleId ?? target.cycleId)
+        const cycleId = expectedCycleId ?? target.cycleId
+        // Lock the admin and every participant up front, in id order. Schedule
+        // refreshes and enrollment decisions lock the student's row before
+        // touching enrollments, so taking it later could deadlock with them.
+        const moves = await tx.orm.public.ExchangeItem.where({ cycleId }).select('userId').all()
+        const participantIds = [...new Set(moves.map((move) => move.userId))]
+        await tx.orm.public.User.where((user) => user.id.in([adminUserId, ...participantIds]))
+          .orderBy((user) => user.id.asc())
+          .forNoKeyUpdate()
+          .select('id')
+          .all()
+
+        const locked = await lockScopedDecisionCycle(tx, adminUserId, offerId, cycleId)
         if (locked.kind !== 'ok') return locked
 
         const items = await tx.orm.public.ExchangeItem.where({ cycleId: locked.cycleId })
@@ -497,6 +509,13 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
           if (!existingTarget) {
             await tx.orm.public.Enrollment.create({ userId: item.userId, classId: item.toClassId })
           }
+        }
+
+        // Moving the marker makes an automatic refresh whose Sigarra fetch is
+        // already in flight discard its older snapshot.
+        const syncedAt = Temporal.Now.instant()
+        for (const userId of participantIds) {
+          await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: syncedAt })
         }
 
         await tx.orm.public.ExchangeCycle.where({ id: locked.cycleId }).update({

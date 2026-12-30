@@ -485,7 +485,8 @@ export function createExchangesApp({
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
-    hasSyncedEnrollments: async () => true,
+    getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
+    refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 

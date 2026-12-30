@@ -7,7 +7,14 @@ import {
   createExchangeRepository,
 } from '@/infrastructure/database/repositories/prisma-exchange.repository'
 
-import { type ClassRow, createTestUsers, deleteTestUsers, describeDb, listClasses } from './support/db-test-utils'
+import {
+  type ClassRow,
+  createTestUsers,
+  deleteTestUsers,
+  describeDb,
+  listClasses,
+  raceWhileHoldingLock,
+} from './support/db-test-utils'
 
 const CREATOR_ID = '900000011'
 const OTHER_ID = '900000012'
@@ -65,19 +72,6 @@ describeDb('direct exchange creation against the database', () => {
       .select('cycleId')
       .all()
     return { requests: requests.length, items: items.length, participants: participants.length }
-  }
-
-  /** True while a query is waiting on the transaction that holds the offer lock. */
-  async function replacementWaitsFor(xid: string): Promise<boolean> {
-    const plan = db.raw.sql`
-      SELECT count(*)::int AS "waiting"
-      FROM pg_locks
-      WHERE NOT granted AND transactionid::text = ${xid}
-    `
-      .returnsRow({ waiting: 'pg/int4@1' })
-      .build()
-    const [row] = await db.runtime().query(plan)
-    return (row?.waiting ?? 0) > 0
   }
 
   beforeAll(async () => {
@@ -214,41 +208,23 @@ describeDb('direct exchange creation against the database', () => {
     const offerId = original.offer.id
     const cycleId = original.offer.cycle.id
 
-    let release!: () => void
-    const hold = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    let acquired!: (xid: string) => void
-    const locked = new Promise<string>((resolve) => {
-      acquired = resolve
-    })
-
     // Hold the offer lock a concurrent acceptance takes, then mark the cycle
     // accepted before releasing it. The replacement must re-read the cycle
     // after acquiring the same lock instead of cancelling the accepted swap.
-    const acceptance = db.transaction(async (tx) => {
-      await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
-      const xidPlan = db.raw.sql`SELECT pg_current_xact_id()::text AS "xid"`.returnsRow({ xid: 'pg/text@1' }).build()
-      const [holder] = await tx.query(xidPlan)
-      acquired(holder?.xid ?? '')
-      await hold
-      await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
+    const {
+      results: [replacing],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.ExchangeRequest.where({ id: offerId }).forNoKeyUpdate().select('id').first()
+      },
+      afterRelease: async (tx) => {
+        await tx.orm.public.ExchangeCycle.where({ id: cycleId }).update({ status: 'ACCEPTED' })
+      },
+      start: () => [exchanges.createDirectExchange(direct({ replace: true }))] as const,
+      onTimeout: 'replacement never blocked on the offer lock',
     })
 
-    const holderXid = await locked
-    const replacing = exchanges.createDirectExchange(direct({ replace: true }))
-
-    // Release only once the replacement is actually blocked on the offer lock;
-    // a fixed sleep is not enough under load.
-    const deadline = Date.now() + 5_000
-    while (!(await replacementWaitsFor(holderXid))) {
-      if (Date.now() > deadline) throw new Error('replacement never blocked on the offer lock')
-      await Bun.sleep(5)
-    }
-    release()
-    await acceptance
-
-    expect(await replacing).toEqual({ kind: 'duplicate', createdByOtherStudent: false })
+    expect(replacing).toEqual({ kind: 'duplicate', createdByOtherStudent: false })
     expect(await exchanges.findById(offerId)).toMatchObject({
       status: 'MATCHED',
       cycle: { status: 'ACCEPTED' },
@@ -267,13 +243,72 @@ describeDb('direct exchange creation against the database', () => {
   })
 
   it('serializes two identical concurrent submissions: one is created, the other is a duplicate', async () => {
-    const results = await Promise.all([
-      exchanges.createDirectExchange(direct()),
-      exchanges.createDirectExchange(direct()),
-    ])
+    const {
+      results: [firstOutcome, secondOutcome],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
+      },
+      start: () => [exchanges.createDirectExchange(direct()), exchanges.createDirectExchange(direct())] as const,
+      onTimeout: 'both direct exchange submissions never blocked on the user lock',
+    })
 
-    expect(results.map((result) => result.kind).sort()).toEqual(['created', 'duplicate'])
+    expect([firstOutcome.kind, secondOutcome.kind].sort()).toEqual(['created', 'duplicate'])
     expect(await countRows()).toEqual({ requests: 1, items: 2, participants: 2 })
+  })
+
+  it('lets concurrent direct exchanges sharing a participant with different moves both apply', async () => {
+    // Holding the shared student's row makes both submissions wait before
+    // taking either participant lock, with reversed creator/target order and
+    // different moves so sorting is what prevents a deadlock.
+    const {
+      results: [creatorResult, otherResult],
+    } = await raceWhileHoldingLock({
+      lock: async (tx) => {
+        await tx.orm.public.User.where({ id: CREATOR_ID }).forNoKeyUpdate().select('id').first()
+      },
+      start: () =>
+        [
+          exchanges.createDirectExchange(direct()),
+          exchanges.createDirectExchange(
+            direct({
+              creatorId: OTHER_ID,
+              targetUserId: CREATOR_ID,
+              items: [...swap(second)].reverse(),
+            }),
+          ),
+        ] as const,
+      onTimeout: 'both direct exchanges never blocked on the shared user lock',
+    })
+
+    expect(creatorResult.kind).toBe('created')
+    expect(otherResult.kind).toBe('created')
+    if (creatorResult.kind !== 'created' || otherResult.kind !== 'created') return
+
+    expect(creatorResult.offer).toMatchObject({
+      creatorId: CREATOR_ID,
+      targetUserId: OTHER_ID,
+      cycle: { status: 'PENDING' },
+    })
+    expect(otherResult.offer).toMatchObject({
+      creatorId: OTHER_ID,
+      targetUserId: CREATOR_ID,
+      cycle: { status: 'PENDING' },
+    })
+    expect(creatorResult.offer.id).not.toBe(otherResult.offer.id)
+    expect(creatorResult.offer.cycle?.items.map((item) => [item.userId, item.fromClassId, item.toClassId])).toEqual(
+      expect.arrayContaining([
+        [CREATOR_ID, first[0].id, first[1].id],
+        [OTHER_ID, first[1].id, first[0].id],
+      ]),
+    )
+    expect(otherResult.offer.cycle?.items.map((item) => [item.userId, item.fromClassId, item.toClassId])).toEqual(
+      expect.arrayContaining([
+        [OTHER_ID, second[1].id, second[0].id],
+        [CREATOR_ID, second[0].id, second[1].id],
+      ]),
+    )
+    expect(await countRows()).toEqual({ requests: 2, items: 4, participants: 4 })
   })
 
   it('becomes ACCEPTED only once both students accepted every one of their items', async () => {
