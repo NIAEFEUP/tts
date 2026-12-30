@@ -78,7 +78,7 @@ Find an issue → get assigned by PM → branch from milestone branch
 4. **Branch** from that milestone branch using the naming convention below.
 5. **Implement**, keeping commits small and descriptive.
 6. **Open a PR** targeting the **milestone branch** — not `develop`, not `main`.
-7. Fill the PR template: link the issue (`Closes #<number>`), assign the milestone and a reviewer.
+7. Fill the PR template: link the issue (`Closes #<number>`) and assign a reviewer. The milestone is assigned to the issue, not the PR.
 8. **Address feedback**, then merge once approved.
 9. Coordinators merge milestone branches into `develop` when the milestone is considered stable.
 
@@ -86,10 +86,9 @@ Find an issue → get assigned by PM → branch from milestone branch
 
 ## Milestones & Issues
 
-Every PR **must** be linked to:
+Every PR **must** be linked to an issue — use `Closes #<number>` (or `Fixes`/`Resolves`) in the PR description. GitHub will close the issue automatically on merge.
 
-- **An issue** — use `Closes #<number>` (or `Fixes`/`Resolves`) in the PR description. GitHub will close the issue automatically on merge.
-- **A milestone** — assign the PR (and the issue) to the relevant milestone in the sidebar.
+**Milestones belong to issues only.** Assign the linked issue to the relevant milestone in the sidebar — never assign a milestone to a PR.
 
 ### Active Milestones & Their Branches
 
@@ -101,6 +100,8 @@ Every PR **must** be linked to:
 
 ### Issue Labels
 
+> Labels are for issues by default. Do not label a PR unless the label is explicitly documented as PR-only (see [PR Labels](#pr-labels)).
+>
 > Most of these labels are specific to the current main milestone (Backend Remake)
 
 | Label              | Meaning                      |
@@ -117,6 +118,15 @@ Every PR **must** be linked to:
 | `week-2`           | Assign in second week        |
 | `week-3`           | Assign in third week         |
 | `cutover`          | Final integration / cutover  |
+
+### PR Labels
+
+PRs must not carry labels, except for the labels below, which are explicitly **PR-only**:
+
+| Label            | Meaning                             |
+| ---------------- | ----------------------------------- |
+| `DO NOT MERGE`   | The PR must not be merged yet       |
+| `has-migrations` | The PR includes database migrations |
 
 ---
 
