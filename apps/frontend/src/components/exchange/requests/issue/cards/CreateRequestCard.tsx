@@ -45,9 +45,7 @@ export const CreateRequestCard = ({
 
     const baseline = previewBaselineRef.current === originalCourseKey ? beforePreviewClass : originalCourseSchedule
     setExchangeSchedule((prevExchangeSchedule) =>
-      prevExchangeSchedule
-        .filter((scheduleItem) => !baseline.some((item) => item.courseInfo.id === scheduleItem.courseInfo.id))
-        .concat(baseline),
+      prevExchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id).concat(baseline),
     )
 
     setSelectedDestinationClass(null)
@@ -111,24 +109,37 @@ export const CreateRequestCard = ({
   // Keep the visible preview aligned with the selected destination even when
   // the selection key itself did not change.
   useEffect(() => {
-    if (!hasStudentToExchange) return
-    const destination = selectedDestinationStudent?.classInfo
+    if (!hasStudentToExchange || !selectedDestinationStudent) return
+
+    const rosterStudent = requestMetadata?.students?.find(
+      (student) => student.mecNumber === selectedDestinationStudent.mecNumber,
+    )
+    const currentStudent = requestMetadata?.students ? rosterStudent : selectedDestinationStudent
+    if (!currentStudent || filterExchangeableStudents([currentStudent], issuerOriginClassName).length === 0) return
+
+    const destination = currentStudent.classInfo
     if (!destination) return
 
-    const currentSlots = exchangeSchedule
-      .filter((item) => item.courseInfo.id === courseInfo.id)
+    const currentCourse = exchangeSchedule.filter((item) => item.courseInfo.id === courseInfo.id)
+    const currentSlots = currentCourse
       .flatMap((item) => item.classInfo.slots.map((slot) => `${item.classInfo.id}:${slot.id}`))
       .sort()
     const destinationSlots = destination.slots.map((slot) => `${destination.id}:${slot.id}`).sort()
     const matches =
-      exchangeSchedule
-        .filter((item) => item.courseInfo.id === courseInfo.id)
-        .every((item) => item.classInfo.id === destination.id && item.classInfo.name === destination.name) &&
+      currentCourse.every((item) => item.classInfo.id === destination.id && item.classInfo.name === destination.name) &&
       JSON.stringify(currentSlots) === JSON.stringify(destinationSlots)
     if (matches) return
 
     togglePreview(destination, destination.slots)
-  }, [exchangeSchedule, hasStudentToExchange, selectedDestinationStudent, courseInfo, originalExchangeSchedule])
+  }, [
+    exchangeSchedule,
+    hasStudentToExchange,
+    selectedDestinationStudent,
+    courseInfo,
+    originalExchangeSchedule,
+    requestMetadata,
+    issuerOriginClassName,
+  ])
 
   useEffect(() => {
     if (!originalExchangeSchedule || !courseInfo) return
