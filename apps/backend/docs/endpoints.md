@@ -776,7 +776,9 @@ replaces the saved rows before answering:
   Once a saved Sigarra answer shows the decision, `seenInSigarraAt` is stamped on
   it and later Sigarra changes to that course unit are followed again. A decision
   Sigarra never shows is kept for `ADMIN_DECISION_KEEP_DAYS` (default `7`) after
-  it was made. The manual refresh has no such exception and always stores what
+  it was made. When several decisions build on each other in one course unit, such
+  as swaps A → B and then B → C, they are kept together and the limit counts from
+  the latest one. The manual refresh has no such exception and always stores what
   Sigarra returns.
 
 Only script-issued reads trigger a sync: cross-site/top-level document

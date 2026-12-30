@@ -118,8 +118,12 @@ async function settleDecisionsShownBySigarra(tx: Transaction, userId: string, fr
 }
 
 /**
- * Occurrences whose local rows apply an admin decision made since `keepSince`
- * that Sigarra has not shown yet.
+ * Occurrences whose local rows apply admin decisions that Sigarra has not shown
+ * yet, when the latest decision on the occurrence was made since `keepSince`.
+ *
+ * Swaps can build on each other: after A -> B and B -> C the student is in C
+ * while Sigarra may still show A. Undoing the moves from the local class,
+ * newest first, finds the class Sigarra is expected to show.
  */
 function findOccurrencesAheadOfSigarra(
   { moves, options }: Awaited<ReturnType<typeof settleDecisionsShownBySigarra>>,
@@ -127,22 +131,31 @@ function findOccurrencesAheadOfSigarra(
   fresh: ClassIdsByOccurrence,
   keepSince: Temporal.Instant,
 ): Set<string> {
-  const isKept = (decidedAt: Temporal.Instant | null) =>
-    decidedAt !== null && Temporal.Instant.compare(decidedAt, keepSince) >= 0
+  const recent = new Set<string>()
+  for (const decision of [...moves, ...options]) {
+    if (decision.decidedAt && Temporal.Instant.compare(decision.decidedAt, keepSince) >= 0) {
+      recent.add(occurrenceKey(decision))
+    }
+  }
 
   const ahead = new Set<string>()
-  for (const move of moves) {
-    if (!isKept(move.decidedAt)) continue
-    const key = occurrenceKey(move)
+  const newestFirst = [...moves].sort((a, b) => Temporal.Instant.compare(b.decidedAt, a.decidedAt))
+  for (const key of recent) {
     const localIds = local.get(key)
-    if (localIds?.has(move.toClassId) && !localIds.has(move.fromClassId) && fresh.get(key)?.has(move.fromClassId)) {
-      ahead.add(key)
+    const freshIds = fresh.get(key)
+    if (!localIds || !freshIds) continue
+
+    for (const localId of localIds) {
+      let classId = localId
+      for (const move of newestFirst) {
+        if (occurrenceKey(move) === key && move.toClassId === classId) classId = move.fromClassId
+      }
+      if (!freshIds.has(localId) && freshIds.has(classId) && !localIds.has(classId)) ahead.add(key)
     }
   }
   for (const option of options) {
-    if (!isKept(option.decidedAt)) continue
     const key = occurrenceKey(option)
-    if (local.has(key) === option.enrolling) ahead.add(key)
+    if (recent.has(key) && local.has(key) === option.enrolling) ahead.add(key)
   }
   return ahead
 }
