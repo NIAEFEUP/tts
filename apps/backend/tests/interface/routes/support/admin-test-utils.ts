@@ -56,6 +56,8 @@ export const fakeClassIds = (occurrenceId: number, occurrenceYear: number) => {
 export type FakeAdminEnrollmentRequestOptions = {
   /** `AdminOccurrence` rows: admin user id → `(id, year)` pairs. No entry means no scope. */
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  /** `AdminCourse` rows: admin user id → course ids. Each covers all its occurrences. */
+  courseScopes?: Record<string, number[]>
   /** User roles by id. A missing role is treated as `USER`, who cannot decide requests. */
   roles?: Record<string, UserRole>
   /** Occurrences that have no classes: accepting an enroll option on them cannot be applied. */
@@ -76,6 +78,7 @@ export function createFakeAdminEnrollmentRequestRepository(
   source: EnrollmentRequest[] | Map<string, EnrollmentRequest> = [],
   {
     occurrenceScopes = {},
+    courseScopes = {},
     roles = {},
     occurrencesWithoutClasses = [],
     enrollments = [],
@@ -89,8 +92,22 @@ export function createFakeAdminEnrollmentRequestRepository(
   const inScope = (scope: OccurrenceKey[], option: RequestOption) =>
     scope.some((key) => key.id === option.occurrence.id && key.year === option.occurrence.year)
 
-  const scopeFor = (adminUserId: string): OccurrenceKey[] | null =>
-    (roles[adminUserId] ?? 'USER') === 'SUPERUSER' ? null : (occurrenceScopes[adminUserId] ?? [])
+  const scopeFor = (adminUserId: string): OccurrenceKey[] | null => {
+    if ((roles[adminUserId] ?? 'USER') === 'SUPERUSER') return null
+    const direct = occurrenceScopes[adminUserId] ?? []
+    const courseIds = courseScopes[adminUserId] ?? []
+    const derived = OCCURRENCES.filter((occurrence) => courseIds.includes(occurrence.courseId)).map((occurrence) => ({
+      id: occurrence.id,
+      year: occurrence.year,
+    }))
+    const seen = new Set<string>()
+    return [...direct, ...derived].filter((key) => {
+      const id = `${key.id}:${key.year}`
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+  }
 
   const canDecide = (scope: OccurrenceKey[] | null, option: RequestOption) => scope === null || inScope(scope, option)
 
@@ -101,8 +118,8 @@ export function createFakeAdminEnrollmentRequestRepository(
 
   return {
     async findForAdmin(adminUserId, filters, canDecideAnywhere = false) {
-      const scope = occurrenceScopes[adminUserId] ?? []
-      const inScopeOption = (option: RequestOption) => canDecideAnywhere || inScope(scope, option)
+      const scope = canDecideAnywhere ? null : scopeFor(adminUserId)
+      const inScopeOption = (option: RequestOption) => scope === null || inScope(scope, option)
 
       const all = [...store.values()]
         // Withdrawn requests are not for the admin to decide, so they are not listed.
@@ -156,7 +173,7 @@ export function createFakeAdminEnrollmentRequestRepository(
     },
 
     async findScopeForAdmin(adminUserId) {
-      return (occurrenceScopes[adminUserId] ?? []).map((key) => ({
+      return (scopeFor(adminUserId) ?? []).map((key) => ({
         occurrenceId: key.id,
         occurrenceYear: key.year,
       }))
@@ -299,6 +316,29 @@ export const unreachableAdminUserRepository: AdminUserRepository = {
   },
 }
 
+const unreachableAdminRepository: AdminRepository = {
+  async findCoursesByAdmin() {
+    throw new Error('the repository must not be called')
+  },
+  async findAssignedCoursesByAdmin() {
+    throw new Error('the repository must not be called')
+  },
+  async findOccurrencesByAdmin() {
+    throw new Error('the repository must not be called')
+  },
+  async findAssignedOccurrencesByAdmin() {
+    throw new Error('the repository must not be called')
+  },
+  async hasCourseScope() {
+    throw new Error('the repository must not be called')
+  },
+  async hasOccurrenceScope() {
+    throw new Error('the repository must not be called')
+  },
+}
+
+export { unreachableAdminRepository }
+
 type AdminAppOptions = AdminScopeFixtures & {
   /** Role of the signed-in session. Defaults to `ADMIN`. */
   role?: UserRole
@@ -310,7 +350,12 @@ type AdminAppOptions = AdminScopeFixtures & {
 export function createAdminApp({ role = 'ADMIN', adminRepository, ...fixtures }: AdminAppOptions = {}) {
   const app = createApp({
     repositories: {
-      adminRepository: adminRepository ?? createFakeAdminRepository(fixtures),
+      adminRepository:
+        adminRepository ??
+        createFakeAdminRepository({
+          ...fixtures,
+          superuserIds: role === 'SUPERUSER' ? [ADMIN.id] : [],
+        }),
       sessionRepository: createFakeSessions(userWithRole(role)),
     },
   })
@@ -643,7 +688,13 @@ export function createAdminUsersApp({
       adminUserRepository: adminUserRepository ?? createFakeAdminUserRepository(store),
       // The live scope maps make defaults reflect scope mutations just like the
       // Prisma repositories do; overrides still replace the reader outright.
-      adminRepository: adminRepository ?? createFakeAdminRepository({ courseScopes, occurrenceScopes }),
+      adminRepository:
+        adminRepository ??
+        createFakeAdminRepository({
+          courseScopes,
+          occurrenceScopes,
+          superuserIds: role === 'SUPERUSER' ? [ADMIN.id] : [],
+        }),
       sessionRepository: createFakeSessions(role === 'SUPERUSER' ? { ...ADMIN, role } : { ...TEST_USER, role }),
     },
   })

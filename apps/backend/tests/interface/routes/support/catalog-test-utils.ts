@@ -610,6 +610,8 @@ export type AdminScopeFixtures = {
   courseScopes?: Record<string, number[]>
   /** `AdminOccurrence` rows: user id → `(id, year)` pairs. */
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  /** Users whose role is SUPERUSER: they are unrestricted in effective scope. */
+  superuserIds?: string[]
   courses?: Course[]
   occurrences?: Occurrence[]
   courseUnits?: CourseUnit[]
@@ -706,39 +708,78 @@ export function createFakeSettingsRepository({
 export function createFakeAdminRepository({
   courseScopes = {},
   occurrenceScopes = {},
+  superuserIds = [],
   courses = COURSES,
   occurrences = OCCURRENCES,
   courseUnits = COURSE_UNITS,
 }: AdminScopeFixtures = {}): AdminRepository {
+  const isSuperuser = (userId: string) => superuserIds.includes(userId)
+
+  const assignedCourses = (userId: string) => {
+    const ids = courseScopes[userId] ?? []
+    return courses.filter((course) => ids.includes(course.id)).sort((a, b) => a.acronym.localeCompare(b.acronym))
+  }
+
+  const scopedOccurrences = (userId: string): Occurrence[] => {
+    if (isSuperuser(userId)) return occurrences
+
+    const direct = occurrenceScopes[userId] ?? []
+    const courseIds = courseScopes[userId] ?? []
+    return occurrences.filter(
+      (occurrence) =>
+        direct.some((key) => key.id === occurrence.id && key.year === occurrence.year) ||
+        courseIds.includes(occurrence.courseId),
+    )
+  }
+
+  const mapOccurrences = (rows: Occurrence[]): AdminOccurrence[] => {
+    const result: AdminOccurrence[] = []
+    for (const occurrence of rows) {
+      const unit = courseUnits.find((u) => u.id === occurrence.courseUnitId)
+      const course = courses.find((c) => c.id === occurrence.courseId)
+      if (!unit || !course) continue
+
+      result.push({ ...withCourseUnit(occurrence, unit), courseAcronym: course.acronym })
+    }
+    return result.sort((a, b) => b.year - a.year || a.id - b.id)
+  }
+
   return {
     async findCoursesByAdmin(userId) {
-      const ids = courseScopes[userId] ?? []
-      return courses.filter((course) => ids.includes(course.id)).sort((a, b) => a.acronym.localeCompare(b.acronym))
+      if (isSuperuser(userId)) {
+        return [...courses].sort((a, b) => a.acronym.localeCompare(b.acronym))
+      }
+      return assignedCourses(userId)
+    },
+
+    async findAssignedCoursesByAdmin(userId) {
+      return assignedCourses(userId)
     },
 
     async findOccurrencesByAdmin(userId) {
+      return mapOccurrences(scopedOccurrences(userId))
+    },
+
+    async findAssignedOccurrencesByAdmin(userId) {
       const scope = occurrenceScopes[userId] ?? []
-      const result: AdminOccurrence[] = []
-
-      for (const occurrence of occurrences) {
-        if (!scope.some((key) => key.id === occurrence.id && key.year === occurrence.year)) continue
-
-        const unit = courseUnits.find((u) => u.id === occurrence.courseUnitId)
-        const course = courses.find((c) => c.id === occurrence.courseId)
-        if (!unit || !course) continue
-
-        result.push({ ...withCourseUnit(occurrence, unit), courseAcronym: course.acronym })
-      }
-
-      return result.sort((a, b) => b.year - a.year || a.id - b.id)
+      return mapOccurrences(
+        occurrences.filter((occurrence) =>
+          scope.some((key) => key.id === occurrence.id && key.year === occurrence.year),
+        ),
+      )
     },
 
     async hasCourseScope(userId, courseId) {
-      return (courseScopes[userId] ?? []).includes(courseId)
+      return isSuperuser(userId) || (courseScopes[userId] ?? []).includes(courseId)
     },
 
     async hasOccurrenceScope(userId, occurrenceId, occurrenceYear) {
-      return (occurrenceScopes[userId] ?? []).some((key) => key.id === occurrenceId && key.year === occurrenceYear)
+      if (isSuperuser(userId)) return true
+      if ((occurrenceScopes[userId] ?? []).some((key) => key.id === occurrenceId && key.year === occurrenceYear)) {
+        return true
+      }
+      const occurrence = occurrences.find((row) => row.id === occurrenceId && row.year === occurrenceYear)
+      return occurrence !== undefined && (courseScopes[userId] ?? []).includes(occurrence.courseId)
     },
   }
 }
@@ -827,6 +868,7 @@ export function createCatalogApp({
         createFakeAdminRepository({
           courseScopes,
           occurrenceScopes,
+          superuserIds: user?.role === 'SUPERUSER' ? [user.id] : [],
           courses: courses ?? COURSES,
           occurrences: occurrences ?? OCCURRENCES,
           courseUnits: courseUnits ?? COURSE_UNITS,

@@ -172,6 +172,7 @@ describeDb('admin exchange repository against the database', () => {
   beforeEach(async () => {
     await deleteTestOffers()
     await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminCourse.where({ userId: ADMIN_ID }).deleteAll()
     await deleteTestUsers(TEST_USER_IDS)
 
     await createTestUsers([
@@ -192,6 +193,7 @@ describeDb('admin exchange repository against the database', () => {
   afterAll(async () => {
     await deleteTestOffers()
     await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminCourse.where({ userId: ADMIN_ID }).deleteAll()
     await deleteTestUsers(TEST_USER_IDS)
   })
 
@@ -1696,6 +1698,29 @@ describeDb('admin exchange repository against the database', () => {
     expect(outcome).toEqual({ kind: 'forbidden' })
   })
 
+  it('lets a SUPERUSER materialise an urgent assignment outside any scope rows', async () => {
+    await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminCourse.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'SUPERUSER' })
+    await addOffer({
+      id: 'assign-super',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+    })
+
+    const outcome = await exchanges.materialiseCycle({
+      offerId: 'assign-super',
+      secondParticipantId: TARGET_ID,
+      origin: 'URGENT',
+      adminUserId: ADMIN_ID,
+    })
+
+    expect(outcome.kind).toBe('created')
+  })
+
   it('protects an approved exchange from revalidation, cancellation and withdrawal', async () => {
     await db.orm.public.Enrollment.createAll([
       { userId: CREATOR_ID, classId: primaryClasses[0]!.id },
@@ -1743,6 +1768,68 @@ describeDb('admin exchange repository against the database', () => {
     expect(await exchanges.findById('approved-guard')).toMatchObject({
       status: 'MATCHED',
       cycle: { status: 'PENDING', adminState: 'TREATED' },
+    })
+  })
+
+  it('grants every occurrence of a course in AdminCourse scope', async () => {
+    await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminCourse.create({ userId: ADMIN_ID, courseId: secondOccurrence.courseId })
+    await addOffer({
+      id: 'primary-not-course-scoped',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    await addOffer({
+      id: 'course-scoped',
+      type: 'URGENT',
+      status: 'OPEN',
+      occurrence: secondOccurrence,
+      fromClassId: secondClasses[0]!.id,
+      toClassId: secondClasses[0]!.id,
+      createdAt: '2026-01-02T00:00:00Z',
+    })
+
+    const page = await repository.findForAdmin(ADMIN_ID, filters())
+    expect(idsOf(page)).toContain('course-scoped')
+    expect(idsOf(page)).not.toContain('primary-not-course-scoped')
+    expect((await repository.getStatisticsForAdmin(ADMIN_ID)).total).toBeGreaterThanOrEqual(1)
+    expect(await repository.resolveUrgentAssignmentTarget(ADMIN_ID, 'course-scoped')).toEqual({ kind: 'ok' })
+  })
+
+  it('lets a SUPERUSER read and decide every offer without scope rows', async () => {
+    await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminCourse.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.User.where({ id: ADMIN_ID }).update({ role: 'SUPERUSER' })
+    await addOffer({
+      id: 'super-in-scope',
+      occurrence: primaryOccurrence,
+      fromClassId: primaryClasses[0]!.id,
+      toClassId: primaryClasses[1]!.id,
+      createdAt: '2026-01-01T00:00:00Z',
+    })
+    await addOffer({
+      id: 'super-out-of-scope',
+      type: 'URGENT',
+      status: 'MATCHED',
+      occurrence: outOfScopeOccurrence,
+      fromClassId: outOfScopeClasses[0]!.id,
+      toClassId: outOfScopeClasses[0]!.id,
+      createdAt: '2026-01-02T00:00:00Z',
+      cycle: { status: 'PENDING', adminState: 'UNTREATED' },
+    })
+
+    const pageIds = idsOf(await repository.findForAdmin(ADMIN_ID, filters({ pageSize: 100 })))
+    expect(pageIds).toContain('super-out-of-scope')
+    expect(pageIds).toContain('super-in-scope')
+    expect((await repository.getStatisticsForAdmin(ADMIN_ID)).total).toBeGreaterThanOrEqual(2)
+    expect(marketplaceIdsOf(await repository.findMarketplaceForAdmin(ADMIN_ID, marketplaceFilters()))).toContain(
+      'super-in-scope',
+    )
+    expect(await repository.rejectForAdmin(ADMIN_ID, 'super-out-of-scope')).toMatchObject({
+      kind: 'ok',
+      cycle: { adminState: 'REJECTED' },
     })
   })
 

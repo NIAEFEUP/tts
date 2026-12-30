@@ -31,6 +31,8 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
+import { occurrenceInAdminScope, resolveAdminOccurrenceScope } from './admin-scope'
+
 type OrmClient = { orm: Db['orm'] }
 
 type InstantLike = { epochMilliseconds: number }
@@ -444,14 +446,8 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!offer) return { kind: 'offer-not-found' }
 
         if (input.adminUserId !== undefined) {
-          const scope = await tx.orm.public.AdminOccurrence.where({
-            userId: input.adminUserId,
-            occurrenceId: offer.occurrenceId,
-            occurrenceYear: offer.occurrenceYear,
-          })
-            .select('occurrenceId')
-            .first()
-          if (!scope) return { kind: 'forbidden' }
+          const scope = await resolveAdminOccurrenceScope(tx, input.adminUserId)
+          if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) return { kind: 'forbidden' }
         }
 
         // The source link catches the ordinary second claim, and also the

@@ -23,6 +23,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
+import { occurrenceInAdminScope, resolveAdminOccurrenceScope } from './admin-scope'
 import {
   EXCHANGE_ITEM_COLUMNS,
   loadCycle,
@@ -35,17 +36,15 @@ import {
 // AWAITING_INFORMATION can be re-marked or moved to either final state.
 const DECIDABLE_ADMIN_STATES: AdminValidationState[] = ['UNTREATED', 'AWAITING_INFORMATION']
 
-type ScopedOccurrence = {
-  id: number
-  year: number
-  courseId: number
-  courseUnitYear: number
-}
-
 type ScopedRequest = {
   request: ExchangeRequest
   creatorName: string
-  occurrence: ScopedOccurrence
+  occurrence: {
+    id: number
+    year: number
+    courseId: number
+    courseUnitYear: number
+  }
 }
 
 function emptyPage(filters: AdminExchangeFilters): AdminExchangePage {
@@ -82,43 +81,7 @@ function emptyStatistics(): AdminExchangeStatistics {
   }
 }
 
-/**
- * Only `AdminOccurrence` rows grant scope over an offer: course scope alone
- * says nothing about its occurrences. The id/year pair is the key, since
- * Sigarra reuses occurrence ids across academic years.
- */
 type DbLike = Pick<Db, 'orm'>
-
-async function scopedOccurrences(db: DbLike, adminUserId: string): Promise<ScopedOccurrence[] | null> {
-  const links = await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
-  if (links.length === 0) return null
-
-  const keys = new Set(links.map((link) => `${link.occurrenceId}:${link.occurrenceYear}`))
-  const occurrenceIds = [...new Set(links.map((link) => link.occurrenceId))]
-  const rows = await db.orm.public.Occurrence.where((occurrence) => occurrence.id.in(occurrenceIds))
-    .select('id', 'year', 'courseId', 'courseUnitId')
-    .all()
-  const occurrences = rows.filter((row) => keys.has(`${row.id}:${row.year}`))
-  if (occurrences.length === 0) return null
-
-  const unitIds = [...new Set(occurrences.map((occurrence) => occurrence.courseUnitId))]
-  const units = await db.orm.public.CourseUnit.where((unit) => unit.id.in(unitIds))
-    .select('id', 'courseUnitYear')
-    .all()
-  const unitsById = new Map(units.map((unit) => [unit.id, unit] as const))
-
-  return occurrences.map((occurrence) => {
-    const unit = unitsById.get(occurrence.courseUnitId)
-    if (!unit) throw new Error(`Course unit ${occurrence.courseUnitId} not found`)
-
-    return {
-      id: occurrence.id,
-      year: occurrence.year,
-      courseId: occurrence.courseId,
-      courseUnitYear: unit.courseUnitYear,
-    }
-  })
-}
 
 /** The creator is a required FK; a missing row is a broken invariant, not a nameless card. */
 function requireCreatorName(row: { id: string; creator: { id: string; name: string } | null }): string {
@@ -128,30 +91,46 @@ function requireCreatorName(row: { id: string; creator: { id: string; name: stri
 
 /**
  * One scoped read feeds the list, statistics and marketplace views, so they
- * cannot disagree on what "in the admin's scope" means. Cycles are hydrated
- * here because `adminState` lives on them, not on the offer.
+ * cannot disagree on what "in the admin's scope" means. Scope is effective:
+ * direct occurrence rows, every occurrence of the admin's course scope, or
+ * every occurrence for a SUPERUSER. Cycles are hydrated here because
+ * `adminState` lives on them, not on the offer.
  */
 async function loadScopedRequests(db: DbLike, adminUserId: string): Promise<ScopedRequest[] | null> {
-  const occurrences = await scopedOccurrences(db, adminUserId)
-  if (occurrences === null) return null
+  const scope = await resolveAdminOccurrenceScope(db, adminUserId)
+  if (!scope.unrestricted && scope.occurrences.length === 0) return null
 
-  const byKey = new Map(occurrences.map((occurrence) => [`${occurrence.id}:${occurrence.year}`, occurrence]))
+  const byKey = new Map(scope.occurrences.map((occurrence) => [`${occurrence.id}:${occurrence.year}`, occurrence]))
 
   // Sigarra reuses occurrence ids across years, so scoping by id alone would
   // load offers from years the admin does not administer.
-  const rows = await db.orm.public.ExchangeRequest.where((request) =>
-    or(
-      ...occurrences.map((occurrence) =>
-        and(request.occurrenceId.eq(occurrence.id), request.occurrenceYear.eq(occurrence.year)),
-      ),
-    ),
-  )
-    .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
-    .include('creator', (creator) => creator.select('id', 'name'))
-    .include('cycles', (sources) =>
-      sources.include('cycle', (cycle) => cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS))),
-    )
-    .all()
+  const rows = scope.unrestricted
+    ? await db.orm.public.ExchangeRequest.orderBy([
+        (request) => request.createdAt.desc(),
+        (request) => request.id.desc(),
+      ])
+        .include('creator', (creator) => creator.select('id', 'name'))
+        .include('cycles', (sources) =>
+          sources.include('cycle', (cycle) =>
+            cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS)),
+          ),
+        )
+        .all()
+    : await db.orm.public.ExchangeRequest.where((request) =>
+        or(
+          ...scope.occurrences.map((occurrence) =>
+            and(request.occurrenceId.eq(occurrence.id), request.occurrenceYear.eq(occurrence.year)),
+          ),
+        ),
+      )
+        .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
+        .include('creator', (creator) => creator.select('id', 'name'))
+        .include('cycles', (sources) =>
+          sources.include('cycle', (cycle) =>
+            cycle.include('items', (items) => items.select(...EXCHANGE_ITEM_COLUMNS)),
+          ),
+        )
+        .all()
 
   return rows.map((row) => {
     const request = mapExchangeRequest(row)
@@ -226,12 +205,11 @@ async function loadScopedDecisionTarget(
   const offer = await loadOffer(db, offerId)
   if (!offer) return { kind: 'not-found' }
 
-  const scoped = await scopedOccurrences(db, adminUserId)
-  const scopedKeys = new Set((scoped ?? []).map((occurrence) => `${occurrence.id}:${occurrence.year}`))
-  if (!scopedKeys.has(`${offer.occurrenceId}:${offer.occurrenceYear}`)) return { kind: 'forbidden' }
+  const scope = await resolveAdminOccurrenceScope(db, adminUserId)
+  if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) return { kind: 'forbidden' }
   if (
     offer.cycle !== null &&
-    offer.cycle.items.some((item) => !scopedKeys.has(`${item.occurrenceId}:${item.occurrenceYear}`))
+    offer.cycle.items.some((item) => !occurrenceInAdminScope(scope, item.occurrenceId, item.occurrenceYear))
   ) {
     return { kind: 'forbidden' }
   }
@@ -280,16 +258,15 @@ async function lockScopedDecisionCycle(
     .first()
   if (!offer) return { kind: 'not-found' }
 
-  const scoped = await scopedOccurrences(db, adminUserId)
-  const scopedKeys = new Set((scoped ?? []).map((occurrence) => `${occurrence.id}:${occurrence.year}`))
-  if (!scopedKeys.has(`${offer.occurrenceId}:${offer.occurrenceYear}`)) return { kind: 'forbidden' }
+  const scope = await resolveAdminOccurrenceScope(db, adminUserId)
+  if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) return { kind: 'forbidden' }
 
   const live = await lockLiveCycle(db, offer.id)
   if (!live) return { kind: 'no-pending-cycle' }
   const cycleItems = await db.orm.public.ExchangeItem.where({ cycleId: live.id })
     .select('occurrenceId', 'occurrenceYear')
     .all()
-  if (cycleItems.some((item) => !scopedKeys.has(`${item.occurrenceId}:${item.occurrenceYear}`))) {
+  if (cycleItems.some((item) => !occurrenceInAdminScope(scope, item.occurrenceId, item.occurrenceYear))) {
     return { kind: 'forbidden' }
   }
   if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: live.id }
@@ -555,10 +532,9 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       const offer = await loadOffer(db, offerId)
       if (!offer) return { kind: 'not-found' }
 
-      const scoped = await scopedOccurrences(db, adminUserId)
-      const scopeKey = `${offer.occurrenceId}:${offer.occurrenceYear}`
+      const scope = await resolveAdminOccurrenceScope(db, adminUserId)
       // Scope first: an admin outside it cannot learn the offer's state.
-      if (scoped === null || !scoped.some((occurrence) => `${occurrence.id}:${occurrence.year}` === scopeKey)) {
+      if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) {
         return { kind: 'forbidden' }
       }
 

@@ -17,7 +17,13 @@ const unreachable: AdminRepository = {
   async findCoursesByAdmin() {
     throw new Error('the repository must not be called')
   },
+  async findAssignedCoursesByAdmin() {
+    throw new Error('the repository must not be called')
+  },
   async findOccurrencesByAdmin() {
+    throw new Error('the repository must not be called')
+  },
+  async findAssignedOccurrencesByAdmin() {
     throw new Error('the repository must not be called')
   },
   async hasCourseScope() {
@@ -61,12 +67,14 @@ describe('GET /v1/admin/courses', () => {
     expect(body).toEqual([])
   })
 
-  it('returns an empty list for a SUPERUSER with no scope rows', async () => {
+  it('lets a SUPERUSER see every course with no scope rows', async () => {
     const { get } = createAdminApp({ role: 'SUPERUSER' })
     const { status, body } = await get(COURSES_PATH)
 
     expect(status).toBe(200)
-    expect(body).toEqual([])
+    expect((body as Array<{ id: number }>).map((course) => course.id).sort((a, b) => a - b)).toEqual(
+      COURSES.map((course) => course.id).sort((a, b) => a - b),
+    )
   })
 
   // The guards stop the request before the repository: `unreachable` throws if it is called.
@@ -127,14 +135,27 @@ describe('GET /v1/admin/occurrences', () => {
     expect(body).toEqual([])
   })
 
-  it('does not grant the occurrences of a course I administer', async () => {
-    // I am admin of course 22841, which has occurrences, but have no
-    // AdminOccurrence row: the list stays empty.
+  it('grants every occurrence of a course I administer', async () => {
+    // I am admin of course 22841, which has occurrences 587177/2025 and
+    // 587179/2025, even with no explicit AdminOccurrence rows.
     const { get } = createAdminApp({ courseScopes: { [ADMIN.id]: [22841] } })
     const { status, body } = await get(OCCURRENCES_PATH)
 
     expect(status).toBe(200)
-    expect(body).toEqual([])
+    expect(body).toMatchObject([
+      { id: 587177, year: 2025, courseId: 22841 },
+      { id: 587179, year: 2025, courseId: 22841 },
+    ])
+  })
+
+  it('lets a SUPERUSER see every occurrence with no scope rows', async () => {
+    const { get } = createAdminApp({ role: 'SUPERUSER' })
+    const { status, body } = await get(OCCURRENCES_PATH)
+
+    expect(status).toBe(200)
+    expect((body as Array<{ id: number; year: number }>).map((row) => `${row.id}:${row.year}`).sort()).toEqual(
+      OCCURRENCES.map((row) => `${row.id}:${row.year}`).sort(),
+    )
   })
 
   const { app } = createAdminApp({ role: 'USER', adminRepository: unreachable })
