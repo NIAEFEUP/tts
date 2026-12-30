@@ -9,7 +9,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../ui/card'
 import { Menu } from '../../../../ui/new/menu'
 import { Popover } from '../../../../ui/new/popover'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../../../../ui/command'
-import { filterExchangeableStudents } from '../../../../../utils/exchange'
+import {
+  applyCoursePreview,
+  filterExchangeableStudents,
+  previewMatchesDestination,
+  resolveExchangeSelection,
+  restoreCoursePreview,
+} from '../../../../../utils/exchange'
 
 type Props = {
   courseInfo: CourseInfo
@@ -37,16 +43,18 @@ export const CreateRequestCard = ({
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
   const appliedSelectionRef = useRef<string | null>(null)
   const previewBaselineRef = useRef<string | null>(null)
+  const requestBeforeStudentRef = useRef<{ request: CreateRequestData | undefined } | null>(null)
   const originalCourseSchedule = originalExchangeSchedule.filter((item) => item.courseInfo.id === courseInfo.id)
   const originalCourseKey = JSON.stringify(originalCourseSchedule)
+
+  const restoreBaseline = () =>
+    previewBaselineRef.current === originalCourseKey && beforePreviewClass ? beforePreviewClass : originalCourseSchedule
 
   const restoreBeforePreviewClass = () => {
     if (!beforePreviewClass) return
 
-    const baseline = previewBaselineRef.current === originalCourseKey ? beforePreviewClass : originalCourseSchedule
-    setExchangeSchedule((prevExchangeSchedule) =>
-      prevExchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id).concat(baseline),
-    )
+    const baseline = restoreBaseline()
+    setExchangeSchedule((prevExchangeSchedule) => restoreCoursePreview(prevExchangeSchedule, courseInfo.id, baseline))
 
     setSelectedDestinationClass(null)
     setBeforePreviewClass(null)
@@ -56,33 +64,48 @@ export const CreateRequestCard = ({
   useEffect(() => {
     if (!hasStudentToExchange) {
       appliedSelectionRef.current = null
+      requestBeforeStudentRef.current = null
       setSelectedDestinationStudent(null)
       return
     }
 
-    if (!selectedDestinationStudent) {
+    const resolution = resolveExchangeSelection(
+      selectedDestinationStudent,
+      requestMetadata?.students,
+      issuerOriginClassName,
+    )
+    if (resolution.kind === 'none') {
       appliedSelectionRef.current = null
+      requestBeforeStudentRef.current = null
       return
     }
+    if (resolution.kind === 'pending') return
 
-    const rosterStudent = requestMetadata?.students?.find(
-      (student) => student.mecNumber === selectedDestinationStudent.mecNumber,
-    )
-    const currentStudent = requestMetadata?.students ? rosterStudent : selectedDestinationStudent
-    if (!currentStudent || filterExchangeableStudents([currentStudent], issuerOriginClassName).length === 0) {
+    if (resolution.kind === 'invalid') {
       appliedSelectionRef.current = null
-      setRequests((previous) => {
-        if (!previous.has(courseInfo.id)) return previous
-        const updated = new Map(previous)
-        updated.delete(courseInfo.id)
+      const previous = requestBeforeStudentRef.current
+      requestBeforeStudentRef.current = null
+      setRequests((prev) => {
+        const updated = new Map(prev)
+        if (previous?.request) updated.set(courseInfo.id, previous.request)
+        else updated.delete(courseInfo.id)
         return updated
       })
-      restoreBeforePreviewClass()
-      setSelectedDestinationClass(null)
+
+      const baseline = restoreBaseline()
+      const priorClass = previous?.request ? findClassInfoByName(previous.request.classNameRequesterGoesTo) : null
+      setExchangeSchedule((prev) => {
+        const restored = restoreCoursePreview(prev, courseInfo.id, baseline)
+        return priorClass ? applyCoursePreview(restored, courseInfo, priorClass, priorClass.slots) : restored
+      })
+      setBeforePreviewClass(priorClass ? baseline : null)
+      previewBaselineRef.current = priorClass ? originalCourseKey : null
+      setSelectedDestinationClass(priorClass)
       setSelectedDestinationStudent(null)
       return
     }
 
+    const currentStudent = resolution.student
     const selectionKey = JSON.stringify([
       currentStudent.mecNumber,
       currentStudent.name,
@@ -92,6 +115,9 @@ export const CreateRequestCard = ({
       issuerOriginClassName,
     ])
     if (appliedSelectionRef.current === selectionKey) return
+    if (appliedSelectionRef.current === null) {
+      requestBeforeStudentRef.current = { request: requests.get(courseInfo.id) }
+    }
     appliedSelectionRef.current = selectionKey
 
     if (currentStudent !== selectedDestinationStudent) setSelectedDestinationStudent(currentStudent)
@@ -109,26 +135,18 @@ export const CreateRequestCard = ({
   // Keep the visible preview aligned with the selected destination even when
   // the selection key itself did not change.
   useEffect(() => {
-    if (!hasStudentToExchange || !selectedDestinationStudent) return
+    if (!hasStudentToExchange) return
 
-    const rosterStudent = requestMetadata?.students?.find(
-      (student) => student.mecNumber === selectedDestinationStudent.mecNumber,
+    const resolution = resolveExchangeSelection(
+      selectedDestinationStudent,
+      requestMetadata?.students,
+      issuerOriginClassName,
     )
-    const currentStudent = requestMetadata?.students ? rosterStudent : selectedDestinationStudent
-    if (!currentStudent || filterExchangeableStudents([currentStudent], issuerOriginClassName).length === 0) return
+    if (resolution.kind !== 'valid') return
 
-    const destination = currentStudent.classInfo
+    const destination = resolution.student.classInfo
     if (!destination) return
-
-    const currentCourse = exchangeSchedule.filter((item) => item.courseInfo.id === courseInfo.id)
-    const currentSlots = currentCourse
-      .flatMap((item) => item.classInfo.slots.map((slot) => `${item.classInfo.id}:${slot.id}`))
-      .sort()
-    const destinationSlots = destination.slots.map((slot) => `${destination.id}:${slot.id}`).sort()
-    const matches =
-      currentCourse.every((item) => item.classInfo.id === destination.id && item.classInfo.name === destination.name) &&
-      JSON.stringify(currentSlots) === JSON.stringify(destinationSlots)
-    if (matches) return
+    if (previewMatchesDestination(exchangeSchedule, courseInfo.id, destination)) return
 
     togglePreview(destination, destination.slots)
   }, [
@@ -207,30 +225,11 @@ export const CreateRequestCard = ({
   const exchangeableStudents = filterExchangeableStudents(requestMetadata?.students ?? [], issuerOriginClassName)
 
   const togglePreview = (destinationClass: ClassInfo, slots: SlotInfo[]) => {
-    setBeforePreviewClass((previous) => {
-      if (previous && previewBaselineRef.current === originalCourseKey) return previous
+    if (!beforePreviewClass || previewBaselineRef.current !== originalCourseKey) {
       previewBaselineRef.current = originalCourseKey
-      return exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id)
-    })
-    setExchangeSchedule((previousSchedule) => {
-      const newExchangeSchedule = previousSchedule.filter(
-        (scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id,
-      )
-
-      for (const slot of slots) {
-        newExchangeSchedule.push({
-          courseInfo: courseInfo,
-          classInfo: {
-            id: destinationClass.id,
-            name: destinationClass.name,
-            slots: [slot],
-            filteredTeachers: [],
-          },
-        })
-      }
-
-      return newExchangeSchedule
-    })
+      setBeforePreviewClass(originalCourseSchedule)
+    }
+    setExchangeSchedule((previousSchedule) => applyCoursePreview(previousSchedule, courseInfo, destinationClass, slots))
   }
 
   return (
