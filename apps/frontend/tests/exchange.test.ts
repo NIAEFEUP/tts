@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'bun:test'
 
-import type { ClassInfo, Student } from '../src/@types'
-import { filterExchangeableStudents } from '../src/utils/exchange'
+import type { ClassDescriptor, ClassInfo, CourseInfo, SlotInfo, Student } from '../src/@types'
+import {
+  filterExchangeableStudents,
+  previewMatchesDestination,
+  resolveExchangeSelection,
+  restoreCoursePreview,
+} from '../src/utils/exchange'
 
-const classInfo = (id: number, name: string): ClassInfo => ({
+const classInfo = (id: number, name: string, slotIds: number[] = []): ClassInfo => ({
   id,
   name,
   filteredTeachers: [],
-  slots: [],
+  slots: slotIds.map((slotId) => ({ id: slotId }) as SlotInfo),
 })
 
 const student = (mecNumber: number, className?: string): Student => ({
@@ -17,9 +22,28 @@ const student = (mecNumber: number, className?: string): Student => ({
   classInfo: className ? classInfo(mecNumber, className) : undefined,
 })
 
+const course = (id: number): CourseInfo => ({
+  id,
+  occurrenceYear: 2026,
+  course: 1,
+  course_unit_year: 1,
+  course_unit_id: id,
+  ects: 6,
+  acronym: 'LES',
+  name: 'LES',
+  url: '',
+  hash: '',
+})
+
 describe('filterExchangeableStudents', () => {
   it('regression #1169: hides students in the issuer class and keeps other classes', () => {
     const students = [student(1, '1MESW02'), student(2, '1MESW01'), student(3)]
+
+    expect(filterExchangeableStudents(students, '1MESW02').map((row) => row.mecNumber)).toEqual([2, 3])
+  })
+
+  it('keeps students visible while their class metadata is still loading', () => {
+    const students = [student(1, '1MESW02'), student(2)]
 
     expect(filterExchangeableStudents(students, '1MESW02').map((row) => row.mecNumber)).toEqual([2])
   })
@@ -28,5 +52,54 @@ describe('filterExchangeableStudents', () => {
     const students = [student(1, '1MESW02'), student(2, '1MESW01')]
 
     expect(filterExchangeableStudents(students, null)).toEqual([])
+  })
+})
+
+describe('resolveExchangeSelection', () => {
+  it('invalidates a selected student moved into the issuer class', () => {
+    const selected = student(2, '1MESW01')
+    const roster = [student(2, '1MESW02')]
+
+    expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({ kind: 'invalid' })
+  })
+
+  it('waits while the roster class metadata is loading', () => {
+    const selected = student(2, '1MESW01')
+    const roster = [student(2)]
+
+    expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({ kind: 'pending' })
+  })
+
+  it('returns the refreshed eligible student', () => {
+    const selected = student(2, '1MESW01')
+    const roster = [student(2, '1MESW02')]
+
+    expect(resolveExchangeSelection(selected, roster, '1MESW01')).toEqual({
+      kind: 'valid',
+      student: roster[0],
+    })
+  })
+})
+
+describe('preview helpers', () => {
+  const courseInfo = course(587177)
+  const original = classInfo(101, '1MESW01', [1, 2])
+  const destination = classInfo(102, '1MESW02', [1, 2])
+  const descriptor = (info: ClassInfo): ClassDescriptor => ({ courseInfo, classInfo: info })
+  const previewOf = (info: ClassInfo): ClassDescriptor[] =>
+    info.slots.map((slot) => descriptor({ ...info, slots: [slot] }))
+
+  it('detects when the schedule still shows the original class instead of the destination', () => {
+    expect(previewMatchesDestination(previewOf(original), courseInfo.id, destination)).toBe(false)
+    expect(previewMatchesDestination(previewOf(destination), courseInfo.id, destination)).toBe(true)
+  })
+
+  it('restores the baseline and removes a stale preview even when the baseline is empty', () => {
+    expect(
+      restoreCoursePreview([descriptor(destination)], courseInfo.id, [descriptor(original)]).map(
+        (item) => item.classInfo.id,
+      ),
+    ).toEqual([original.id])
+    expect(restoreCoursePreview([descriptor(destination)], courseInfo.id, [])).toEqual([])
   })
 })
