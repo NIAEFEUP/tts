@@ -123,32 +123,26 @@ export const CreateRequestCard = ({
       appliedSelectionRef.current = null
       if (appliedStudentMecRef.current !== resolution.student.mecNumber) {
         appliedStudentMecRef.current = resolution.student.mecNumber
-        const previous = requestBeforeStudentRef.current?.request
-        if (previous) {
-          restoreSavedDraft(previous)
-          setSelectedDestinationStudent(resolution.student)
-        } else {
-          const originClassName = findIssuerOriginClassName()
-          const originClass = findClassInfoByName(originClassName)
-          const placeholder: CreateRequestData = {
-            occurrenceId: courseInfo.id,
-            occurrenceYear: courseInfo.occurrenceYear,
-            courseUnitName: courseInfo.name,
-            courseUnitAcronym: courseInfo.acronym,
-            fromClassId: originClass?.id,
-            toClassId: undefined,
-            classNameRequesterGoesFrom: originClassName ?? '',
-            classNameRequesterGoesTo: '',
-            other_student: resolution.student,
-          }
-          setRequests((prev) => {
-            const updated = new Map(prev)
-            updated.set(courseInfo.id, placeholder)
-            return updated
-          })
-          restoreBeforePreviewClass()
-          setSelectedDestinationClass(null)
+        const originClassName = findIssuerOriginClassName()
+        const originClass = findClassInfoByName(originClassName)
+        const placeholder: CreateRequestData = {
+          occurrenceId: courseInfo.id,
+          occurrenceYear: courseInfo.occurrenceYear,
+          courseUnitName: courseInfo.name,
+          courseUnitAcronym: courseInfo.acronym,
+          fromClassId: originClass?.id,
+          toClassId: undefined,
+          classNameRequesterGoesFrom: originClassName ?? '',
+          classNameRequesterGoesTo: '',
+          other_student: resolution.student,
         }
+        setRequests((prev) => {
+          const updated = new Map(prev)
+          updated.set(courseInfo.id, placeholder)
+          return updated
+        })
+        restoreBeforePreviewClass()
+        setSelectedDestinationClass(null)
       }
       return
     }
