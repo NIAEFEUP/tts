@@ -56,7 +56,7 @@ export const restorePriorExchangeDraft = (
 
   const updated: CreateRequestData = {
     ...request,
-    fromClassId: issuerClass?.id,
+    fromClassId: issuerClass?.id ?? request.fromClassId,
     classNameRequesterGoesFrom: issuerClassName ?? request.classNameRequesterGoesFrom,
   }
   const destinationIsIssuer =

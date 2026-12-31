@@ -148,4 +148,8 @@ describe('restorePriorExchangeDraft', () => {
   it('drops a restored draft whose destination is now the starting class', () => {
     expect(restorePriorExchangeDraft(draft, destination, destination.name)).toBeUndefined()
   })
+
+  it('keeps the saved starting class id when the starting class cannot be found', () => {
+    expect(restorePriorExchangeDraft(draft, null, null)).toEqual(draft)
+  })
 })

@@ -123,14 +123,32 @@ export const CreateRequestCard = ({
       appliedSelectionRef.current = null
       if (appliedStudentMecRef.current !== resolution.student.mecNumber) {
         appliedStudentMecRef.current = resolution.student.mecNumber
-        setRequests((prev) => {
-          if (!prev.has(courseInfo.id)) return prev
-          const updated = new Map(prev)
-          updated.delete(courseInfo.id)
-          return updated
-        })
-        restoreBeforePreviewClass()
-        setSelectedDestinationClass(null)
+        const previous = requestBeforeStudentRef.current?.request
+        if (previous) {
+          restoreSavedDraft(previous)
+          setSelectedDestinationStudent(resolution.student)
+        } else {
+          const originClassName = findIssuerOriginClassName()
+          const originClass = findClassInfoByName(originClassName)
+          const placeholder: CreateRequestData = {
+            occurrenceId: courseInfo.id,
+            occurrenceYear: courseInfo.occurrenceYear,
+            courseUnitName: courseInfo.name,
+            courseUnitAcronym: courseInfo.acronym,
+            fromClassId: originClass?.id,
+            toClassId: undefined,
+            classNameRequesterGoesFrom: originClassName ?? '',
+            classNameRequesterGoesTo: '',
+            other_student: resolution.student,
+          }
+          setRequests((prev) => {
+            const updated = new Map(prev)
+            updated.set(courseInfo.id, placeholder)
+            return updated
+          })
+          restoreBeforePreviewClass()
+          setSelectedDestinationClass(null)
+        }
       }
       return
     }
