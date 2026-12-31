@@ -23,7 +23,8 @@ export const filterExchangeableStudents = (students: Student[], issuerClassName:
 
 export type ExchangeSelectionResolution =
   | { kind: 'none' }
-  | { kind: 'pending' }
+  | { kind: 'pending'; student: Student }
+  | { kind: 'awaiting-class'; student: Student }
   | { kind: 'invalid' }
   | { kind: 'valid'; student: Student }
 
@@ -38,9 +39,30 @@ export const resolveExchangeSelection = (
 
   const current = roster ? roster.find((student) => student.mecNumber === selected.mecNumber) : selected
   if (!current) return { kind: 'invalid' }
-  if (!current.classInfo) return { kind: 'pending' }
+  if (!current.classInfo) {
+    return selected.classInfo ? { kind: 'pending', student: current } : { kind: 'awaiting-class', student: current }
+  }
   if (filterExchangeableStudents([current], issuerClassName).length === 0) return { kind: 'invalid' }
   return { kind: 'valid', student: current }
+}
+
+/** Updates a restored draft to the current starting class, dropping an invalid destination. */
+export const restorePriorExchangeDraft = (
+  request: CreateRequestData | undefined,
+  issuerClass: ClassInfo | null,
+  issuerClassName: string | null,
+): CreateRequestData | undefined => {
+  if (!request) return undefined
+
+  const updated: CreateRequestData = {
+    ...request,
+    fromClassId: issuerClass?.id,
+    classNameRequesterGoesFrom: issuerClassName ?? request.classNameRequesterGoesFrom,
+  }
+  const destinationIsIssuer =
+    (issuerClassName !== null && updated.classNameRequesterGoesTo === issuerClassName) ||
+    (issuerClass?.id !== undefined && updated.toClassId === issuerClass.id)
+  return destinationIsIssuer ? undefined : updated
 }
 
 /** Whether the schedule already shows the destination class for this course. */

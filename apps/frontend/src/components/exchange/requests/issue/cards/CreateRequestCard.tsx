@@ -15,6 +15,7 @@ import {
   previewMatchesDestination,
   resolveExchangeSelection,
   restoreCoursePreview,
+  restorePriorExchangeDraft,
 } from '../../../../../utils/exchange'
 
 type Props = {
@@ -62,6 +63,29 @@ export const CreateRequestCard = ({
     previewBaselineRef.current = null
   }
 
+  const restoreSavedDraft = (previousRequest: CreateRequestData | undefined) => {
+    const restored = restorePriorExchangeDraft(previousRequest, issuerOriginClass, issuerOriginClassName)
+    const baseline = restoreBaseline()
+    setRequests((prev) => {
+      const updated = new Map(prev)
+      if (restored) updated.set(courseInfo.id, restored)
+      else updated.delete(courseInfo.id)
+      return updated
+    })
+
+    const restoredClass = restored ? findClassInfoByName(restored.classNameRequesterGoesTo) : null
+    setExchangeSchedule((prev) => {
+      const restoredSchedule = restoreCoursePreview(prev, courseInfo.id, baseline)
+      return restoredClass
+        ? applyCoursePreview(restoredSchedule, courseInfo, restoredClass, restoredClass.slots)
+        : restoredSchedule
+    })
+    setBeforePreviewClass(restoredClass ? baseline : null)
+    previewBaselineRef.current = restoredClass ? originalCourseKey : null
+    setSelectedDestinationClass(restoredClass)
+    setSelectedDestinationStudent(null)
+  }
+
   useEffect(() => {
     if (!hasStudentToExchange) {
       appliedSelectionRef.current = null
@@ -83,19 +107,19 @@ export const CreateRequestCard = ({
       return
     }
     if (resolution.kind === 'pending') {
-      if (!selectedDestinationStudent) return
-      if (appliedStudentMecRef.current !== selectedDestinationStudent.mecNumber) {
+      if (appliedStudentMecRef.current !== resolution.student.mecNumber) {
         appliedSelectionRef.current = null
-        appliedStudentMecRef.current = selectedDestinationStudent.mecNumber
-        setRequests((prev) => {
-          if (!prev.has(courseInfo.id)) return prev
-          const updated = new Map(prev)
-          updated.delete(courseInfo.id)
-          return updated
-        })
-        restoreBeforePreviewClass()
-        setSelectedDestinationClass(null)
+        appliedStudentMecRef.current = resolution.student.mecNumber
       }
+      return
+    }
+
+    if (resolution.kind === 'awaiting-class') {
+      appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
+      const previous = requestBeforeStudentRef.current
+      requestBeforeStudentRef.current = null
+      restoreSavedDraft(previous?.request)
       return
     }
 
@@ -105,25 +129,7 @@ export const CreateRequestCard = ({
       const previous = requestBeforeStudentRef.current
       requestBeforeStudentRef.current = null
       const issuerUnresolved = !issuerOriginClassName
-
-      setRequests((prev) => {
-        const updated = new Map(prev)
-        if (!issuerUnresolved && previous?.request) updated.set(courseInfo.id, previous.request)
-        else updated.delete(courseInfo.id)
-        return updated
-      })
-
-      const baseline = restoreBaseline()
-      const priorClass =
-        !issuerUnresolved && previous?.request ? findClassInfoByName(previous.request.classNameRequesterGoesTo) : null
-      setExchangeSchedule((prev) => {
-        const restored = restoreCoursePreview(prev, courseInfo.id, baseline)
-        return priorClass ? applyCoursePreview(restored, courseInfo, priorClass, priorClass.slots) : restored
-      })
-      setBeforePreviewClass(priorClass ? baseline : null)
-      previewBaselineRef.current = priorClass ? originalCourseKey : null
-      setSelectedDestinationClass(priorClass)
-      setSelectedDestinationStudent(null)
+      restoreSavedDraft(issuerUnresolved ? undefined : previous?.request)
       return
     }
 

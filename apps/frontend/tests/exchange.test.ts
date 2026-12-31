@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import type { ClassDescriptor, ClassInfo, CourseInfo, SlotInfo, Student } from '../src/@types'
+import type { ClassDescriptor, ClassInfo, CourseInfo, CreateRequestData, SlotInfo, Student } from '../src/@types'
 import {
   filterExchangeableStudents,
   previewMatchesDestination,
   resolveExchangeSelection,
   restoreCoursePreview,
+  restorePriorExchangeDraft,
 } from '../src/utils/exchange'
 
 const classInfo = (id: number, name: string, slotIds: number[] = []): ClassInfo => ({
@@ -63,11 +64,24 @@ describe('resolveExchangeSelection', () => {
     expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({ kind: 'invalid' })
   })
 
-  it('waits while the roster class metadata is loading', () => {
+  it('waits while the selected student roster class metadata is loading', () => {
     const selected = student(2, '1MESW01')
     const roster = [student(2)]
 
-    expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({ kind: 'pending' })
+    expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({
+      kind: 'pending',
+      student: roster[0],
+    })
+  })
+
+  it('marks a newly picked student without class metadata as awaiting its class', () => {
+    const selected = student(2)
+    const roster = [student(2)]
+
+    expect(resolveExchangeSelection(selected, roster, '1MESW02')).toEqual({
+      kind: 'awaiting-class',
+      student: roster[0],
+    })
   })
 
   it('invalidates when the issuer class is unresolved even if the student class is missing', () => {
@@ -105,5 +119,33 @@ describe('preview helpers', () => {
       ),
     ).toEqual([original.id])
     expect(restoreCoursePreview([descriptor(destination)], courseInfo.id, [])).toEqual([])
+  })
+})
+
+describe('restorePriorExchangeDraft', () => {
+  const destination = classInfo(102, '1MESW02')
+  const draft: CreateRequestData = {
+    occurrenceId: 587177,
+    occurrenceYear: 2026,
+    courseUnitName: 'LES',
+    courseUnitAcronym: 'LES',
+    fromClassId: 101,
+    toClassId: 102,
+    classNameRequesterGoesFrom: '1MESW01',
+    classNameRequesterGoesTo: '1MESW02',
+  }
+
+  it('updates a restored draft to the current starting class', () => {
+    const newerIssuer = classInfo(103, '1MESW03')
+
+    expect(restorePriorExchangeDraft(draft, newerIssuer, newerIssuer.name)).toEqual({
+      ...draft,
+      fromClassId: 103,
+      classNameRequesterGoesFrom: '1MESW03',
+    })
+  })
+
+  it('drops a restored draft whose destination is now the starting class', () => {
+    expect(restorePriorExchangeDraft(draft, destination, destination.name)).toBeUndefined()
   })
 })
