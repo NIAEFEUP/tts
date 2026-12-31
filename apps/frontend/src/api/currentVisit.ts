@@ -45,3 +45,14 @@ export const visitMarkerTerm = (visit: StoredVisit | null): ActiveTerm | null =>
   if (year === null || (semester !== 1 && semester !== 2)) return null
   return { year, semester }
 }
+
+export const clearStoragePreservingKeys = (
+  storage: Pick<Storage, 'clear' | 'getItem' | 'setItem'>,
+  keys: string[],
+): void => {
+  const preservedValues = keys.map((key) => [key, storage.getItem(key)] as const)
+  storage.clear()
+  preservedValues.forEach(([key, value]) => {
+    if (value !== null) storage.setItem(key, value)
+  })
+}

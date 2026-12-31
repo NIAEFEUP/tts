@@ -2,11 +2,28 @@ import { MultipleOptions, Major, PickedCourses } from '../@types/index'
 import API from './backend'
 import { formatSchoolYear } from '../utils'
 import type { ActiveTerm } from '../@types'
-import { CURRENT_VISIT_KEY, createVisitMarker, isVisitForTerm, parseStoredVisit } from './currentVisit'
+import {
+  CURRENT_VISIT_KEY,
+  clearStoragePreservingKeys,
+  createVisitMarker,
+  isVisitForTerm,
+  parseStoredVisit,
+} from './currentVisit'
 import type { StoredVisit } from './currentVisit'
+import { createPlannerState, parsePlannerState, type LocalPlannerDraft, type PlannerState } from './plannerState'
 
 let currentActiveTerm: ActiveTerm | null = null
 let termGeneration = 0
+
+const PLANNER_DRAFT_KEY = 'niaefeup-tts.planner-draft'
+const PLANNER_STORAGE_KEYS = [
+  'niaefeup-tts.multiple-options',
+  'niaefeup-tts.multiple-options.fetch-date',
+  'niaefeup-tts.selected-option',
+  'niaefeup-tts.selected-option.fetch-date',
+  'niaefeup-tts.picked-courses',
+  'niaefeup-tts.picked-courses.fetch-date',
+]
 
 const setActiveTerm = (term: ActiveTerm | null) => {
   const previous = currentActiveTerm
@@ -24,11 +41,17 @@ const getCurrentVisit = (): StoredVisit | null => parseStoredVisit(localStorage.
 // A stale tab must not persist planner data after another tab moved the visit marker.
 const canPersistPlannerData = () => currentActiveTerm === null || isVisitForTerm(getCurrentVisit(), currentActiveTerm)
 
-const storeCurrentVisit = (term: ActiveTerm): boolean => {
+const storeCurrentVisit = (term: ActiveTerm, preservePlannerData = false): boolean => {
   const storedVisit = getCurrentVisit()
   const sameTerm = isVisitForTerm(storedVisit, term)
 
-  if (!sameTerm) localStorage.clear()
+  if (!sameTerm) {
+    if (preservePlannerData) {
+      clearStoragePreservingKeys(localStorage, [...PLANNER_STORAGE_KEYS, PLANNER_DRAFT_KEY])
+    } else {
+      localStorage.clear()
+    }
+  }
 
   localStorage.setItem(CURRENT_VISIT_KEY, JSON.stringify(createVisitMarker(term)))
   return !sameTerm
@@ -184,6 +207,50 @@ const setPickedCoursesStorage = (pickedCourses: any): void => {
   writeStorage(key, pickedCourses)
 }
 
+const getLocalPlannerDraft = (): LocalPlannerDraft | null => {
+  const storedDraft = localStorage.getItem(PLANNER_DRAFT_KEY)
+  if (storedDraft) {
+    try {
+      const parsed = JSON.parse(storedDraft) as Partial<LocalPlannerDraft>
+      const state =
+        typeof parsed.state === 'object' && parsed.state !== null
+          ? parsePlannerState(JSON.stringify(parsed.state))
+          : null
+      if (
+        state &&
+        typeof parsed.updatedAt === 'string' &&
+        typeof parsed.deleted === 'boolean' &&
+        !Number.isNaN(Date.parse(parsed.updatedAt))
+      ) {
+        return { state, updatedAt: parsed.updatedAt, deleted: parsed.deleted }
+      }
+    } catch (error) {
+      console.warn('Could not read the local planner draft:', error)
+    }
+  }
+
+  const state = createPlannerState(getSelectedOptionStorage(), getMultipleOptionsStorage(), getPickedCoursesStorage())
+  const timestamps = PLANNER_STORAGE_KEYS.filter((key) => key.endsWith('.fetch-date')).flatMap((key) => {
+    try {
+      const timestamp = JSON.parse(localStorage.getItem(key))
+      return typeof timestamp === 'string' && !Number.isNaN(Date.parse(timestamp)) ? [timestamp] : []
+    } catch {
+      return []
+    }
+  })
+
+  if (timestamps.length === 0) return null
+  return { state, updatedAt: timestamps.sort()[timestamps.length - 1], deleted: false }
+}
+
+const saveLocalPlannerDraft = (state: PlannerState, updatedAt: string, deleted = false): void => {
+  localStorage.setItem(PLANNER_DRAFT_KEY, JSON.stringify({ state, updatedAt, deleted } satisfies LocalPlannerDraft))
+}
+
+const clearLocalPlannerDraft = (): void => {
+  ;[...PLANNER_STORAGE_KEYS, PLANNER_DRAFT_KEY].forEach((key) => localStorage.removeItem(key))
+}
+
 //TODO: Implement this function
 const updateBackendDataVersion = async (): Promise<void> => {
   const key = 'niaefeup-tts.info'
@@ -234,6 +301,9 @@ const StorageAPI = {
   setSelectedMajorStorage,
   getPickedCoursesStorage,
   setPickedCoursesStorage,
+  getLocalPlannerDraft,
+  saveLocalPlannerDraft,
+  clearLocalPlannerDraft,
   getCourseFilteredTeachersStorage,
   getCurrentVisit,
   isVisitForTerm,

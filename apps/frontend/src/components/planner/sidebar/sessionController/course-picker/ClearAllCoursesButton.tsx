@@ -6,11 +6,12 @@ import { removeAllCourseOptions } from '../../../../../utils'
 import { Button } from '../../../../ui/new/button'
 import { Dialog } from '../../../../ui/new/dialog'
 
-export const ClearAllCoursesButton = () => {
-  const { setCheckboxedCourses } = useContext(CourseContext)
+export const ClearAllCoursesButton = (): React.JSX.Element => {
+  const { setCheckboxedCourses, markPlannerCleared } = useContext(CourseContext)
   const { multipleOptions, setMultipleOptions } = useContext(MultipleOptionsContext)
 
   const clearAllCourses = () => {
+    markPlannerCleared()
     setCheckboxedCourses([])
     const newOptions = removeAllCourseOptions(multipleOptions)
     setMultipleOptions([...newOptions])
