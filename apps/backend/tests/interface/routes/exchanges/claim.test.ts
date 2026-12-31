@@ -133,7 +133,7 @@ describe('exchange claim routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', cycle: null })
   })
 
-  it('rejects a claim when the creator no longer holds their class in Sigarra with no writes', async () => {
+  it('rejects a claim when the creator no longer holds their class in Sigarra without exchange writes', async () => {
     const { post, store } = claimApp({
       scheduleSync: {
         fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [] : [FRESH_CLAIMER]),
@@ -147,7 +147,7 @@ describe('exchange claim routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
   })
 
-  it('rejects a claim when the claimer no longer holds their class in Sigarra with no writes', async () => {
+  it('rejects a claim when the claimer no longer holds their class in Sigarra without exchange writes', async () => {
     const { post, store } = claimApp({
       scheduleSync: {
         fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [FRESH_CREATOR] : []),
@@ -161,7 +161,7 @@ describe('exchange claim routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
   })
 
-  it('rejects a claim when Sigarra is unavailable with no writes', async () => {
+  it('rejects a claim when Sigarra is unavailable without exchange writes', async () => {
     const { post, store } = claimApp({
       scheduleSync: {
         fetchEnrollments: async () => {
@@ -177,7 +177,7 @@ describe('exchange claim routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'OPEN', targetUserId: null, cycle: null })
   })
 
-  it('rejects a claim when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+  it('rejects a claim when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
     const { post, store } = claimApp({
       scheduleSync: {
         fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],

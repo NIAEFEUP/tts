@@ -506,7 +506,7 @@ describe('exchange revalidate routes', () => {
     expect(store.get('offer-1')).toMatchObject({ status: 'CANCELLED' })
   })
 
-  it('rejects revalidation when Sigarra is unavailable with no writes', async () => {
+  it('rejects revalidation when Sigarra is unavailable without exchange writes', async () => {
     const { post, store } = revalidateApp({
       scheduleSync: {
         fetchEnrollments: async () => {
@@ -525,7 +525,7 @@ describe('exchange revalidate routes', () => {
     })
   })
 
-  it('rejects revalidation when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+  it('rejects revalidation when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
     const { post, store } = revalidateApp({
       scheduleSync: {
         fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],

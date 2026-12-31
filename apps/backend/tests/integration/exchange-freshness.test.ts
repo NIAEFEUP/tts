@@ -20,12 +20,15 @@ import {
 
 // End-to-end exchange freshness coverage against the real Prisma repositories:
 // a Sigarra change after an offer/claim must reject the next action with 409
-// and leave every exchange, cycle, item and enrollment row untouched.
+// and leave every exchange, cycle and item row untouched, while repairing the
+// stale participant's cached enrollments from the fresh Sigarra snapshot.
 const CREATOR_ID = '900600001'
 const CLAIMER_ID = '900600002'
+const ADMIN_ID = '900600003'
 const CREATOR: AuthUser = { id: CREATOR_ID, name: 'Freshness Creator', email: null, role: 'USER' }
 const CLAIMER: AuthUser = { id: CLAIMER_ID, name: 'Freshness Claimer', email: null, role: 'USER' }
-const TEST_USER_IDS = [CREATOR_ID, CLAIMER_ID]
+const ADMIN: AuthUser = { id: ADMIN_ID, name: 'Freshness Admin', email: null, role: 'SUPERUSER' }
+const TEST_USER_IDS = [CREATOR_ID, CLAIMER_ID, ADMIN_ID]
 
 // Unique bounds keep this suite's period independent from the other exchange
 // integration suites, which also create far-future periods.
@@ -82,8 +85,14 @@ describeDb('exchange enrollment freshness against the database', () => {
     scheduleSync,
     repositories: { sessionRepository: createFakeSessions(CLAIMER) },
   })
+  const adminApp = createApp({
+    auth: { config: createTestAuthConfig() },
+    scheduleSync,
+    repositories: { sessionRepository: createFakeSessions(ADMIN) },
+  })
   const creator = createRequester(creatorApp)
   const claimer = createRequester(claimerApp)
+  const admin = createRequester(adminApp)
 
   async function removeTestOffers(): Promise<void> {
     const offers = await db.orm.public.ExchangeRequest.where((request) => request.creatorId.in(TEST_USER_IDS))
@@ -97,9 +106,9 @@ describeDb('exchange enrollment freshness against the database', () => {
       .select('cycleId')
       .all()
     if (sources.length > 0) {
-      await db.orm.public.ExchangeCycle.where((cycle) =>
-        cycle.id.in(sources.map((source) => source.cycleId)),
-      ).deleteAll()
+      const cycleIds = sources.map((source) => source.cycleId)
+      await db.orm.public.ExchangeCycleAdminAction.where((action) => action.cycleId.in(cycleIds)).deleteAll()
+      await db.orm.public.ExchangeCycle.where((cycle) => cycle.id.in(cycleIds)).deleteAll()
     }
     await db.orm.public.ExchangeRequest.where((request) => request.creatorId.in(TEST_USER_IDS)).deleteAll()
   }
@@ -150,7 +159,13 @@ describeDb('exchange enrollment freshness against the database', () => {
     await createTestUsers([
       { id: CREATOR_ID, name: CREATOR.name },
       { id: CLAIMER_ID, name: CLAIMER.name },
+      { id: ADMIN_ID, name: ADMIN.name, role: 'SUPERUSER' },
     ])
+    await db.orm.public.AdminOccurrence.create({
+      userId: ADMIN_ID,
+      occurrenceId: occurrence.id,
+      occurrenceYear: occurrence.year,
+    })
     await db.orm.public.ExchangePeriod.create({
       occurrenceId: occurrence.id,
       occurrenceYear: occurrence.year,
@@ -163,6 +178,9 @@ describeDb('exchange enrollment freshness against the database', () => {
     pausedFetch = undefined
     await removeTestOffers()
     await db.orm.public.Enrollment.where((enrollment) => enrollment.userId.in(TEST_USER_IDS)).deleteAll()
+    for (const userId of TEST_USER_IDS) {
+      await db.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: null })
+    }
     await db.orm.public.Enrollment.createAll([
       { userId: CREATOR_ID, classId: fromClass.id },
       { userId: CLAIMER_ID, classId: toClass.id },
@@ -193,13 +211,12 @@ describeDb('exchange enrollment freshness against the database', () => {
     return (response.body as { id: string }).id
   }
 
-  it('rejects acceptance after a participant class changes in Sigarra and leaves every row untouched', async () => {
+  it('regression #1170: rejects acceptance after a Sigarra change and repairs the stale cache only', async () => {
     const offerId = await createOffer()
     const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
     expect(claimed.status).toBe(201)
     const cycleId = (claimed.body as { id: string }).id
 
-    const enrollmentsBefore = await enrollmentsOfTestUsers()
     freshByUser = { [CREATOR_ID]: [], [CLAIMER_ID]: [freshOf(toClass)] }
 
     const accepted = await creator.post(`/v1/exchanges/${offerId}/accept?cycleId=${cycleId}`)
@@ -222,12 +239,11 @@ describeDb('exchange enrollment freshness against the database', () => {
     expect(
       items.every((item) => item.status === 'PENDING' && item.acceptedAt === null && item.statusReason === null),
     ).toBe(true)
-    expect(await enrollmentsOfTestUsers()).toEqual(enrollmentsBefore)
+    expect(await enrollmentsOfTestUsers()).toEqual([{ userId: CLAIMER_ID, classId: toClass.id }])
   })
 
-  it('rejects a stale claim without creating a cycle or changing the offer', async () => {
+  it('regression #1170: rejects a stale claim, creates no cycle and repairs the stale cache', async () => {
     const offerId = await createOffer()
-    const enrollmentsBefore = await enrollmentsOfTestUsers()
     freshByUser = { [CREATOR_ID]: [freshOf(fromClass)], [CLAIMER_ID]: [] }
 
     const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
@@ -238,7 +254,69 @@ describeDb('exchange enrollment freshness against the database', () => {
     const offer = await db.orm.public.ExchangeRequest.where({ id: offerId }).select('status', 'targetUserId').first()
     expect(offer).toEqual({ status: 'OPEN', targetUserId: null })
     expect(await db.orm.public.ExchangeCycleSource.where({ requestId: offerId }).select('cycleId').all()).toEqual([])
-    expect(await enrollmentsOfTestUsers()).toEqual(enrollmentsBefore)
+    expect(await enrollmentsOfTestUsers()).toEqual([{ userId: CREATOR_ID, classId: fromClass.id }])
+  })
+
+  it('regression #1170: preserves admin-approved swap enrollments while Sigarra lags behind', async () => {
+    const offerId = await createOffer()
+    const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
+    expect(claimed.status).toBe(201)
+    const cycleId = (claimed.body as { id: string }).id
+    const approved = await admin.post(`/v1/admin/exchanges/${offerId}/accept?cycleId=${cycleId}`)
+    expect(approved.status).toBe(200)
+
+    const next = await creator.post('/v1/exchanges', {
+      body: {
+        type: 'MARKETPLACE',
+        items: [
+          {
+            occurrenceId: occurrence.id,
+            occurrenceYear: occurrence.year,
+            fromClassId: toClass.id,
+            toClassId: fromClass.id,
+          },
+        ],
+      },
+    })
+
+    expect(next.status).toBe(409)
+    expect(next.body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(await enrollmentsOfTestUsers()).toEqual([
+      { userId: CREATOR_ID, classId: toClass.id },
+      { userId: CLAIMER_ID, classId: fromClass.id },
+    ])
+  })
+
+  it('regression #1170: repairs stale cache before admin approval revalidates the move', async () => {
+    const offerId = await createOffer()
+    const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
+    expect(claimed.status).toBe(201)
+    const cycleId = (claimed.body as { id: string }).id
+    await db.orm.public.Enrollment.where({ userId: CREATOR_ID, classId: fromClass.id }).deleteAll()
+
+    const approved = await admin.post(`/v1/admin/exchanges/${offerId}/accept?cycleId=${cycleId}`)
+
+    expect(approved.status).toBe(200)
+    expect(await enrollmentsOfTestUsers()).toEqual([
+      { userId: CREATOR_ID, classId: toClass.id },
+      { userId: CLAIMER_ID, classId: fromClass.id },
+    ])
+  })
+
+  it('repairs stale extra enrollments while a valid exchange action succeeds', async () => {
+    const offerId = await createOffer()
+    const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
+    expect(claimed.status).toBe(201)
+    const cycleId = (claimed.body as { id: string }).id
+    await db.orm.public.Enrollment.create({ userId: CREATOR_ID, classId: toClass.id })
+
+    const accepted = await creator.post(`/v1/exchanges/${offerId}/accept?cycleId=${cycleId}`)
+
+    expect(accepted.status).toBe(200)
+    expect(await enrollmentsOfTestUsers()).toEqual([
+      { userId: CREATOR_ID, classId: fromClass.id },
+      { userId: CLAIMER_ID, classId: toClass.id },
+    ])
   })
 
   it('rejects a stale revalidation verdict after a concurrent acceptance commits', async () => {
@@ -316,7 +394,6 @@ describeDb('exchange enrollment freshness against the database', () => {
     const itemsBefore = await db.orm.public.ExchangeItem.where({ cycleId })
       .select('userId', 'status', 'acceptedAt', 'statusReason')
       .all()
-    const enrollmentsBefore = await enrollmentsOfTestUsers()
     expect(offerBefore).toEqual({ status: 'CANCELLED', targetUserId: CLAIMER_ID })
     expect(cycleBefore).toEqual({ status: 'CANCELLED', adminState: 'UNTREATED', lastValidatedAt: null })
     expect(itemsBefore).toHaveLength(2)
@@ -344,6 +421,6 @@ describeDb('exchange enrollment freshness against the database', () => {
         .select('userId', 'status', 'acceptedAt', 'statusReason')
         .all(),
     ).toEqual(itemsBefore)
-    expect(await enrollmentsOfTestUsers()).toEqual(enrollmentsBefore)
+    expect(await enrollmentsOfTestUsers()).toEqual([{ userId: CLAIMER_ID, classId: toClass.id }])
   })
 })

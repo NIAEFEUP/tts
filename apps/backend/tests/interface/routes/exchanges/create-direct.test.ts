@@ -220,7 +220,7 @@ describe('create direct exchange route', () => {
   ]
 
   for (const [label, items, options, expectedStatus, code] of rejections) {
-    it(`rejects ${label} without writing anything`, async () => {
+    it(`rejects ${label} without writing exchange rows`, async () => {
       const { post, store } = createApp(options)
 
       const { status, body } = await postDirect(post, directBody(items))
@@ -231,7 +231,7 @@ describe('create direct exchange route', () => {
     })
   }
 
-  it('rejects a creator whose Sigarra class changed with no writes', async () => {
+  it('rejects a creator whose Sigarra class changed without exchange writes', async () => {
     const { post, store } = createApp({
       scheduleSync: {
         fetchEnrollments: async (userId) => (userId === TEST_USER.id ? [] : [freshOf(BD_2), freshOf(OTHER_2)]),
@@ -259,7 +259,7 @@ describe('create direct exchange route', () => {
     expect(store.size).toBe(0)
   })
 
-  it('rejects a direct exchange when Sigarra is unavailable with no writes', async () => {
+  it('rejects a direct exchange when Sigarra is unavailable without exchange writes', async () => {
     const { post, store } = createApp({
       scheduleSync: {
         fetchEnrollments: async () => {
@@ -275,7 +275,7 @@ describe('create direct exchange route', () => {
     expect(store.size).toBe(0)
   })
 
-  it('rejects a direct exchange when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+  it('rejects a direct exchange when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
     const { post, store } = createApp({
       scheduleSync: {
         fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],
