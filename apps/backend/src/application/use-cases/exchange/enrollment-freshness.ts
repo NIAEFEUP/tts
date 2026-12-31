@@ -53,11 +53,12 @@ const isUsableAssignment = (assignment: ScheduleEnrollment): boolean =>
  * because its local class id cannot be confirmed. Any fetch failure fails
  * closed (`sigarra-unavailable`).
  *
- * When the fresh assignments are usable, local enrollment rows that differ
- * from that snapshot are repaired through the same conditional
- * `refreshForUser` path as automatic refreshes, so rosters and later actions
- * stop seeing obsolete classes without overwriting newer admin decisions. That
- * repair is best-effort cache maintenance and never changes the verdict.
+ * When the fresh assignments are usable, saved enrollment rows are updated
+ * through the same conditional `refreshForUser` path as automatic refreshes,
+ * even when they already match, so rosters and later actions stop seeing
+ * obsolete classes, unseen admin decisions are preserved, and decisions
+ * Sigarra has now shown are marked as seen without overwriting newer writes.
+ * That repair is best-effort cache maintenance and never changes the verdict.
  *
  * Callers must run this before writing anything and abort on any non-`ok`
  * outcome; the check never retries.
@@ -70,7 +71,7 @@ export function createVerifyFreshEnrollments({
 }: {
   sync: ScheduleSync
   classes: Pick<ClassRepository, 'findByOccurrence'>
-  enrollments: Pick<EnrollmentRepository, 'findClassIdsByUserId' | 'getSyncState' | 'refreshForUser'>
+  enrollments: Pick<EnrollmentRepository, 'getSyncState' | 'refreshForUser'>
   log?: Pick<Console, 'warn'>
 }): VerifyFreshEnrollments {
   return async function verifyFreshEnrollments(checks) {
@@ -101,15 +102,9 @@ export function createVerifyFreshEnrollments({
     const healCachedEnrollments = async (
       userId: string,
       fresh: ScheduleEnrollment[],
-      freshClassIds: ReadonlySet<number>,
       syncState: EnrollmentSyncState,
     ) => {
       try {
-        const localClassIds = new Set(await enrollments.findClassIdsByUserId(userId))
-        const same =
-          localClassIds.size === freshClassIds.size && [...freshClassIds].every((classId) => localClassIds.has(classId))
-        if (same) return
-
         const result = await enrollments.refreshForUser(userId, fresh, syncState.syncedAt)
         if (result.kind === 'missing-classes') {
           log.warn(`Could not repair stale enrollments for user ${userId}: missing local classes`)
@@ -154,7 +149,7 @@ export function createVerifyFreshEnrollments({
 
       if (missing.length > 0) return { kind: 'schedule-classes-not-found', userId, missing }
 
-      if (syncState) await healCachedEnrollments(userId, fresh, freshClassIds, syncState)
+      if (syncState) await healCachedEnrollments(userId, fresh, syncState)
 
       for (const classId of required) {
         if (!freshClassIds.has(classId)) stale.push({ userId, classId })

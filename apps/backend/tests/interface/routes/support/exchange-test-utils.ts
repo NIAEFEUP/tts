@@ -486,7 +486,6 @@ export function createExchangesApp({
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async (userId, classId) => (localClassIds.get(userId) ?? []).includes(classId),
-    findClassIdsByUserId: async (userId) => [...(localClassIds.get(userId) ?? [])],
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
     getSyncState: async () => ({ initialized: true, syncedAt: 0 }),
     refreshForUser: async (userId, fresh) => {

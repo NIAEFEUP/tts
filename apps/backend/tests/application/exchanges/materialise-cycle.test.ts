@@ -107,7 +107,6 @@ function createDeps({
     sharesOccurrence: fail,
     isEnrolledInOccurrence: fail,
     isEnrolledInClass: async (userId) => enrolledUserIds.includes(userId),
-    findClassIdsByUserId: fail,
     replaceForUser: fail,
     getSyncState: fail,
     refreshForUser: fail,
