@@ -287,6 +287,43 @@ describeDb('exchange enrollment freshness against the database', () => {
     ])
   })
 
+  it('regression #1170: marks an approved swap seen when Sigarra matches and follows later changes', async () => {
+    const offerId = await createOffer()
+    const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
+    expect(claimed.status).toBe(201)
+    const cycleId = (claimed.body as { id: string }).id
+    const approved = await admin.post(`/v1/admin/exchanges/${offerId}/accept?cycleId=${cycleId}`)
+    expect(approved.status).toBe(200)
+
+    const move = {
+      type: 'MARKETPLACE',
+      items: [
+        {
+          occurrenceId: occurrence.id,
+          occurrenceYear: occurrence.year,
+          fromClassId: toClass.id,
+          toClassId: fromClass.id,
+        },
+      ],
+    }
+    freshByUser = { [CREATOR_ID]: [freshOf(toClass)], [CLAIMER_ID]: [freshOf(fromClass)] }
+    const synced = await creator.post('/v1/exchanges', { body: move })
+    expect(synced.status).toBe(201)
+    const nextOfferId = (synced.body as { id: string }).id
+    const claimedNext = await claimer.post(`/v1/exchanges/${nextOfferId}/claim`)
+    expect(claimedNext.status).toBe(201)
+    const nextCycleId = (claimedNext.body as { id: string }).id
+
+    freshByUser = { [CREATOR_ID]: [freshOf(fromClass)], [CLAIMER_ID]: [freshOf(toClass)] }
+    const changed = await creator.post(`/v1/exchanges/${nextOfferId}/accept?cycleId=${nextCycleId}`)
+    expect(changed.status).toBe(409)
+    expect(changed.body).toMatchObject({ code: 'exchange-enrollment-stale' })
+    expect(await enrollmentsOfTestUsers()).toEqual([
+      { userId: CREATOR_ID, classId: fromClass.id },
+      { userId: CLAIMER_ID, classId: toClass.id },
+    ])
+  })
+
   it('regression #1170: repairs stale cache before admin approval revalidates the move', async () => {
     const offerId = await createOffer()
     const claimed = await claimer.post(`/v1/exchanges/${offerId}/claim`)
