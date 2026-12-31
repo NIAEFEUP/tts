@@ -1127,17 +1127,18 @@ once per participant per action. It applies to:
 
 If the check cannot confirm the classes, the action is refused and no exchange,
 cycle or item is written. For each participant checked before an error or a
-successful verdict, the fresh snapshot is used to repair cached `Enrollment`
-rows that differ from Sigarra through the same conditional automatic-refresh
-path described for [`GET /users/me/schedule`](#get-usersmeschedule--response):
-the write uses the sync marker read before the Sigarra fetch, preserves
-unseen admin decisions for their course units, and stops protecting a decision
-once Sigarra shows it. Healing runs in participant order and stops at the first
-Sigarra failure, so earlier participants may be repaired while later ones are
-not read. The server never auto-retries the action or fetches Sigarra a second
-time; the client should show the message and let the user refresh and retry.
-Error messages are participant-neutral and never expose another participant's
-class names or occurrence ids.
+successful verdict, the fresh snapshot is applied to cached `Enrollment` rows
+through the same conditional automatic-refresh path described for
+[`GET /users/me/schedule`](#get-usersmeschedule--response), even when the rows
+already match so decisions Sigarra has now shown are marked as seen: the write
+uses the sync marker read before the Sigarra fetch, repairs differing rows,
+preserves unseen admin decisions for their course units, and stops protecting a
+decision once Sigarra shows it. Healing runs in participant order and stops at
+the first Sigarra failure, so earlier participants may be repaired while later
+ones are not read. The server never auto-retries the action or fetches Sigarra a
+second time; the client should show the message and let the user refresh and
+retry. Error messages are participant-neutral and never expose another
+participant's class names or occurrence ids.
 
 | Status | Code                         | Meaning                                                                                                                               |
 | ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
