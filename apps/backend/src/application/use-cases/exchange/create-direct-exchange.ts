@@ -146,7 +146,26 @@ export function createCreateDirectExchange(deps: {
     // The creator is the session user; the other id comes from the body.
     if (!(await deps.users.findById(targetUserId))) return { kind: 'participant-not-found', userId: targetUserId }
 
+    const locallyMissing = new Set<string>()
     for (const item of items) {
+      if (await deps.enrollments.isEnrolledInClass(item.userId, item.fromClassId)) continue
+      locallyMissing.add(`${item.userId}:${item.fromClassId}`)
+    }
+
+    const fresh = await deps.verifyFreshEnrollments(
+      items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
+    )
+    if (fresh.kind === 'exchange-enrollment-stale') {
+      const locallyAbsent = fresh.stale.find((entry) => locallyMissing.has(`${entry.userId}:${entry.classId}`))
+      if (locallyAbsent) {
+        return { kind: 'not-enrolled', userId: locallyAbsent.userId, classId: locallyAbsent.classId }
+      }
+      return fresh
+    }
+    if (fresh.kind !== 'ok') return fresh
+
+    for (const item of items) {
+      if (!locallyMissing.has(`${item.userId}:${item.fromClassId}`)) continue
       if (!(await deps.enrollments.isEnrolledInClass(item.userId, item.fromClassId))) {
         return { kind: 'not-enrolled', userId: item.userId, classId: item.fromClassId }
       }
@@ -155,11 +174,6 @@ export function createCreateDirectExchange(deps: {
     for (const userId of participants) {
       if (await createsOverlap(deps, userId, items, classes)) return { kind: 'classes-overlap', userId }
     }
-
-    const fresh = await deps.verifyFreshEnrollments(
-      items.map((item) => ({ userId: item.userId, classIds: [item.fromClassId] })),
-    )
-    if (fresh.kind !== 'ok') return fresh
 
     // The creator's moves come first so the offer flattens one of theirs.
     const ordered = [

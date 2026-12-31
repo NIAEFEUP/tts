@@ -88,25 +88,12 @@ export function createMaterialiseCycle(deps: {
     }
     if (offer.status !== 'OPEN') return { kind: 'offer-not-open', status: offer.status }
 
-    // The offer must still be honourable: the creator's enrollment was checked
-    // at creation, but approving a later enrollment request can have moved
-    // them out of the class they offer to leave.
-    if (!(await deps.enrollments.isEnrolledInClass(offer.creatorId, offer.fromClassId))) {
-      return { kind: 'creator-not-enrolled' }
-    }
-
     // The participant id is caller-supplied (an admin's for URGENT), so it can
     // be stale or mistyped. Answering here distinguishes an unknown user from
     // one who is merely not enrolled; the repository repeats the check for the
     // deletion race and for direct calls.
     const participant = await deps.users.findById(input.secondParticipantId)
     if (!participant) return { kind: 'second-participant-not-found' }
-
-    // The reverse move gives up the offer's destination class; the second
-    // participant must actually hold it.
-    if (!(await deps.enrollments.isEnrolledInClass(input.secondParticipantId, offer.toClassId))) {
-      return { kind: 'second-participant-not-enrolled' }
-    }
 
     const violation = findExchangePermutationViolation([
       {
@@ -126,11 +113,44 @@ export function createMaterialiseCycle(deps: {
     ])
     if (violation) return { kind: 'invalid-permutation', violation }
 
+    const creatorLocallyEnrolled = await deps.enrollments.isEnrolledInClass(offer.creatorId, offer.fromClassId)
+    const secondLocallyEnrolled = await deps.enrollments.isEnrolledInClass(input.secondParticipantId, offer.toClassId)
+
+    // Fresh Sigarra reads come before the local enrollment checks so any
+    // stale cached rows are repaired first and cannot block a valid action.
     const fresh = await deps.verifyFreshEnrollments([
       { userId: offer.creatorId, classIds: [offer.fromClassId] },
       { userId: input.secondParticipantId, classIds: [offer.toClassId] },
     ])
+    if (fresh.kind === 'exchange-enrollment-stale') {
+      const creatorLocallyMissing = fresh.stale.some(
+        (entry) => entry.userId === offer.creatorId && entry.classId === offer.fromClassId && !creatorLocallyEnrolled,
+      )
+      if (creatorLocallyMissing) return { kind: 'creator-not-enrolled' }
+      const secondLocallyMissing = fresh.stale.some(
+        (entry) =>
+          entry.userId === input.secondParticipantId && entry.classId === offer.toClassId && !secondLocallyEnrolled,
+      )
+      if (secondLocallyMissing) return { kind: 'second-participant-not-enrolled' }
+      return fresh
+    }
     if (fresh.kind !== 'ok') return fresh
+
+    // The offer must still be honourable: the creator's enrollment was checked
+    // at creation, but approving a later enrollment request can have moved
+    // them out of the class they offer to leave.
+    if (!creatorLocallyEnrolled && !(await deps.enrollments.isEnrolledInClass(offer.creatorId, offer.fromClassId))) {
+      return { kind: 'creator-not-enrolled' }
+    }
+
+    // The reverse move gives up the offer's destination class; the second
+    // participant must actually hold it.
+    if (
+      !secondLocallyEnrolled &&
+      !(await deps.enrollments.isEnrolledInClass(input.secondParticipantId, offer.toClassId))
+    ) {
+      return { kind: 'second-participant-not-enrolled' }
+    }
 
     const outcome = await deps.exchanges.materialiseCycle({
       offerId: input.offerId,

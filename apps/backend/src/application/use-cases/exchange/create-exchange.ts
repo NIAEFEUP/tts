@@ -80,12 +80,16 @@ export function createCreateExchange(deps: {
     const periods = await deps.periods.findByOccurrence(move.occurrenceId, move.occurrenceYear)
     if (!isPeriodOpen(periods, Date.now())) return { kind: 'exchange-period-closed' }
 
-    if (!(await deps.enrollments.isEnrolledInClass(input.creatorId, move.fromClassId))) {
+    const locallyEnrolled = await deps.enrollments.isEnrolledInClass(input.creatorId, move.fromClassId)
+    const fresh = await deps.verifyFreshEnrollments([{ userId: input.creatorId, classIds: [move.fromClassId] }])
+    if (fresh.kind === 'exchange-enrollment-stale') {
+      return locallyEnrolled ? fresh : { kind: 'not-enrolled' }
+    }
+    if (fresh.kind !== 'ok') return fresh
+
+    if (!locallyEnrolled && !(await deps.enrollments.isEnrolledInClass(input.creatorId, move.fromClassId))) {
       return { kind: 'not-enrolled' }
     }
-
-    const fresh = await deps.verifyFreshEnrollments([{ userId: input.creatorId, classIds: [move.fromClassId] }])
-    if (fresh.kind !== 'ok') return fresh
 
     const offer: NewExchangeOffer = {
       creatorId: input.creatorId,
