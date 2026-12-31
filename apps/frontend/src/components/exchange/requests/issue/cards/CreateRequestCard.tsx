@@ -64,7 +64,9 @@ export const CreateRequestCard = ({
   }
 
   const restoreSavedDraft = (previousRequest: CreateRequestData | undefined) => {
-    const restored = restorePriorExchangeDraft(previousRequest, issuerOriginClass, issuerOriginClassName)
+    const originClassName = findIssuerOriginClassName()
+    const originClass = findClassInfoByName(originClassName)
+    const restored = restorePriorExchangeDraft(previousRequest, originClass, originClassName)
     const baseline = restoreBaseline()
     setRequests((prev) => {
       const updated = new Map(prev)
@@ -90,7 +92,10 @@ export const CreateRequestCard = ({
     if (!hasStudentToExchange) {
       appliedSelectionRef.current = null
       appliedStudentMecRef.current = null
+      const awaitingClass = selectedDestinationStudent !== null && !selectedDestinationStudent.classInfo
+      const previous = requestBeforeStudentRef.current
       requestBeforeStudentRef.current = null
+      if (awaitingClass) restoreSavedDraft(previous?.request)
       setSelectedDestinationStudent(null)
       return
     }
@@ -116,10 +121,17 @@ export const CreateRequestCard = ({
 
     if (resolution.kind === 'awaiting-class') {
       appliedSelectionRef.current = null
-      appliedStudentMecRef.current = null
-      const previous = requestBeforeStudentRef.current
-      requestBeforeStudentRef.current = null
-      restoreSavedDraft(previous?.request)
+      if (appliedStudentMecRef.current !== resolution.student.mecNumber) {
+        appliedStudentMecRef.current = resolution.student.mecNumber
+        setRequests((prev) => {
+          if (!prev.has(courseInfo.id)) return prev
+          const updated = new Map(prev)
+          updated.delete(courseInfo.id)
+          return updated
+        })
+        restoreBeforePreviewClass()
+        setSelectedDestinationClass(null)
+      }
       return
     }
 
@@ -188,13 +200,28 @@ export const CreateRequestCard = ({
   useEffect(() => {
     if (!originalExchangeSchedule || !courseInfo) return
     const originClassName = findIssuerOriginClassName()
+    const originClass = findClassInfoByName(originClassName)
 
     setIssuerOriginClassName(originClassName)
-    setIssuerOriginClass(findClassInfoByName(originClassName))
+    setIssuerOriginClass(originClass)
 
     const request = requests.get(courseInfo.id)
     if (request && !selectedDestinationStudent) {
-      const destinationClass = findClassInfoByName(request.classNameRequesterGoesTo)
+      const restored = restorePriorExchangeDraft(request, originClass, originClassName)
+      const changed =
+        !restored ||
+        restored.fromClassId !== request.fromClassId ||
+        restored.classNameRequesterGoesFrom !== request.classNameRequesterGoesFrom
+      if (changed) {
+        setRequests((prev) => {
+          const updated = new Map(prev)
+          if (restored) updated.set(courseInfo.id, restored)
+          else updated.delete(courseInfo.id)
+          return updated
+        })
+      }
+      if (!restored) restoreBeforePreviewClass()
+      const destinationClass = restored ? findClassInfoByName(restored.classNameRequesterGoesTo) : null
       setSelectedDestinationClass(destinationClass)
     }
   }, [originalExchangeSchedule, courseInfo, requestMetadata])
