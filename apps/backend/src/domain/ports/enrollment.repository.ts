@@ -90,6 +90,8 @@ export type EnrollmentRepository = {
    * require the creator to hold the class they propose to leave.
    */
   isEnrolledInClass(userId: string, classId: number): Promise<boolean>
+  /** The local class ids enrolled by this user, without hydrating class/occurrence details. */
+  findClassIdsByUserId(userId: string): Promise<number[]>
   /** The student's local sync state, or `null` when the user does not exist. */
   getSyncState(userId: string): Promise<EnrollmentSyncState | null>
   /**

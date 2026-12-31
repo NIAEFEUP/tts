@@ -56,6 +56,7 @@ export function createUsersApp(
         sharesOccurrence: async () => false,
         isEnrolledInOccurrence: async () => false,
         isEnrolledInClass: async () => false,
+        findClassIdsByUserId: async () => [],
         getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
         refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
         replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
@@ -119,6 +120,7 @@ export function createFakeEnrollmentReplacer(result: ReplaceEnrollmentsResult = 
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
+    findClassIdsByUserId: async () => [],
     getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
     refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
     fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
@@ -163,6 +165,7 @@ export function createFakeEnrollmentSync({
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
     isEnrolledInClass: async () => false,
+    findClassIdsByUserId: async () => [],
     getSyncState: async () =>
       hasSynced() ? { initialized: true, syncedAt: syncedAt() } : { initialized: false, syncedAt: null },
     refreshForUser: async (userId, enrollments) => {

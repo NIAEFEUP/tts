@@ -226,6 +226,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
         const result = await acceptAdminExchange(user.id, params.id, query.cycleId)
@@ -316,6 +317,7 @@ export const adminExchangesRoutes = ({ sessions, sync }: AdminExchangesRoutesDep
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
 

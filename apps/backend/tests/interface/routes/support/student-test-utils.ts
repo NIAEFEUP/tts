@@ -61,6 +61,7 @@ export function createFakeEnrollments(byUser: Record<string, StudentEnrollment[]
       keys(userId).includes(`${occurrenceId}:${occurrenceYear}`),
     isEnrolledInClass: async (userId, classId) =>
       (byUser[userId] ?? []).some((enrollment) => enrollment.class.id === classId),
+    findClassIdsByUserId: async (userId) => (byUser[userId] ?? []).map((enrollment) => enrollment.class.id),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
     getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
     refreshForUser: async () => ({ kind: 'replaced', written: 0 }),

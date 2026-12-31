@@ -338,6 +338,11 @@ export function createEnrollmentRepository({
       })
     },
 
+    async findClassIdsByUserId(userId) {
+      const enrollments = await db.orm.public.Enrollment.where({ userId }).select('classId').all()
+      return enrollments.map((enrollment) => enrollment.classId)
+    },
+
     async getSyncState(userId) {
       const user = await db.orm.public.User.where({ id: userId }).select('enrollmentsSyncedAt').first()
       if (!user) return null
