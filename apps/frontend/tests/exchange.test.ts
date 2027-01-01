@@ -152,4 +152,30 @@ describe('restorePriorExchangeDraft', () => {
   it('keeps the saved starting class id when the starting class cannot be found', () => {
     expect(restorePriorExchangeDraft(draft, null, null)).toEqual(draft)
   })
+
+  it('does not restore a direct draft whose saved student moved into the starting class', () => {
+    const directDraft: CreateRequestData = {
+      ...draft,
+      other_student: student(7, '1MESW02'),
+    }
+    const issuer = classInfo(101, '1MESW01')
+
+    expect(restorePriorExchangeDraft(directDraft, issuer, issuer.name, [student(7, '1MESW01')])).toBeUndefined()
+  })
+
+  it('restores a direct draft with its refreshed eligible student destination', () => {
+    const directDraft: CreateRequestData = {
+      ...draft,
+      other_student: student(7, '1MESW02'),
+    }
+    const issuer = classInfo(101, '1MESW01')
+    const refreshed = student(7, '1MESW03')
+
+    expect(restorePriorExchangeDraft(directDraft, issuer, issuer.name, [refreshed])).toEqual({
+      ...draft,
+      other_student: refreshed,
+      toClassId: refreshed.classInfo?.id,
+      classNameRequesterGoesTo: '1MESW03',
+    })
+  })
 })

@@ -51,13 +51,26 @@ export const restorePriorExchangeDraft = (
   request: CreateRequestData | undefined,
   issuerClass: ClassInfo | null,
   issuerClassName: string | null,
+  roster?: Student[],
 ): CreateRequestData | undefined => {
   if (!request) return undefined
 
+  let candidate = request
+  if (request.other_student) {
+    const resolution = resolveExchangeSelection(request.other_student, roster, issuerClassName)
+    if (resolution.kind !== 'valid' || !resolution.student.classInfo) return undefined
+    candidate = {
+      ...request,
+      other_student: resolution.student,
+      toClassId: resolution.student.classInfo.id,
+      classNameRequesterGoesTo: resolution.student.classInfo.name,
+    }
+  }
+
   const updated: CreateRequestData = {
-    ...request,
-    fromClassId: issuerClass?.id ?? request.fromClassId,
-    classNameRequesterGoesFrom: issuerClassName ?? request.classNameRequesterGoesFrom,
+    ...candidate,
+    fromClassId: issuerClass?.id ?? candidate.fromClassId,
+    classNameRequesterGoesFrom: issuerClassName ?? candidate.classNameRequesterGoesFrom,
   }
   const destinationIsIssuer =
     (issuerClassName !== null && updated.classNameRequesterGoesTo === issuerClassName) ||

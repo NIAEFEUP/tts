@@ -66,7 +66,7 @@ export const CreateRequestCard = ({
   const restoreSavedDraft = (previousRequest: CreateRequestData | undefined) => {
     const originClassName = findIssuerOriginClassName()
     const originClass = findClassInfoByName(originClassName)
-    const restored = restorePriorExchangeDraft(previousRequest, originClass, originClassName)
+    const restored = restorePriorExchangeDraft(previousRequest, originClass, originClassName, requestMetadata?.students)
     const baseline = restoreBaseline()
     setRequests((prev) => {
       const updated = new Map(prev)
@@ -219,7 +219,7 @@ export const CreateRequestCard = ({
 
     const request = requests.get(courseInfo.id)
     if (request && !selectedDestinationStudent) {
-      const restored = restorePriorExchangeDraft(request, originClass, originClassName)
+      const restored = restorePriorExchangeDraft(request, originClass, originClassName, requestMetadata?.students)
       const changed =
         !restored ||
         restored.fromClassId !== request.fromClassId ||
@@ -315,6 +315,10 @@ export const CreateRequestCard = ({
             <div className="p-2 rounded-md w-full">
               {hasStudentToExchange && selectedDestinationStudent && selectedDestinationStudent.classInfo ? (
                 <p>{selectedDestinationStudent.classInfo.name}</p>
+              ) : hasStudentToExchange && selectedDestinationStudent ? (
+                <Button variant="outline" size="md" className="w-full justify-between" disabled>
+                  A carregar turma...
+                </Button>
               ) : (
                 <Menu>
                   <Menu.Trigger asChild className="w-full">
