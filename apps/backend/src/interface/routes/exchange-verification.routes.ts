@@ -3,6 +3,7 @@ import { Elysia, status, t } from 'elysia'
 import { createVerifyFreshEnrollments } from '@/application/use-cases/exchange/enrollment-freshness'
 import { createVerifyExchange } from '@/application/use-cases/exchange/verify-exchange'
 import type { ClassRepository } from '@/domain/ports/class.repository'
+import type { EnrollmentRepository } from '@/domain/ports/enrollment.repository'
 import type { ExchangeRepository } from '@/domain/ports/exchange.repository'
 import type { ScheduleSync } from '@/domain/ports/schedule-sync'
 import { HttpError } from '@/interface/errors/errors'
@@ -15,6 +16,7 @@ type ExchangeVerificationRoutesDeps = {
     repositories: {
       exchangeRepository: ExchangeRepository
       classRepository: ClassRepository
+      enrollmentRepository: EnrollmentRepository
     }
   }
   store: {}
@@ -36,6 +38,7 @@ export const exchangeVerificationRoutes = ({ sync }: { sync: ScheduleSync }) =>
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
         const result = await verifyExchange(body.token)

@@ -115,11 +115,16 @@ export type EnrollmentRepository = {
    * is replaced. A decision is seen once any saved Sigarra answer shows it. From
    * then on, or once the latest decision on the occurrence is too old, Sigarra
    * wins. `written` counts the kept rows too.
+   *
+   * Pass `{ touchMarker: false }` for auxiliary freshness repairs: when the
+   * resulting class set already matches, the enrollment rows and sync marker
+   * are left untouched instead of being rewritten.
    */
   refreshForUser(
     userId: string,
     enrollments: ScheduleEnrollment[],
     expectedSyncedAt: number | null,
+    options?: { touchMarker?: boolean },
   ): Promise<RefreshEnrollmentsResult>
   /**
    * Saves `enrollments` only when the student is still uninitialized: the

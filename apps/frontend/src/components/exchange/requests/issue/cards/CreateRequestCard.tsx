@@ -1,5 +1,5 @@
 import { ArrowRight, Trash, ChevronDown } from 'lucide-react'
-import { Dispatch, SetStateAction, useContext, useEffect, useState } from 'react'
+import { Dispatch, SetStateAction, useContext, useEffect, useRef, useState } from 'react'
 import { ClassDescriptor, CourseInfo, SlotInfo, ClassInfo, CreateRequestData, Student } from '../../../../../@types'
 import { ScrollArea } from '../../../../ui/scroll-area'
 import ScheduleContext from '../../../../../contexts/ScheduleContext'
@@ -9,6 +9,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../../ui/card'
 import { Menu } from '../../../../ui/new/menu'
 import { Popover } from '../../../../ui/new/popover'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../../../../ui/command'
+import {
+  applyCoursePreview,
+  exchangeDraftsEqual,
+  filterExchangeableStudents,
+  previewMatchesDestination,
+  resolveExchangeSelection,
+  restoreCoursePreview,
+  restorePriorExchangeDraft,
+} from '../../../../../utils/exchange'
 
 type Props = {
   courseInfo: CourseInfo
@@ -34,48 +43,215 @@ export const CreateRequestCard = ({
   const [studentDropdownOpen, setStudentDropdownOpen] = useState<boolean>(false)
   const { exchangeSchedule, originalExchangeSchedule, setExchangeSchedule } = useContext(ScheduleContext)
   const [beforePreviewClass, setBeforePreviewClass] = useState<Array<ClassDescriptor> | null>(null)
+  const appliedSelectionRef = useRef<string | null>(null)
+  const appliedStudentMecRef = useRef<number | null>(null)
+  const previewBaselineRef = useRef<string | null>(null)
+  const requestBeforeStudentRef = useRef<{ request: CreateRequestData | undefined } | null>(null)
+  const originalCourseSchedule = originalExchangeSchedule.filter((item) => item.courseInfo.id === courseInfo.id)
+  const originalCourseKey = JSON.stringify(originalCourseSchedule)
+
+  const restoreBaseline = () =>
+    previewBaselineRef.current === originalCourseKey && beforePreviewClass ? beforePreviewClass : originalCourseSchedule
 
   const restoreBeforePreviewClass = () => {
     if (!beforePreviewClass) return
 
-    setExchangeSchedule((prevExchangeSchedule) =>
-      prevExchangeSchedule
-        .filter((scheduleItem) => !beforePreviewClass.some((item) => item.courseInfo.id === scheduleItem.courseInfo.id))
-        .concat(beforePreviewClass),
-    )
+    const baseline = restoreBaseline()
+    setExchangeSchedule((prevExchangeSchedule) => restoreCoursePreview(prevExchangeSchedule, courseInfo.id, baseline))
 
     setSelectedDestinationClass(null)
     setBeforePreviewClass(null)
+    previewBaselineRef.current = null
+  }
+
+  const restoreSavedDraft = (
+    previousRequest: CreateRequestData | undefined,
+    options: { keepStudent?: boolean } = {},
+  ) => {
+    const candidate =
+      previousRequest && options.keepStudent === false && previousRequest.other_student
+        ? { ...previousRequest, other_student: undefined }
+        : previousRequest
+    const originClassName = findIssuerOriginClassName()
+    const originClass = findClassInfoByName(originClassName)
+    const restored = restorePriorExchangeDraft(candidate, originClass, originClassName, requestMetadata?.students)
+    const baseline = restoreBaseline()
+    setRequests((prev) => {
+      const updated = new Map(prev)
+      if (restored) updated.set(courseInfo.id, restored)
+      else updated.delete(courseInfo.id)
+      return updated
+    })
+
+    const restoredClass = restored ? findClassInfoByName(restored.classNameRequesterGoesTo) : null
+    setExchangeSchedule((prev) => {
+      const restoredSchedule = restoreCoursePreview(prev, courseInfo.id, baseline)
+      return restoredClass
+        ? applyCoursePreview(restoredSchedule, courseInfo, restoredClass, restoredClass.slots)
+        : restoredSchedule
+    })
+    setBeforePreviewClass(restoredClass ? baseline : null)
+    previewBaselineRef.current = restoredClass ? originalCourseKey : null
+    setSelectedDestinationClass(restoredClass)
+    setSelectedDestinationStudent(null)
   }
 
   useEffect(() => {
     if (!hasStudentToExchange) {
+      appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
+      const awaitingClass = selectedDestinationStudent !== null && !selectedDestinationStudent.classInfo
+      const previous = requestBeforeStudentRef.current
+      requestBeforeStudentRef.current = null
+      if (awaitingClass) restoreSavedDraft(previous?.request, { keepStudent: false })
       setSelectedDestinationStudent(null)
       return
     }
 
-    if (!selectedDestinationStudent) return
+    const resolution = resolveExchangeSelection(
+      selectedDestinationStudent,
+      requestMetadata?.students,
+      issuerOriginClassName,
+    )
+    if (resolution.kind === 'none') {
+      appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
+      requestBeforeStudentRef.current = null
+      return
+    }
+    if (resolution.kind === 'pending') {
+      if (appliedStudentMecRef.current !== resolution.student.mecNumber) {
+        appliedSelectionRef.current = null
+        appliedStudentMecRef.current = resolution.student.mecNumber
+      }
+      return
+    }
 
-    if (selectedDestinationStudent?.classInfo) {
-      togglePreview(selectedDestinationStudent.classInfo, selectedDestinationStudent.classInfo.slots)
-      setSelectedDestinationClass(selectedDestinationStudent.classInfo)
-      addRequest(selectedDestinationStudent.classInfo)
+    if (resolution.kind === 'awaiting-class') {
+      appliedSelectionRef.current = null
+      appliedStudentMecRef.current = resolution.student.mecNumber
+      const current = requests.get(courseInfo.id)
+      const hasCompleteDraft =
+        current !== undefined && current.classNameRequesterGoesTo !== '' && current.toClassId !== undefined
+      const wrongStudent = current?.other_student?.mecNumber !== resolution.student.mecNumber
+      if (current === undefined || hasCompleteDraft || wrongStudent) {
+        const originClassName = findIssuerOriginClassName()
+        const originClass = findClassInfoByName(originClassName)
+        const placeholder: CreateRequestData = {
+          occurrenceId: courseInfo.id,
+          occurrenceYear: courseInfo.occurrenceYear,
+          courseUnitName: courseInfo.name,
+          courseUnitAcronym: courseInfo.acronym,
+          fromClassId: originClass?.id,
+          toClassId: undefined,
+          classNameRequesterGoesFrom: originClassName ?? '',
+          classNameRequesterGoesTo: '',
+          other_student: resolution.student,
+        }
+        setRequests((prev) => {
+          const updated = new Map(prev)
+          updated.set(courseInfo.id, placeholder)
+          return updated
+        })
+        restoreBeforePreviewClass()
+        setSelectedDestinationClass(null)
+      }
+      return
+    }
+
+    if (resolution.kind === 'invalid') {
+      appliedSelectionRef.current = null
+      appliedStudentMecRef.current = null
+      const previous = requestBeforeStudentRef.current
+      requestBeforeStudentRef.current = null
+      const issuerUnresolved = !issuerOriginClassName
+      restoreSavedDraft(issuerUnresolved ? undefined : previous?.request)
+      return
+    }
+
+    const currentStudent = resolution.student
+    const selectionKey = JSON.stringify([
+      currentStudent.mecNumber,
+      currentStudent.name,
+      currentStudent.classInfo?.id ?? null,
+      currentStudent.classInfo?.name ?? null,
+      currentStudent.classInfo?.slots ?? null,
+      issuerOriginClassName,
+    ])
+    if (appliedSelectionRef.current === selectionKey) return
+    appliedSelectionRef.current = selectionKey
+    appliedStudentMecRef.current = currentStudent.mecNumber
+
+    if (currentStudent !== selectedDestinationStudent) setSelectedDestinationStudent(currentStudent)
+    if (currentStudent.classInfo) {
+      togglePreview(currentStudent.classInfo, currentStudent.classInfo.slots)
+      setSelectedDestinationClass(currentStudent.classInfo)
+      addRequest(currentStudent.classInfo, currentStudent)
     } else {
       restoreBeforePreviewClass()
     }
-  }, [selectedDestinationStudent, hasStudentToExchange])
+  }, [selectedDestinationStudent, hasStudentToExchange, issuerOriginClassName, requestMetadata])
+
+  // A schedule reset (for example after automatic revalidation) can restore
+  // the course's original class while a student selection is still active.
+  // Keep the visible preview aligned with the selected destination even when
+  // the selection key itself did not change.
+  useEffect(() => {
+    if (!hasStudentToExchange) return
+
+    const resolution = resolveExchangeSelection(
+      selectedDestinationStudent,
+      requestMetadata?.students,
+      issuerOriginClassName,
+    )
+    if (resolution.kind !== 'valid') return
+
+    const destination = resolution.student.classInfo
+    if (!destination) return
+    if (previewMatchesDestination(exchangeSchedule, courseInfo.id, destination)) return
+
+    togglePreview(destination, destination.slots)
+  }, [
+    exchangeSchedule,
+    hasStudentToExchange,
+    selectedDestinationStudent,
+    courseInfo,
+    originalExchangeSchedule,
+    requestMetadata,
+    issuerOriginClassName,
+  ])
 
   useEffect(() => {
     if (!originalExchangeSchedule || !courseInfo) return
     const originClassName = findIssuerOriginClassName()
+    const originClass = findClassInfoByName(originClassName)
 
     setIssuerOriginClassName(originClassName)
-    setIssuerOriginClass(findClassInfoByName(originClassName))
+    setIssuerOriginClass(originClass)
 
     const request = requests.get(courseInfo.id)
-    if (request) {
-      const destinationClass = findClassInfoByName(request.classNameRequesterGoesTo)
+    if (request && !selectedDestinationStudent) {
+      const restored = restorePriorExchangeDraft(request, originClass, originClassName, requestMetadata?.students)
+      const changed = !restored || !exchangeDraftsEqual(request, restored)
+      if (changed) {
+        setRequests((prev) => {
+          const updated = new Map(prev)
+          if (restored) updated.set(courseInfo.id, restored)
+          else updated.delete(courseInfo.id)
+          return updated
+        })
+      }
+      const destinationClass = restored ? findClassInfoByName(restored.classNameRequesterGoesTo) : null
       setSelectedDestinationClass(destinationClass)
+      const destinationChanged =
+        !restored ||
+        restored.toClassId !== request.toClassId ||
+        restored.classNameRequesterGoesTo !== request.classNameRequesterGoesTo
+      if (restored && destinationChanged && destinationClass) {
+        togglePreview(destinationClass, destinationClass.slots)
+      } else if (!restored && destinationChanged) {
+        restoreBeforePreviewClass()
+      }
     }
   }, [originalExchangeSchedule, courseInfo, requestMetadata])
 
@@ -92,11 +268,12 @@ export const CreateRequestCard = ({
   }
 
   const excludeClass = () => {
-    if (requests.get(courseInfo.id)) {
-      const newRequests = new Map(requests)
-      newRequests.delete(courseInfo.id)
-      setRequests(newRequests)
-    }
+    setRequests((previous) => {
+      if (!previous.has(courseInfo.id)) return previous
+      const updated = new Map(previous)
+      updated.delete(courseInfo.id)
+      return updated
+    })
 
     const newExchangeSchedule = exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id)
     newExchangeSchedule.push(
@@ -107,7 +284,7 @@ export const CreateRequestCard = ({
     setSelectedCourseUnits((prev) => prev.filter((currentCourseInfo) => currentCourseInfo.id !== courseInfo.id))
   }
 
-  const addRequest = (destinationClass: ClassInfo) => {
+  const addRequest = (destinationClass: ClassInfo, student: Student | null = selectedDestinationStudent) => {
     const currentRequest: CreateRequestData = {
       occurrenceId: courseInfo.id,
       occurrenceYear: courseInfo.occurrenceYear,
@@ -117,30 +294,24 @@ export const CreateRequestCard = ({
       toClassId: destinationClass.id,
       classNameRequesterGoesFrom: issuerOriginClassName,
       classNameRequesterGoesTo: destinationClass.name,
-      other_student: selectedDestinationStudent,
+      other_student: student,
     }
 
-    requests.set(courseInfo.id, currentRequest)
-    setRequests(new Map(requests))
+    setRequests((previous) => {
+      const updated = new Map(previous)
+      updated.set(courseInfo.id, currentRequest)
+      return updated
+    })
   }
 
+  const exchangeableStudents = filterExchangeableStudents(requestMetadata?.students ?? [], issuerOriginClassName)
+
   const togglePreview = (destinationClass: ClassInfo, slots: SlotInfo[]) => {
-    setBeforePreviewClass(exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id === courseInfo.id))
-    const newExchangeSchedule = exchangeSchedule.filter((scheduleItem) => scheduleItem.courseInfo.id !== courseInfo.id)
-
-    for (const slot of slots) {
-      newExchangeSchedule.push({
-        courseInfo: courseInfo,
-        classInfo: {
-          id: destinationClass.id,
-          name: destinationClass.name,
-          slots: [slot],
-          filteredTeachers: [],
-        },
-      })
+    if (!beforePreviewClass || previewBaselineRef.current !== originalCourseKey) {
+      previewBaselineRef.current = originalCourseKey
+      setBeforePreviewClass(originalCourseSchedule)
     }
-
-    setExchangeSchedule(newExchangeSchedule)
+    setExchangeSchedule((previousSchedule) => applyCoursePreview(previousSchedule, courseInfo, destinationClass, slots))
   }
 
   return (
@@ -161,6 +332,10 @@ export const CreateRequestCard = ({
             <div className="p-2 rounded-md w-full">
               {hasStudentToExchange && selectedDestinationStudent && selectedDestinationStudent.classInfo ? (
                 <p>{selectedDestinationStudent.classInfo.name}</p>
+              ) : hasStudentToExchange && selectedDestinationStudent ? (
+                <Button variant="outline" size="md" className="w-full justify-between" disabled>
+                  A carregar turma...
+                </Button>
               ) : (
                 <Menu>
                   <Menu.Trigger asChild className="w-full">
@@ -227,20 +402,33 @@ export const CreateRequestCard = ({
                       <CommandEmpty>Sem pessoas encontradas</CommandEmpty>
                     </CommandList>
                     <CommandGroup>
-                      {requestMetadata?.students?.map((student) => (
+                      {exchangeableStudents.map((student) => (
                         <CommandItem
                           key={'dropdown-student-' + student.mecNumber}
                           className="w-full"
                           onSelect={() => {
-                            const request = requests.get(courseInfo.id)
-                            if (request) {
-                              request.other_student = student
-                              if (student.classInfo) {
-                                request.classNameRequesterGoesTo = student.classInfo.name
-                                request.toClassId = student.classInfo.id
+                            if (requestBeforeStudentRef.current === null) {
+                              const priorRequest = requests.get(courseInfo.id)
+                              requestBeforeStudentRef.current = {
+                                request: priorRequest ? { ...priorRequest } : undefined,
                               }
-                              setRequests(new Map(requests))
                             }
+                            setRequests((previous) => {
+                              const request = previous.get(courseInfo.id)
+                              if (!request) return previous
+                              const updated = new Map(previous)
+                              updated.set(courseInfo.id, {
+                                ...request,
+                                other_student: student,
+                                ...(student.classInfo
+                                  ? {
+                                      classNameRequesterGoesTo: student.classInfo.name,
+                                      toClassId: student.classInfo.id,
+                                    }
+                                  : {}),
+                              })
+                              return updated
+                            })
 
                             setSelectedDestinationStudent(student)
                             setStudentDropdownOpen(false)

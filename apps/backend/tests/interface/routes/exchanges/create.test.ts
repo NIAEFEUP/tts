@@ -4,7 +4,13 @@ import type { ExchangeRequest } from '@/domain/ports/exchange.repository'
 
 import { TEST_USER } from '../support/auth-test-utils'
 import { registerCatalogAuthGuard } from '../support/catalog-test-utils'
-import { CLOSED_PERIODS, FROM_CLASS_ID, TO_CLASS_ID, createExchangesApp } from '../support/exchange-test-utils'
+import {
+  CLOSED_PERIODS,
+  FROM_CLASS_ID,
+  FROM_CLASS_NAME,
+  TO_CLASS_ID,
+  createExchangesApp,
+} from '../support/exchange-test-utils'
 import { VALIDATION_ERROR_BODY } from '../support/http-test-utils'
 
 const move = (overrides: Record<string, unknown> = {}) => ({
@@ -164,7 +170,23 @@ describe('create exchange routes', () => {
     expect(store.size).toBe(0)
   })
 
-  it('rejects a creator whose Sigarra class changed with no writes', async () => {
+  it('regression #1170: repairs a stale local class before rejecting enrollment', async () => {
+    const { post, store, enrollmentReplacements } = createExchangesApp({
+      enrolledClassIds: {},
+      scheduleSync: {
+        fetchEnrollments: async (userId) =>
+          userId === TEST_USER.id ? [{ occurrenceId: 587177, occurrenceYear: 2025, className: FROM_CLASS_NAME }] : [],
+      },
+    })
+
+    const { status } = await createOffer(post, marketplaceBody())
+
+    expect(status).toBe(201)
+    expect(store.size).toBe(1)
+    expect(enrollmentReplacements).toEqual([{ userId: TEST_USER.id, classIds: [FROM_CLASS_ID] }])
+  })
+
+  it('rejects a creator whose Sigarra class changed without exchange writes', async () => {
     const { post, store } = createExchangesApp({
       scheduleSync: { fetchEnrollments: async () => [] },
     })
@@ -177,7 +199,7 @@ describe('create exchange routes', () => {
     expect(store.size).toBe(0)
   })
 
-  it('rejects creation when Sigarra is unavailable with no writes', async () => {
+  it('rejects creation when Sigarra is unavailable without exchange writes', async () => {
     const { post, store } = createExchangesApp({
       scheduleSync: {
         fetchEnrollments: async () => {
@@ -193,7 +215,7 @@ describe('create exchange routes', () => {
     expect(store.size).toBe(0)
   })
 
-  it('rejects creation when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+  it('rejects creation when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
     const { post, store } = createExchangesApp({
       scheduleSync: {
         fetchEnrollments: async () => [{ occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }],

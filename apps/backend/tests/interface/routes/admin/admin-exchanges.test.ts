@@ -233,7 +233,7 @@ describe('admin exchanges routes', () => {
       })
     }
 
-    it('rejects approval when a participant no longer holds their class in Sigarra with no writes', async () => {
+    it('rejects approval when a participant no longer holds their class in Sigarra without exchange writes', async () => {
       const app = createAdminExchangesApp({
         decisionTarget: approvalTarget,
         scheduleSync: {
@@ -249,7 +249,7 @@ describe('admin exchanges routes', () => {
       expect(app.calls.decisionTargets).toEqual([{ adminUserId: ADMIN.id, offerId: 'offer-stale' }])
     })
 
-    it('rejects approval when Sigarra is unavailable with no writes', async () => {
+    it('rejects approval when Sigarra is unavailable without exchange writes', async () => {
       const app = createAdminExchangesApp({
         decisionTarget: approvalTarget,
         scheduleSync: {
@@ -266,7 +266,7 @@ describe('admin exchanges routes', () => {
       expect(app.calls.decisions).toEqual([])
     })
 
-    it('rejects approval when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    it('rejects approval when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
       const app = createAdminExchangesApp({
         decisionTarget: approvalTarget,
         scheduleSync: {
@@ -352,7 +352,7 @@ describe('admin exchanges routes', () => {
       })
     })
 
-    it('rejects assignment when the assigned student no longer holds their class in Sigarra with no writes', async () => {
+    it('rejects assignment when the assigned student no longer holds their class in Sigarra without exchange writes', async () => {
       const app = createAdminExchangesApp({
         offers: [urgentOffer()],
         knownUsers: [CLAIMER],
@@ -369,7 +369,7 @@ describe('admin exchanges routes', () => {
       expect(app.store.get('urgent-1')).toMatchObject({ status: 'OPEN', cycle: null })
     })
 
-    it('rejects assignment when Sigarra is unavailable with no writes', async () => {
+    it('rejects assignment when Sigarra is unavailable without exchange writes', async () => {
       const app = createAdminExchangesApp({
         offers: [urgentOffer()],
         knownUsers: [CLAIMER],
@@ -388,7 +388,7 @@ describe('admin exchanges routes', () => {
       expect(app.store.get('urgent-1')).toMatchObject({ status: 'OPEN', cycle: null })
     })
 
-    it('rejects assignment when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+    it('rejects assignment when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
       const app = createAdminExchangesApp({
         offers: [urgentOffer()],
         knownUsers: [CLAIMER],

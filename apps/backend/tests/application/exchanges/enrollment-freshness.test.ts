@@ -2,6 +2,11 @@ import { describe, expect, it } from 'bun:test'
 
 import { createVerifyFreshEnrollments } from '@/application/use-cases/exchange/enrollment-freshness'
 import type { ClassRepository, ClassWithSlots } from '@/domain/ports/class.repository'
+import type {
+  EnrollmentRepository,
+  EnrollmentSyncState,
+  RefreshEnrollmentsResult,
+} from '@/domain/ports/enrollment.repository'
 import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
 
 const STUDENT_A = 'up202000001'
@@ -50,9 +55,17 @@ const fail = async (): Promise<never> => {
 function createDeps({
   fetchEnrollments = async () => [],
   classRows = CLASSES,
+  syncStates = {},
+  getSyncState,
+  refreshForUser = async (_userId, enrollments) => ({ kind: 'replaced' as const, written: enrollments.length }),
+  log = { warn: () => {} },
 }: {
   fetchEnrollments?: ScheduleSync['fetchEnrollments']
   classRows?: ClassWithSlots[]
+  syncStates?: Record<string, EnrollmentSyncState | null>
+  getSyncState?: EnrollmentRepository['getSyncState']
+  refreshForUser?: EnrollmentRepository['refreshForUser']
+  log?: Pick<Console, 'warn'>
 } = {}) {
   const sync: ScheduleSync = { fetchEnrollments }
   const classes: Pick<ClassRepository, 'findByOccurrence'> = {
@@ -61,8 +74,25 @@ function createDeps({
         (classRow) => classRow.occurrenceId === occurrenceId && classRow.occurrenceYear === occurrenceYear,
       ),
   }
+  const replacements: Array<{
+    userId: string
+    enrollments: ScheduleEnrollment[]
+    expectedSyncedAt: number | null
+  }> = []
+  const enrollments: Pick<EnrollmentRepository, 'getSyncState' | 'refreshForUser'> = {
+    getSyncState:
+      getSyncState ??
+      (async (userId) => (userId in syncStates ? syncStates[userId]! : { initialized: true, syncedAt: 1000 })),
+    refreshForUser: async (userId, fresh, expectedSyncedAt) => {
+      replacements.push({ userId, enrollments: fresh, expectedSyncedAt })
+      return refreshForUser(userId, fresh, expectedSyncedAt)
+    },
+  }
 
-  return { verifyFreshEnrollments: createVerifyFreshEnrollments({ sync, classes }) }
+  return {
+    verifyFreshEnrollments: createVerifyFreshEnrollments({ sync, classes, enrollments, log }),
+    replacements,
+  }
 }
 
 describe('verify fresh enrollments use case', () => {
@@ -135,7 +165,6 @@ describe('verify fresh enrollments use case', () => {
 
   it('matches classes by occurrence id, year and name, not name alone', async () => {
     const { verifyFreshEnrollments } = createDeps({
-      // Same class name as CLASS_A, but in another occurrence.
       fetchEnrollments: async () => [assignmentOf(OTHER_CLASS)],
     })
 
@@ -175,6 +204,7 @@ describe('verify fresh enrollments use case', () => {
       { occurrenceId: 587177, occurrenceYear: 2025, className: '   ' },
     ]) {
       let classLookups = 0
+      let cacheCalls = 0
       const sync: ScheduleSync = { fetchEnrollments: async () => [unusable] }
       const classes: Pick<ClassRepository, 'findByOccurrence'> = {
         findByOccurrence: async () => {
@@ -185,18 +215,29 @@ describe('verify fresh enrollments use case', () => {
           )
         },
       }
-      const verifyFreshEnrollments = createVerifyFreshEnrollments({ sync, classes })
+      const enrollments: Pick<EnrollmentRepository, 'getSyncState' | 'refreshForUser'> = {
+        getSyncState: async () => {
+          cacheCalls++
+          return { initialized: true, syncedAt: 1000 }
+        },
+        refreshForUser: async () => {
+          cacheCalls++
+          return { kind: 'replaced', written: 0 }
+        },
+      }
+      const verifyFreshEnrollments = createVerifyFreshEnrollments({ sync, classes, enrollments })
 
       expect(await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])).toEqual({
         kind: 'sigarra-unavailable',
         userId: STUDENT_A,
       })
       expect(classLookups).toBe(0)
+      expect(cacheCalls).toBe(1) // only getSyncState, read before fetch
     }
   })
 
   it('fails closed when Sigarra is unavailable', async () => {
-    const { verifyFreshEnrollments } = createDeps({
+    const { verifyFreshEnrollments, replacements } = createDeps({
       fetchEnrollments: async () => {
         throw new Error('Sigarra is down')
       },
@@ -205,12 +246,165 @@ describe('verify fresh enrollments use case', () => {
     const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
 
     expect(result).toEqual({ kind: 'sigarra-unavailable', userId: STUDENT_A })
+    expect(replacements).toEqual([])
   })
 
   it('does nothing when there are no classes to check', async () => {
-    const { verifyFreshEnrollments } = createDeps({ fetchEnrollments: fail })
+    const { verifyFreshEnrollments, replacements } = createDeps({ fetchEnrollments: fail })
 
     expect(await verifyFreshEnrollments([])).toEqual({ kind: 'ok' })
     expect(await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [] }])).toEqual({ kind: 'ok' })
+    expect(replacements).toEqual([])
+  })
+
+  describe('regression #1170', () => {
+    it('repairs stale local enrollments using the marker captured before fetching', async () => {
+      const events: string[] = []
+      const { verifyFreshEnrollments, replacements } = createDeps({
+        fetchEnrollments: async () => {
+          events.push('fetch')
+          return [assignmentOf(CLASS_A), assignmentOf(CLASS_B)]
+        },
+        getSyncState: async () => {
+          events.push('state')
+          return { initialized: true, syncedAt: 4242 }
+        },
+      })
+
+      const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
+
+      expect(result).toEqual({ kind: 'ok' })
+      expect(events).toEqual(['state', 'fetch'])
+      expect(replacements).toEqual([
+        {
+          userId: STUDENT_A,
+          enrollments: [assignmentOf(CLASS_A), assignmentOf(CLASS_B)],
+          expectedSyncedAt: 4242,
+        },
+      ])
+    })
+
+    it('repairs stale local enrollments even when the expected class is missing', async () => {
+      const { verifyFreshEnrollments, replacements } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_B)],
+      })
+
+      const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
+
+      expect(result).toEqual({
+        kind: 'exchange-enrollment-stale',
+        userId: STUDENT_A,
+        classId: CLASS_A.id,
+        stale: [{ userId: STUDENT_A, classId: CLASS_A.id }],
+      })
+      expect(replacements).toEqual([
+        { userId: STUDENT_A, enrollments: [assignmentOf(CLASS_B)], expectedSyncedAt: 1000 },
+      ])
+    })
+
+    it('refreshes matching local enrollments so Sigarra-seen decisions settle', async () => {
+      const { verifyFreshEnrollments, replacements } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A)],
+      })
+
+      const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
+
+      expect(result).toEqual({ kind: 'ok' })
+      expect(replacements).toEqual([
+        { userId: STUDENT_A, enrollments: [assignmentOf(CLASS_A)], expectedSyncedAt: 1000 },
+      ])
+    })
+
+    it('does not repair when Sigarra returned a class missing from the catalog', async () => {
+      const unknown: ScheduleEnrollment = { occurrenceId: 999999, occurrenceYear: 2025, className: '2LEIC99' }
+      const { verifyFreshEnrollments, replacements } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A), unknown],
+      })
+
+      const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
+
+      expect(result.kind).toBe('schedule-classes-not-found')
+      expect(replacements).toEqual([])
+    })
+
+    it('warns without failing when the cache repair reports missing classes', async () => {
+      const warnings: unknown[][] = []
+      const { verifyFreshEnrollments } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A)],
+        refreshForUser: async () => ({ kind: 'missing-classes', missing: [assignmentOf(CLASS_A)] }),
+        log: {
+          warn: (...args: unknown[]) => {
+            warnings.push(args)
+          },
+        },
+      })
+
+      const result = await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])
+
+      expect(result).toEqual({ kind: 'ok' })
+      expect(warnings).toHaveLength(1)
+    })
+
+    it('accepts a skipped conditional repair without warning', async () => {
+      const warnings: unknown[][] = []
+      const { verifyFreshEnrollments, replacements } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A)],
+        refreshForUser: async (): Promise<RefreshEnrollmentsResult> => ({ kind: 'skipped' }),
+        log: {
+          warn: (...args: unknown[]) => {
+            warnings.push(args)
+          },
+        },
+      })
+
+      expect(await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])).toEqual({ kind: 'ok' })
+      expect(replacements).toHaveLength(1)
+      expect(warnings).toEqual([])
+    })
+
+    it('does not fail the check when reading state or repairing fails', async () => {
+      const warnings: unknown[][] = []
+      const { verifyFreshEnrollments } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A), assignmentOf(CLASS_B)],
+        refreshForUser: async () => {
+          throw new Error('database is busy')
+        },
+        log: {
+          warn: (...args: unknown[]) => {
+            warnings.push(args)
+          },
+        },
+      })
+
+      expect(await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])).toEqual({ kind: 'ok' })
+      expect(warnings).toHaveLength(1)
+
+      const stateFailures: unknown[][] = []
+      const { verifyFreshEnrollments: failingState, replacements: stateReplacements } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A)],
+        getSyncState: async () => {
+          throw new Error('database is busy')
+        },
+        log: {
+          warn: (...args: unknown[]) => {
+            stateFailures.push(args)
+          },
+        },
+      })
+
+      expect(await failingState([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])).toEqual({ kind: 'ok' })
+      expect(stateReplacements).toEqual([])
+      expect(stateFailures).toHaveLength(1)
+    })
+
+    it('skips repair when the user has no sync state', async () => {
+      const { verifyFreshEnrollments, replacements } = createDeps({
+        fetchEnrollments: async () => [assignmentOf(CLASS_A)],
+        syncStates: { [STUDENT_A]: null },
+      })
+
+      expect(await verifyFreshEnrollments([{ userId: STUDENT_A, classIds: [CLASS_A.id] }])).toEqual({ kind: 'ok' })
+      expect(replacements).toEqual([])
+    })
   })
 })

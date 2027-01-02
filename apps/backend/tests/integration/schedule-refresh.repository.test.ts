@@ -167,6 +167,34 @@ describeDb('enrollment repository schedule sync', () => {
     expect((await marker())!.epochMilliseconds).toBeGreaterThan(syncedAt.epochMilliseconds)
   })
 
+  it('leaves rows and marker untouched when touchMarker is false and the class set is unchanged', async () => {
+    const syncedAt = Temporal.Instant.from('2026-02-01T00:00:00.123456Z')
+    await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: syncedAt })
+    const state = await enrollments.getSyncState(USER_ID)
+
+    const result = await enrollments.refreshForUser(USER_ID, [scheduleEnrollment(secondClass)], state!.syncedAt, {
+      touchMarker: false,
+    })
+
+    expect(result).toEqual({ kind: 'replaced', written: 1 })
+    expect(await enrollmentRows()).toEqual([{ classId: secondClass.id }])
+    expect((await marker())!.epochMilliseconds).toBe(syncedAt.epochMilliseconds)
+  })
+
+  it('still rewrites rows and moves the marker with touchMarker false when the class set changes', async () => {
+    const syncedAt = Temporal.Instant.from('2026-02-01T00:00:00.123456Z')
+    await db.orm.public.User.where({ id: USER_ID }).update({ enrollmentsSyncedAt: syncedAt })
+    const state = await enrollments.getSyncState(USER_ID)
+
+    const result = await enrollments.refreshForUser(USER_ID, [scheduleEnrollment(firstClass)], state!.syncedAt, {
+      touchMarker: false,
+    })
+
+    expect(result).toEqual({ kind: 'replaced', written: 1 })
+    expect(await enrollmentRows()).toEqual([{ classId: firstClass.id }])
+    expect((await marker())!.epochMilliseconds).toBeGreaterThan(syncedAt.epochMilliseconds)
+  })
+
   it('does not overwrite a manual refresh that landed after the state was read', async () => {
     const state = await enrollments.getSyncState(USER_ID)
     await enrollments.replaceForUser(USER_ID, [scheduleEnrollment(firstClass)])

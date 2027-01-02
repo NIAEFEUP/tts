@@ -24,7 +24,7 @@ import type {
   RelatedOfferFilters,
   NewExchangeOffer,
 } from '@/domain/ports/exchange.repository'
-import type { ScheduleSync } from '@/domain/ports/schedule-sync'
+import type { ScheduleEnrollment, ScheduleSync } from '@/domain/ports/schedule-sync'
 import { createApp } from '@/main'
 
 import { ADMIN, TEST_USER, createFakeSessions, createFakeUsers } from './auth-test-utils'
@@ -245,6 +245,8 @@ export function createExchangesApp({
       }),
   }
   const scheduleSync = providedScheduleSync ?? defaultScheduleSync
+  const localClassIds = new Map(Object.entries(enrolledClassIds).map(([userId, ids]) => [userId, [...ids]]))
+  const enrollmentReplacements: Array<{ userId: string; classIds: number[] }> = []
   const store = new Map(offers.map((offer) => [offer.id, structuredClone(offer)]))
   const relatedCalls: RelatedOfferFilters[] = []
   let nextId = store.size + 1
@@ -483,10 +485,27 @@ export function createExchangesApp({
     findByUserId: async (userId) => enrollments[userId] ?? [],
     sharesOccurrence: async () => false,
     isEnrolledInOccurrence: async () => false,
-    isEnrolledInClass: async (userId, classId) => (enrolledClassIds[userId] ?? []).includes(classId),
+    isEnrolledInClass: async (userId, classId) => (localClassIds.get(userId) ?? []).includes(classId),
     replaceForUser: async () => ({ kind: 'replaced', written: 0 }),
-    getSyncState: async () => ({ initialized: true, syncedAt: Date.now() }),
-    refreshForUser: async () => ({ kind: 'replaced', written: 0 }),
+    getSyncState: async () => ({ initialized: true, syncedAt: 0 }),
+    refreshForUser: async (userId, fresh) => {
+      const classIds: number[] = []
+      const missing: ScheduleEnrollment[] = []
+      for (const enrollment of fresh) {
+        const classRow = classRows.find(
+          (row) =>
+            row.occurrenceId === enrollment.occurrenceId &&
+            row.occurrenceYear === enrollment.occurrenceYear &&
+            row.name === enrollment.className,
+        )
+        if (classRow) classIds.push(classRow.id)
+        else missing.push(enrollment)
+      }
+      if (missing.length > 0) return { kind: 'missing-classes', missing }
+      localClassIds.set(userId, classIds)
+      enrollmentReplacements.push({ userId, classIds })
+      return { kind: 'replaced', written: classIds.length }
+    },
     fillForUserIfEmpty: async () => ({ kind: 'skipped' }),
   }
 
@@ -517,7 +536,7 @@ export function createExchangesApp({
     },
   })
 
-  return { app, store, cancelReasons, relatedCalls, ...createRequester(app) }
+  return { app, store, cancelReasons, relatedCalls, enrollmentReplacements, ...createRequester(app) }
 }
 
 // Admin exchange route fixtures and fake. The fake only records what the
