@@ -104,7 +104,7 @@ describe('exchange accept routes', () => {
     expect((await post(`${ACCEPT_PATH}?cycleId=cycle-offer-1`)).status).toBe(200)
   })
 
-  it('rejects acceptance when the creator no longer holds their class in Sigarra with no writes', async () => {
+  it('rejects acceptance when the creator no longer holds their class in Sigarra without exchange writes', async () => {
     const { post, store } = acceptApp({
       sessionUser: CLAIMER,
       offers: [buildClaimedOffer()],
@@ -123,7 +123,7 @@ describe('exchange accept routes', () => {
     })
   })
 
-  it('rejects acceptance when the other participant no longer holds their class in Sigarra with no writes', async () => {
+  it('rejects acceptance when the other participant no longer holds their class in Sigarra without exchange writes', async () => {
     const { post, store } = acceptApp({
       offers: [buildClaimedOffer()],
       scheduleSync: {
@@ -180,7 +180,7 @@ describe('exchange accept routes', () => {
     expect((await post(ACCEPT_PATH)).status).toBe(200)
   })
 
-  it('rejects acceptance when Sigarra is unavailable with no writes', async () => {
+  it('rejects acceptance when Sigarra is unavailable without exchange writes', async () => {
     const { post, store } = acceptApp({
       offers: [buildClaimedOffer()],
       scheduleSync: {
@@ -200,7 +200,7 @@ describe('exchange accept routes', () => {
     })
   })
 
-  it('rejects acceptance when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+  it('rejects acceptance when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
     const { post, store } = acceptApp({
       offers: [buildClaimedOffer()],
       scheduleSync: {

@@ -1125,12 +1125,22 @@ once per participant per action. It applies to:
 - revalidating a cycle (every participant's outgoing classes);
 - approving a cycle as an admin (every move).
 
-If the check cannot confirm the classes, the action is refused and nothing is
-written. The server never auto-retries or refreshes the saved schedule as part of
-the action, even when it is older than the schedule TTL; the client should show
-the message and let the user refresh and retry. Error messages are
-participant-neutral and never expose another participant's class names or
-occurrence ids.
+If the check cannot confirm the classes, the action is refused and no exchange,
+cycle or item is written. For each participant checked before an error or a
+successful verdict, the fresh snapshot is applied to cached `Enrollment` rows
+through the same conditional automatic-refresh path described for
+[`GET /users/me/schedule`](#get-usersmeschedule--response), even when the rows
+already match so decisions Sigarra has now shown are marked as seen: the write
+uses the sync marker read before the Sigarra fetch, repairs differing rows,
+preserves unseen admin decisions for their course units, and stops protecting a
+decision once Sigarra shows it. When the class set already matches and no
+decision was newly settled, the repair skips rewriting the enrollment rows and
+sync marker. Healing runs in participant order and stops at the first Sigarra
+failure, so earlier participants may be repaired while later ones are not read.
+The server never auto-retries the action or fetches Sigarra a second time; the
+client should show the message and let the user refresh and retry. Error
+messages are participant-neutral and never expose another participant's class
+names or occurrence ids.
 
 | Status | Code                         | Meaning                                                                                                                               |
 | ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1246,8 +1256,9 @@ Urgent request, with its justification:
   creating the new one. Without it, a duplicate is `409 duplicate-request`.
 
 Creation also requires the occurrence to exist, an `ExchangePeriod` covering
-`now`, the creator to be enrolled in `fromClassId`, and a fresh Sigarra read
-confirming the creator still holds that class (see
+`now`, a fresh Sigarra read confirming the creator still holds `fromClassId`,
+and the creator to be enrolled in `fromClassId` locally after that read repairs
+any stale cache (see
 [enrollment freshness](#enrollment-freshness-at-action-time)). The new offer has
 `status = OPEN`.
 
@@ -1314,8 +1325,11 @@ A move without `userId` belongs to the session user.
   creating the new one.
 
 Every move is validated against live data, and one failing move rejects the
-whole request — nothing is written, so with two course units the valid one is
-not applied either. The checks, in order:
+whole request — no exchange, cycle or item is written, so with two course units
+the valid one is not applied either. Stale cached `Enrollment` rows may still
+be repaired from the fresh Sigarra read (see
+[enrollment freshness](#enrollment-freshness-at-action-time)). The checks, in
+order:
 
 1. The moves involve exactly two students, one of them the session user
    (`400 invalid-participants`). Swaps between more students belong to #993.
@@ -1328,14 +1342,17 @@ not applied either. The checks, in order:
 6. Every occurrence involved has an `ExchangePeriod` covering `now`
    (`400 exchange-period-closed`, naming the occurrence).
 7. The other student exists (`404 not-found`).
-8. Each student is enrolled in every class they give up (`400 not-enrolled`).
-9. Basic overlap check: no student ends up with two lessons of different course
-   units at the same time. Lectures (`T`) and optional lessons (`O`) are
-   ignored, as in the legacy backend (`400 classes-overlap`).
-10. Every participant still holds every class they give up in Sigarra
-    (`409 exchange-enrollment-stale`, `409 schedule-classes-not-found`,
-    `503 sigarra-unavailable`; see
-    [enrollment freshness](#enrollment-freshness-at-action-time)).
+8. Every participant still holds every class they give up in Sigarra
+   (`409 exchange-enrollment-stale`, `409 schedule-classes-not-found`,
+   `503 sigarra-unavailable`; see
+   [enrollment freshness](#enrollment-freshness-at-action-time)). This fresh
+   read also repairs stale cached `Enrollment` rows before the local checks.
+9. Each student is enrolled in every class they give up (`400 not-enrolled`).
+   A class absent both locally and in Sigarra reports this error instead of
+   `exchange-enrollment-stale`.
+10. Basic overlap check: no student ends up with two lessons of different course
+    units at the same time. Lectures (`T`) and optional lessons (`O`) are
+    ignored, as in the legacy backend (`400 classes-overlap`).
 
 A pending direct exchange involving the session user with exactly the same
 moves (in any order, whoever created it) is a duplicate:
@@ -1469,10 +1486,10 @@ offer's (they leave `toClassId` and join `fromClassId`).
 On success the offer gets `targetUserId` = the claimer and `status = MATCHED`,
 and a `PENDING` exchange cycle is created for an admin to review. It holds both
 participants and both moves, and its `items` start as `PENDING`. Claiming
-requires an `ExchangePeriod` covering `now` for the offer's occurrence, the
-creator to still be enrolled in `fromClassId` and the claimer to be enrolled
-in `toClassId`. Both participants' classes are also confirmed against a fresh
-Sigarra read before the cycle is written (see
+requires an `ExchangePeriod` covering `now` for the offer's occurrence, a fresh
+Sigarra read confirming both participants' classes and repairing stale cached
+enrollments, and then the creator to be enrolled in `fromClassId` and the
+claimer to be enrolled in `toClassId` locally (see
 [enrollment freshness](#enrollment-freshness-at-action-time)). The period is
 checked first: once it closes, every claim on a marketplace offer answers
 `exchange-period-closed`.
@@ -1728,7 +1745,8 @@ A replay leaves timestamps and statuses unchanged.
 Before confirming a current link, the server checks that every participant still
 holds the class they give up in a fresh Sigarra read (see
 [enrollment freshness](#enrollment-freshness-at-action-time)). A freshness
-failure leaves the link unused and writes nothing.
+failure leaves the link unused and writes no verification or participation rows
+(stale cached `Enrollment` rows may still be repaired).
 
 An expired link also returns `exchangeId`, the offer behind the cycle, and
 `cycleId`, the swap the link was sent for. Pass both to
@@ -1777,8 +1795,9 @@ move is fed into the invalidation path below: every confirmed stale move becomes
 `INVALID`, the cycle and offer are cancelled, and the response is `200` with
 `valid: false`. If
 the freshness check cannot complete (`409 schedule-classes-not-found` or
-`503 sigarra-unavailable`), nothing is written and the cycle and offer stay as
-they were.
+`503 sigarra-unavailable`), no cycle or offer row is written and they stay as
+they were (stale cached `Enrollment` rows may still be repaired, see
+[enrollment freshness](#enrollment-freshness-at-action-time)).
 
 The check runs per item: is the item's user still enrolled in the class the move
 gives up (`fromClassId`)? The class the move takes (`toClassId`) is not
@@ -2117,9 +2136,11 @@ that offer's cycle. All three answer `200` with the full cycle in the
 - `accept` first confirms every move against a fresh Sigarra read (see
   [enrollment freshness](#enrollment-freshness-at-action-time)), then revalidates
   every move against the participants' current `fromClass` enrollments. It is
-  all-or-nothing: if any move no longer holds or freshness cannot be confirmed,
-  nothing is written. On success it moves every participant's `Enrollment` rows
-  and sets the cycle's `adminState` to `TREATED`.
+  all-or-nothing for the decision: if any move no longer holds or freshness
+  cannot be confirmed, no cycle, item or exchange-enrollment change is written
+  (stale cached `Enrollment` rows may still be repaired by freshness). On
+  success it moves every participant's `Enrollment` rows and sets the cycle's
+  `adminState` to `TREATED`.
 - `reject` sets `adminState` to `REJECTED`; `awaiting-information` sets it to
   `AWAITING_INFORMATION`. Both are state-only: they write no enrollments and
   change no `ExchangeItem` rows.

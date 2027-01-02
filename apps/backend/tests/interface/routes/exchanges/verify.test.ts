@@ -89,7 +89,7 @@ describe('exchange verification routes', () => {
     ],
   }
 
-  it('rejects confirmation when the recipient no longer holds their class in Sigarra with no writes', async () => {
+  it('rejects confirmation when the recipient no longer holds their class in Sigarra without exchange writes', async () => {
     let writes = 0
     const { post } = createExchangesApp({
       resolveVerificationTarget: async () => verificationTarget,
@@ -110,7 +110,7 @@ describe('exchange verification routes', () => {
     expect(writes).toBe(0)
   })
 
-  it('rejects confirmation when Sigarra is unavailable with no writes', async () => {
+  it('rejects confirmation when Sigarra is unavailable without exchange writes', async () => {
     let writes = 0
     const { post } = createExchangesApp({
       resolveVerificationTarget: async () => verificationTarget,
@@ -132,7 +132,7 @@ describe('exchange verification routes', () => {
     expect(writes).toBe(0)
   })
 
-  it('rejects confirmation when a fresh Sigarra class is missing from the catalog with no writes', async () => {
+  it('rejects confirmation when a fresh Sigarra class is missing from the catalog without exchange writes', async () => {
     let writes = 0
     const { post } = createExchangesApp({
       resolveVerificationTarget: async () => verificationTarget,

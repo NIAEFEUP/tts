@@ -420,6 +420,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
             verifyFreshEnrollments: createVerifyFreshEnrollments({
               sync,
               classes: repositories.classRepository,
+              enrollments: repositories.enrollmentRepository,
             }),
           })
 
@@ -437,6 +438,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
 
@@ -582,6 +584,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
 
@@ -666,6 +669,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
         const result = await acceptExchange(params.id, user.id, query.cycleId)
@@ -704,6 +708,7 @@ export const exchangesRoutes = ({ sessions, sync }: { sessions: SessionRepositor
           verifyFreshEnrollments: createVerifyFreshEnrollments({
             sync,
             classes: repositories.classRepository,
+            enrollments: repositories.enrollmentRepository,
           }),
         })
         const result = await revalidateExchange(params.id, { id: user.id, isAdmin: isAdmin(user) }, query.cycleId)
