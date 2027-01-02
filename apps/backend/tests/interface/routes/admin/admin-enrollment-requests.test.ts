@@ -175,6 +175,51 @@ describe('admin enrollment requests routes', () => {
       expect(body).toEqual(NO_SCOPE_PAGE)
     })
 
+    it('regression #1180: treats every occurrence of my course as in scope', async () => {
+      const sameCourse = makeRequest({
+        id: 'req-same-course',
+        userId: STUDENT,
+        options: [occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true)],
+      })
+      const otherCourse = makeRequest({
+        id: 'req-other-course',
+        userId: STUDENT,
+        options: [occurrenceOption(587178, 2024, false)],
+      })
+      const { request } = createEnrollmentRequestsApp({
+        requests: [sameCourse, otherCourse],
+        role: 'ADMIN',
+        occurrenceScopes: {},
+        courseScopes: { [TEST_USER.id]: [IN_SCOPE_COURSE] },
+      })
+
+      const { status, body } = await request('GET', LIST)
+      expect(status).toBe(200)
+      expect(listedIds(body)).toEqual(['req-same-course'])
+    })
+
+    it('regression #1180: lists every request for a SUPERUSER with no scope rows', async () => {
+      const inScope = makeRequest({
+        id: 'req-super-in',
+        userId: STUDENT,
+        options: [occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true)],
+      })
+      const outOfScope = makeRequest({
+        id: 'req-super-out',
+        userId: STUDENT,
+        options: [occurrenceOption(OUT_OF_SCOPE.id, OUT_OF_SCOPE.year, false)],
+      })
+      const { request } = createEnrollmentRequestsApp({
+        requests: [inScope, outOfScope],
+        role: 'SUPERUSER',
+        occurrenceScopes: {},
+      })
+
+      const { status, body } = await request('GET', LIST)
+      expect(status).toBe(200)
+      expect(listedIds(body).sort()).toEqual(['req-super-in', 'req-super-out'])
+    })
+
     it('tells the admin whose request it is', async () => {
       const pending = makeRequest({
         id: 'req-owner',
@@ -608,6 +653,28 @@ describe('admin enrollment requests routes', () => {
         expect(result.body).toEqual(FORBIDDEN_BODY)
       })
     }
+
+    it('regression #1180: decides an option covered by my course scope', async () => {
+      const adminEnrollments: FakeEnrollment[] = []
+      const { request } = createEnrollmentRequestsApp({
+        requests: [
+          makeRequest({
+            id: 'req-course-scope',
+            userId: STUDENT,
+            options: [occurrenceOption(IN_SCOPE.id, IN_SCOPE.year, true)],
+          }),
+        ],
+        role: 'ADMIN',
+        occurrenceScopes: {},
+        courseScopes: { [TEST_USER.id]: [IN_SCOPE_COURSE] },
+        adminEnrollments,
+      })
+
+      const result = await request('POST', accept('req-course-scope'))
+      expect(result.status).toBe(200)
+      expect(result.body).toMatchObject({ id: 'req-course-scope', status: 'ACCEPTED', adminState: 'TREATED' })
+      expect(adminEnrollments).toEqual([enroll(STUDENT, IN_SCOPE, 0)])
+    })
 
     it('lets a SUPERUSER decide every option even without a scope', async () => {
       const adminEnrollments: FakeEnrollment[] = []

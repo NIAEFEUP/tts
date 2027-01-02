@@ -1,5 +1,5 @@
 import { Temporal } from 'temporal-polyfill'
-import { and } from '@prisma/orm-postgres/orm-client'
+import { and, or } from '@prisma/orm-postgres/orm-client'
 
 import type {
   AdminEnrollmentDecisionTarget,
@@ -14,6 +14,7 @@ import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollme
 import type { EnrollmentRequest } from '@/domain/ports/enrollment-request.repository'
 import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import type { Db } from '@/infrastructure/database/prisma'
+import { findAdminScopedOccurrenceKeys } from './admin-scope'
 import {
   REQUEST_COLUMNS,
   REQUEST_OPTION_COLUMNS,
@@ -23,10 +24,14 @@ import {
 
 type OrmClient = { orm: Db['orm'] }
 
-type ScopeLink = { occurrenceId: number; occurrenceYear: number }
+const occurrenceKey = (occurrenceId: number, occurrenceYear: number) => `${occurrenceId}:${occurrenceYear}`
 
-const inScope = (links: ScopeLink[] | null, occurrenceId: number, occurrenceYear: number) =>
-  links === null || links.some((link) => link.occurrenceId === occurrenceId && link.occurrenceYear === occurrenceYear)
+const inScope = (keys: Set<string> | null, occurrenceId: number, occurrenceYear: number) =>
+  keys === null || keys.has(occurrenceKey(occurrenceId, occurrenceYear))
+
+async function adminScopeKeys(client: OrmClient, adminUserId: string): Promise<Set<string> | null> {
+  return findAdminScopedOccurrenceKeys(client, adminUserId)
+}
 
 // Adds the student name, one query for the whole page.
 async function withUserNames(client: OrmClient, requests: EnrollmentRequest[]): Promise<AdminEnrollmentRequest[]> {
@@ -79,7 +84,12 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         if (!canDecideAnywhere) {
           predicates.push(
             request.options.some((option) =>
-              option.occurrence.some((occurrence) => occurrence.admins.some((admin) => admin.userId.eq(adminUserId))),
+              option.occurrence.some((occurrence) =>
+                or(
+                  occurrence.admins.some((admin) => admin.userId.eq(adminUserId)),
+                  occurrence.course.some((course) => course.admins.some((admin) => admin.userId.eq(adminUserId))),
+                ),
+              ),
             ),
           )
         }
@@ -95,7 +105,12 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
                 // decide anywhere).
                 const scopePredicate = canDecideAnywhere
                   ? []
-                  : [occurrence.admins.some((admin) => admin.userId.eq(adminUserId))]
+                  : [
+                      or(
+                        occurrence.admins.some((admin) => admin.userId.eq(adminUserId)),
+                        occurrence.course.some((course) => course.admins.some((admin) => admin.userId.eq(adminUserId))),
+                      ),
+                    ]
                 const coursePredicate = activeCourse === undefined ? [] : [occurrence.courseId.eq(activeCourse)]
                 const yearPredicate =
                   activeCurricularYear === undefined
@@ -124,17 +139,11 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
       ])
 
       // `canDecide` needs to know whether an option is in scope, which the DB
-      // filter (at least one) does not say. The scope is one small row per
-      // managed occurrence, so reading it is cheaper than a per-row query.
-      const scopedKeys = canDecideAnywhere
-        ? null
-        : new Set(
-            (await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()).map(
-              (link) => `${link.occurrenceId}:${link.occurrenceYear}`,
-            ),
-          )
+      // filter (at least one) does not say. The scope includes course-derived
+      // occurrences, so resolve the same effective scope the query used.
+      const scopedKeys = canDecideAnywhere ? null : await adminScopeKeys(db, adminUserId)
       const optionInScope = (option: { occurrence: { id: number; year: number } }) =>
-        scopedKeys === null || scopedKeys.has(`${option.occurrence.id}:${option.occurrence.year}`)
+        scopedKeys === null || scopedKeys.has(occurrenceKey(option.occurrence.id, option.occurrence.year))
 
       const total = totalRow.total
       const page = await hydrate(db, rows)
@@ -166,11 +175,22 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
     },
 
     async findScopeForAdmin(adminUserId) {
-      const links = await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
-      return links.map((link) => ({
-        occurrenceId: link.occurrenceId,
-        occurrenceYear: link.occurrenceYear,
-      }))
+      const keys = await findAdminScopedOccurrenceKeys(db, adminUserId)
+      const occurrences =
+        keys === null
+          ? await db.orm.public.Occurrence.select('id', 'year').all()
+          : [...keys].map((key) => {
+              const [occurrenceId, occurrenceYear] = key.split(':')
+              return { id: Number(occurrenceId), year: Number(occurrenceYear) }
+            })
+      return occurrences
+        .map((occurrence) => ({
+          occurrenceId: occurrence.id,
+          occurrenceYear: occurrence.year,
+        }))
+        .sort(
+          (first, second) => first.occurrenceYear - second.occurrenceYear || first.occurrenceId - second.occurrenceId,
+        )
     },
 
     async resolveDecisionTarget(adminUserId, id): Promise<AdminEnrollmentDecisionTarget> {
@@ -183,9 +203,8 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
       if (!admin || admin.role === 'USER') return { kind: 'forbidden' }
 
       const options = row.options
-      const links =
-        admin.role === 'SUPERUSER' ? null : await db.orm.public.AdminOccurrence.where({ userId: adminUserId }).all()
-      const scopedOptions = options.filter((option) => inScope(links, option.occurrenceId, option.occurrenceYear))
+      const scopeKeys = admin.role === 'SUPERUSER' ? null : await adminScopeKeys(db, adminUserId)
+      const scopedOptions = options.filter((option) => inScope(scopeKeys, option.occurrenceId, option.occurrenceYear))
       // Scope first, so an admin outside the scope cannot learn the state of the request.
       if (options.length === 0 || scopedOptions.length === 0) return { kind: 'forbidden' }
       if (!isDecidableAdminEnrollmentRequest(row)) return { kind: 'not-pending' }
@@ -199,12 +218,12 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         userId: row.userId,
         request,
         scope:
-          links === null
+          scopeKeys === null
             ? null
-            : links.map((link) => ({
-                occurrenceId: link.occurrenceId,
-                occurrenceYear: link.occurrenceYear,
-              })),
+            : [...scopeKeys].map((key) => {
+                const [occurrenceId, occurrenceYear] = key.split(':')
+                return { occurrenceId: Number(occurrenceId), occurrenceYear: Number(occurrenceYear) }
+              }),
       }
     },
 
@@ -251,14 +270,11 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         if (!row) return { kind: 'not-found' }
 
         const options = await tx.orm.public.EnrollmentRequestOption.where({ requestId: write.requestId }).all()
-        const links =
-          admin.role === 'SUPERUSER'
-            ? null
-            : await tx.orm.public.AdminOccurrence.where({ userId: write.adminUserId }).all()
-        const scopedOptions = options.filter((option) => inScope(links, option.occurrenceId, option.occurrenceYear))
+        const scopeKeys = admin.role === 'SUPERUSER' ? null : await adminScopeKeys(tx, write.adminUserId)
+        const scopedOptions = options.filter((option) => inScope(scopeKeys, option.occurrenceId, option.occurrenceYear))
         // Scope first, so an admin outside the scope cannot learn the state of the request.
         if (options.length === 0 || scopedOptions.length === 0) return { kind: 'forbidden' }
-        if (!write.options.every((option) => inScope(links, option.occurrenceId, option.occurrenceYear))) {
+        if (!write.options.every((option) => inScope(scopeKeys, option.occurrenceId, option.occurrenceYear))) {
           return { kind: 'forbidden' }
         }
         if (!isDecidableAdminEnrollmentRequest(row)) return { kind: 'not-pending' }
@@ -376,14 +392,14 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
         const hydrated = await hydrateOne(tx, write.requestId)
         // The decision response follows the same scope rule as the list: an
         // admin only sees the options of occurrences they manage. A SUPERUSER
-        // (`links === null`) gets every option.
+        // (`scopeKeys === null`) gets every option.
         const request =
-          links === null
+          scopeKeys === null
             ? hydrated
             : {
                 ...hydrated,
                 options: hydrated.options.filter((option) =>
-                  inScope(links, option.occurrence.id, option.occurrence.year),
+                  inScope(scopeKeys, option.occurrence.id, option.occurrence.year),
                 ),
               }
         return { kind: 'ok', request }

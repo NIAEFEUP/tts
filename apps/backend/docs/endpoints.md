@@ -292,7 +292,7 @@ Backend resolves all occurrences for the course, validates no overlap, and creat
 
 ### `POST /courses/:id/periods` — responses
 
-Requires an admin role and an `AdminCourse` row for the course. An anonymous caller answers `401 unauthorized`; a signed-in non-admin, or an admin without that course scope, answers `403 forbidden`.
+Requires an admin role and either an `AdminCourse` row for the course or a `SUPERUSER` role. An anonymous caller answers `401 unauthorized`; a signed-in non-admin, or an admin without that course scope, answers `403 forbidden`.
 
 `201` returns one full `ExchangePeriod` per occurrence of the course:
 
@@ -308,14 +308,14 @@ Requires an admin role and an `AdminCourse` row for the course. An anonymous cal
 ]
 ```
 
-| Status | Code                      | Meaning                                                             |
-| ------ | ------------------------- | ------------------------------------------------------------------- |
-| `400`  | `invalid-period-range`    | `startsAt` is not earlier than `endsAt`.                            |
-| `401`  | `unauthorized`            | No valid session.                                                   |
-| `403`  | `forbidden`               | Not an admin, or no `AdminCourse` scope for this course.            |
-| `404`  | `course-not-found`        | No course with this id.                                             |
-| `409`  | `exchange-period-overlap` | The window overlaps an existing period of one of the occurrences.   |
-| `422`  | `validation-error`        | Invalid `id`, missing/invalid body, or dates that are not ISO 8601. |
+| Status | Code                      | Meaning                                                                        |
+| ------ | ------------------------- | ------------------------------------------------------------------------------ |
+| `400`  | `invalid-period-range`    | `startsAt` is not earlier than `endsAt`.                                       |
+| `401`  | `unauthorized`            | No valid session.                                                              |
+| `403`  | `forbidden`               | Not an admin, or no `AdminCourse` scope for this course (and not `SUPERUSER`). |
+| `404`  | `course-not-found`        | No course with this id.                                                        |
+| `409`  | `exchange-period-overlap` | The window overlaps an existing period of one of the occurrences.              |
+| `422`  | `validation-error`        | Invalid `id`, missing/invalid body, or dates that are not ISO 8601.            |
 
 ---
 
@@ -446,7 +446,7 @@ The exchange periods of the occurrence `(id, year)`, ordered by `startsAt`. An u
 }
 ```
 
-Requires an admin role and an `AdminOccurrence` row for `(id, year)`. `201` returns the created period:
+Requires an admin role and scope over the occurrence `(id, year)`: an `AdminOccurrence` row, an `AdminCourse` row for the occurrence's course, or `SUPERUSER`. `201` returns the created period:
 
 ```json
 {
@@ -483,7 +483,7 @@ Applies to `POST`, `PUT`, and `DELETE` above:
 | ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `400`  | `invalid-period-range`                 | `startsAt` is not earlier than `endsAt` (POST/PUT).                                                          |
 | `401`  | `unauthorized`                         | No valid session.                                                                                            |
-| `403`  | `forbidden`                            | Not an admin, or no `AdminOccurrence` scope for the resolved occurrence.                                     |
+| `403`  | `forbidden`                            | Not an admin, or no scope for the resolved occurrence (direct, course-derived, or `SUPERUSER`).              |
 | `404`  | `occurrence-not-found`                 | No occurrence for `(id, year)`, or the scoped occurrence no longer exists.                                   |
 | `404`  | `exchange-period-not-found`            | Unknown `periodId`, or it belongs to a different occurrence than `:id`.                                      |
 | `409`  | `exchange-period-overlap`              | The window overlaps an existing period of the occurrence (POST/PUT).                                         |
@@ -1988,9 +1988,11 @@ Legacy mapping:
 
 All paths are relative to `/v1`. Every route requires an authenticated `ADMIN`
 or `SUPERUSER`; anonymous callers get `401 unauthorized` and a signed-in `USER`
-gets `403 forbidden`. Scope comes from `AdminCourse` / `AdminOccurrence` rows,
-and an occurrence is matched by both `id` and `year`. The read endpoints answer
-with empty data when the admin has no scope. A decision must cover the offer's
+gets `403 forbidden`. Effective scope for an `ADMIN` comes from `AdminOccurrence`
+rows plus every occurrence of each course in `AdminCourse`; an occurrence is
+matched by both `id` and `year`. A `SUPERUSER` is unrestricted and sees every
+offer and occurrence even with no scope rows. The read endpoints answer with
+empty data when an `ADMIN` has no scope. A decision must cover the offer's
 occurrence and every occurrence in its cycle's moves; any occurrence outside
 the admin's scope answers `403 forbidden`. Assignment checks the offer's
 occurrence.
@@ -2227,7 +2229,9 @@ Legacy mapping:
 The five `/enrollment-requests` routes require a session (`401 unauthorized`
 otherwise) and are scoped to the session user. The three admin routes require
 an authenticated `ADMIN` or `SUPERUSER` account and are scoped to the
-occurrences in the admin's `AdminOccurrence` rows.
+occurrences in the admin's effective scope: direct `AdminOccurrence` rows plus
+every occurrence of each course in their `AdminCourse` rows. A `SUPERUSER` is
+unrestricted.
 
 ### Response shape
 
@@ -2533,12 +2537,11 @@ Read-only endpoints for the admin panel to discover what the current user manage
 | `GET`  | `/admin/courses`     | admin | Courses I can administer     |
 | `GET`  | `/admin/occurrences` | admin | Occurrences I can administer |
 
-Scope comes only from the `AdminCourse` and `AdminOccurrence` tables. Being admin
-of a course does not give admin rights over its occurrences. A user with no scope
-gets an empty array.
-
-`SUPERUSER` passes the admin check but gets no special access here. It only sees
-the rows in the scope tables, so with no rows it gets `[]`.
+Scope comes from the `AdminCourse` and `AdminOccurrence` tables. An `AdminCourse`
+row covers every occurrence whose `courseId` matches that course; an
+`AdminOccurrence` row covers that exact `(id, year)` pair. A user with no scope
+gets an empty array. A `SUPERUSER` gets every course and every occurrence even
+with no scope rows.
 
 ### `GET /admin/courses` — response
 
@@ -2796,9 +2799,11 @@ neither field.
 
 ### `GET /admin/users/:id/scopes` — response
 
-Returns the target user's `AdminCourse` and `AdminOccurrence` rows using the
-same course and occurrence shapes as `GET /admin/courses` and
-`GET /admin/occurrences`. `404 user-not-found` if the user does not exist.
+Returns the target user's explicit `AdminCourse` and `AdminOccurrence` rows
+using the same course and occurrence shapes as `GET /admin/courses` and
+`GET /admin/occurrences`. Occurrences derived from a course scope are not
+materialized as occurrence rows here, so the scope editor shows only assigned
+rows. `404 user-not-found` if the user does not exist.
 
 ```json
 {

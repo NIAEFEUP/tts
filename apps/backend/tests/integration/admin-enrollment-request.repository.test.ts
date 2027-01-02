@@ -138,6 +138,7 @@ describeDb('admin enrollment request repository against the database', () => {
       enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
     await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
+    await db.orm.public.AdminCourse.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
     await removeAdminChanges()
     await db.orm.public.User.where((user) => user.id.in(TEST_USER_IDS)).deleteAll()
 
@@ -164,6 +165,7 @@ describeDb('admin enrollment request repository against the database', () => {
       enrollment.userId.in([ADMIN_ID, STUDENT_ID, OTHER_STUDENT_ID]),
     ).deleteAll()
     await db.orm.public.AdminOccurrence.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
+    await db.orm.public.AdminCourse.where((scope) => scope.userId.in([ADMIN_ID, OTHER_STUDENT_ID])).deleteAll()
     await removeAdminChanges()
     await deleteTestUsers(TEST_USER_IDS)
   })
@@ -279,6 +281,30 @@ describeDb('admin enrollment request repository against the database', () => {
     expect(mixed?.canDecide).toBe(true)
     expect(mixed?.userName).toBe('Student Test')
     expect(page.requests.find((request) => request.id === 'req-in')?.canDecide).toBe(true)
+  })
+
+  it('regression #1180: treats every occurrence of a course in AdminCourse scope as in scope', async () => {
+    await db.orm.public.AdminOccurrence.where({ userId: ADMIN_ID }).deleteAll()
+    await db.orm.public.AdminCourse.create({ userId: ADMIN_ID, courseId: scopeOccurrence.courseId })
+    await addRequest({
+      id: 'req-course-in',
+      createdAt: '2026-02-02T00:00:00Z',
+      options: [{ occurrence: scopeOccurrence, enrolling: true }],
+    })
+    await addRequest({
+      id: 'req-course-out',
+      createdAt: '2026-02-03T00:00:00Z',
+      options: [{ occurrence: secondInScopeOccurrence, enrolling: true }],
+    })
+
+    const page = await adminRepository.findForAdmin(ADMIN_ID, { page: 1, pageSize: 20 })
+    const ids = page.requests.map((request) => request.id)
+    expect(ids).toContain('req-course-in')
+    expect(ids).not.toContain('req-course-out')
+    expect(page.requests.find((request) => request.id === 'req-course-in')?.canDecide).toBe(true)
+    expect(await adminRepository.resolveDecisionTarget(ADMIN_ID, 'req-course-out')).toEqual({ kind: 'forbidden' })
+    expect((await acceptEnrollmentRequest(ADMIN_ID, 'req-course-in')).kind).toBe('ok')
+    expect(await enrollmentsOf(STUDENT_ID)).toEqual([{ classId: scopeClasses[0]!.id }])
   })
 
   it('lists every request for a SUPERUSER, including occurrences outside any scope', async () => {

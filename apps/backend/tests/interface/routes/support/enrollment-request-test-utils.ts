@@ -120,12 +120,14 @@ export const DEFAULT_OCCURRENCE_SCOPES: Record<string, OccurrenceKey[]> = {
 export function createSharedEnrollmentRequestRepositories({
   requests = DEFAULT_REQUESTS,
   occurrenceScopes = DEFAULT_OCCURRENCE_SCOPES,
+  courseScopes = {},
   roles = { [TEST_USER.id]: TEST_USER.role },
   occurrencesWithoutClasses = [],
   adminEnrollments = [],
 }: {
   requests?: EnrollmentRequest[]
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  courseScopes?: Record<string, number[]>
   roles?: Record<string, UserRole>
   occurrencesWithoutClasses?: OccurrenceKey[]
   adminEnrollments?: FakeEnrollment[]
@@ -220,6 +222,7 @@ export function createSharedEnrollmentRequestRepositories({
   // Same store as the student repository, so a withdrawal is visible to the admin.
   const adminEnrollmentRequestRepository = createFakeAdminEnrollmentRequestRepository(store, {
     occurrenceScopes,
+    courseScopes,
     roles,
     occurrencesWithoutClasses,
     enrollments: adminEnrollments,
@@ -262,6 +265,8 @@ export type EnrollmentRequestsAppOptions = {
   enrolledOccurrences?: Array<{ userId: string; occurrenceId: number; occurrenceYear: number }>
   /** `AdminOccurrence` rows: admin user id → pairs. Defaults to every occurrence for the signed-in user. */
   occurrenceScopes?: Record<string, OccurrenceKey[]>
+  /** `AdminCourse` rows: admin user id → course ids. */
+  courseScopes?: Record<string, number[]>
   /** Occurrences with no classes: accepting an enroll option on them answers `occurrence-has-no-classes`. */
   occurrencesWithoutClasses?: OccurrenceKey[]
   /** The `Enrollment` table seen by the admin decisions. Mutated by accept, so tests can assert on it. */
@@ -277,6 +282,7 @@ export function createEnrollmentRequestsApp({
   exchangePeriods = OPEN_PERIODS,
   enrolledOccurrences = [],
   occurrenceScopes = DEFAULT_OCCURRENCE_SCOPES,
+  courseScopes,
   occurrencesWithoutClasses = [],
   adminEnrollments = [],
   syncedAt = Date.now(),
@@ -286,6 +292,7 @@ export function createEnrollmentRequestsApp({
   const { enrollmentRequestRepository, adminEnrollmentRequestRepository } = createSharedEnrollmentRequestRepositories({
     requests,
     occurrenceScopes,
+    courseScopes,
     roles: { [TEST_USER.id]: role ?? TEST_USER.role },
     occurrencesWithoutClasses,
     adminEnrollments,

@@ -1,6 +1,7 @@
 import { and, or } from '@prisma/orm-postgres/orm-client'
 import { Temporal } from 'temporal-polyfill'
 
+import type { UserRole } from '@/core/auth/user'
 import type {
   AcceptCycleOutcome,
   AcceptCycleRequest,
@@ -30,6 +31,8 @@ import type {
   WithdrawClaimRequest,
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
+
+import { isOccurrenceInAdminScope } from './admin-scope'
 
 type OrmClient = { orm: Db['orm'] }
 
@@ -425,12 +428,14 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
       return db.transaction(async (tx): Promise<MaterialiseCycleOutcome> => {
         // Serialize an admin assignment with scope and role changes, which lock
         // the target user row before updating AdminOccurrence.
+        let adminRole: UserRole | null = null
         if (input.adminUserId !== undefined) {
           const admin = await tx.orm.public.User.where({ id: input.adminUserId })
             .forNoKeyUpdate()
             .select('role')
             .first()
           if (!admin || (admin.role !== 'ADMIN' && admin.role !== 'SUPERUSER')) return { kind: 'forbidden' }
+          adminRole = admin.role
         }
 
         // Lock the offer for the whole transaction. Two claims racing here are
@@ -444,14 +449,14 @@ export function createExchangeRepository({ db }: { db: Db }): ExchangeRepository
         if (!offer) return { kind: 'offer-not-found' }
 
         if (input.adminUserId !== undefined) {
-          const scope = await tx.orm.public.AdminOccurrence.where({
-            userId: input.adminUserId,
-            occurrenceId: offer.occurrenceId,
-            occurrenceYear: offer.occurrenceYear,
-          })
-            .select('occurrenceId')
-            .first()
-          if (!scope) return { kind: 'forbidden' }
+          const inScope = await isOccurrenceInAdminScope(
+            tx,
+            input.adminUserId,
+            offer.occurrenceId,
+            offer.occurrenceYear,
+            adminRole,
+          )
+          if (!inScope) return { kind: 'forbidden' }
         }
 
         // The source link catches the ordinary second claim, and also the
