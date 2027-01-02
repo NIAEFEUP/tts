@@ -105,7 +105,7 @@ export function createVerifyFreshEnrollments({
       syncState: EnrollmentSyncState,
     ) => {
       try {
-        const result = await enrollments.refreshForUser(userId, fresh, syncState.syncedAt)
+        const result = await enrollments.refreshForUser(userId, fresh, syncState.syncedAt, { touchMarker: false })
         if (result.kind === 'missing-classes') {
           log.warn(`Could not repair stale enrollments for user ${userId}: missing local classes`)
         }

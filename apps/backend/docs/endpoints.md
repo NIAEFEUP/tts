@@ -1133,12 +1133,14 @@ through the same conditional automatic-refresh path described for
 already match so decisions Sigarra has now shown are marked as seen: the write
 uses the sync marker read before the Sigarra fetch, repairs differing rows,
 preserves unseen admin decisions for their course units, and stops protecting a
-decision once Sigarra shows it. Healing runs in participant order and stops at
-the first Sigarra failure, so earlier participants may be repaired while later
-ones are not read. The server never auto-retries the action or fetches Sigarra a
-second time; the client should show the message and let the user refresh and
-retry. Error messages are participant-neutral and never expose another
-participant's class names or occurrence ids.
+decision once Sigarra shows it. When the class set already matches and no
+decision was newly settled, the repair skips rewriting the enrollment rows and
+sync marker. Healing runs in participant order and stops at the first Sigarra
+failure, so earlier participants may be repaired while later ones are not read.
+The server never auto-retries the action or fetches Sigarra a second time; the
+client should show the message and let the user refresh and retry. Error
+messages are participant-neutral and never expose another participant's class
+names or occurrence ids.
 
 | Status | Code                         | Meaning                                                                                                                               |
 | ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

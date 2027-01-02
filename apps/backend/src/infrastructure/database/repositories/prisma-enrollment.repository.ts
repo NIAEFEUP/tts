@@ -376,7 +376,7 @@ export function createEnrollmentRepository({
       })
     },
 
-    async refreshForUser(userId, enrollments, expectedSyncedAt) {
+    async refreshForUser(userId, enrollments, expectedSyncedAt, options) {
       return db.transaction(async (tx): Promise<RefreshEnrollmentsResult> => {
         // Same lock as `replaceForUser`. Admin decisions take it too, so none
         // can commit between the checks below and the write.
@@ -408,12 +408,18 @@ export function createEnrollmentRepository({
           else next.delete(key)
         }
         const classIds = [...next.values()].flatMap((ids) => [...ids])
+        const localIds = new Set(rows.map((row) => row.classId))
+        const sameRows = localIds.size === classIds.length && classIds.every((classId) => localIds.has(classId))
 
-        await tx.orm.public.Enrollment.where({ userId }).deleteAll()
-        if (classIds.length > 0) {
-          await tx.orm.public.Enrollment.createAll(classIds.map((classId) => ({ userId, classId })))
+        if (!sameRows) {
+          await tx.orm.public.Enrollment.where({ userId }).deleteAll()
+          if (classIds.length > 0) {
+            await tx.orm.public.Enrollment.createAll(classIds.map((classId) => ({ userId, classId })))
+          }
         }
-        await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+        if (options?.touchMarker !== false || !sameRows) {
+          await tx.orm.public.User.where({ id: userId }).update({ enrollmentsSyncedAt: Temporal.Now.instant() })
+        }
 
         return { kind: 'replaced', written: classIds.length }
       })
