@@ -11,6 +11,7 @@ import { Popover } from '../../../../ui/new/popover'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../../../../ui/command'
 import {
   applyCoursePreview,
+  exchangeDraftsEqual,
   filterExchangeableStudents,
   previewMatchesDestination,
   resolveExchangeSelection,
@@ -121,8 +122,12 @@ export const CreateRequestCard = ({
 
     if (resolution.kind === 'awaiting-class') {
       appliedSelectionRef.current = null
-      if (appliedStudentMecRef.current !== resolution.student.mecNumber) {
-        appliedStudentMecRef.current = resolution.student.mecNumber
+      appliedStudentMecRef.current = resolution.student.mecNumber
+      const current = requests.get(courseInfo.id)
+      const hasCompleteDraft =
+        current !== undefined && current.classNameRequesterGoesTo !== '' && current.toClassId !== undefined
+      const wrongStudent = current?.other_student?.mecNumber !== resolution.student.mecNumber
+      if (current === undefined || hasCompleteDraft || wrongStudent) {
         const originClassName = findIssuerOriginClassName()
         const originClass = findClassInfoByName(originClassName)
         const placeholder: CreateRequestData = {
@@ -220,10 +225,7 @@ export const CreateRequestCard = ({
     const request = requests.get(courseInfo.id)
     if (request && !selectedDestinationStudent) {
       const restored = restorePriorExchangeDraft(request, originClass, originClassName, requestMetadata?.students)
-      const changed =
-        !restored ||
-        restored.fromClassId !== request.fromClassId ||
-        restored.classNameRequesterGoesFrom !== request.classNameRequesterGoesFrom
+      const changed = !restored || !exchangeDraftsEqual(request, restored)
       if (changed) {
         setRequests((prev) => {
           const updated = new Map(prev)

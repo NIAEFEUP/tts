@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import type { ClassDescriptor, ClassInfo, CourseInfo, CreateRequestData, SlotInfo, Student } from '../src/@types'
 import {
+  exchangeDraftsEqual,
   filterExchangeableStudents,
   previewMatchesDestination,
   resolveExchangeSelection,
@@ -170,12 +171,14 @@ describe('restorePriorExchangeDraft', () => {
     }
     const issuer = classInfo(101, '1MESW01')
     const refreshed = student(7, '1MESW03')
+    const restored = restorePriorExchangeDraft(directDraft, issuer, issuer.name, [refreshed])
 
-    expect(restorePriorExchangeDraft(directDraft, issuer, issuer.name, [refreshed])).toEqual({
+    expect(restored).toEqual({
       ...draft,
       other_student: refreshed,
       toClassId: refreshed.classInfo?.id,
       classNameRequesterGoesTo: '1MESW03',
     })
+    expect(exchangeDraftsEqual(directDraft, restored!)).toBe(false)
   })
 })

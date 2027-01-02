@@ -78,6 +78,17 @@ export const restorePriorExchangeDraft = (
   return destinationIsIssuer ? undefined : updated
 }
 
+/** Whether two drafts carry the same exchange fields worth persisting. */
+export const exchangeDraftsEqual = (first: CreateRequestData, second: CreateRequestData): boolean =>
+  first.occurrenceId === second.occurrenceId &&
+  first.occurrenceYear === second.occurrenceYear &&
+  first.fromClassId === second.fromClassId &&
+  first.toClassId === second.toClassId &&
+  first.classNameRequesterGoesFrom === second.classNameRequesterGoesFrom &&
+  first.classNameRequesterGoesTo === second.classNameRequesterGoesTo &&
+  first.other_student?.mecNumber === second.other_student?.mecNumber &&
+  first.other_student?.classInfo?.id === second.other_student?.classInfo?.id
+
 /** Whether the schedule already shows the destination class for this course. */
 export const previewMatchesDestination = (
   schedule: Array<ClassDescriptor>,
