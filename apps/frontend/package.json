@@ -56,7 +56,7 @@
     "cva": "1.0.0-beta.10",
     "date-fns": "^4.4.0",
     "esbuild": "^0.28.2",
-    "html-to-image": "^1.11.11",
+    "html-to-image": "^2.3.93",
     "js-cookie": "^3.0.5",
     "lucide-react": "^1.94.0",
     "motion": "^15.0.3",
