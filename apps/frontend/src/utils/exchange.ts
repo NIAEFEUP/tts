@@ -58,12 +58,21 @@ export const restorePriorExchangeDraft = (
   let candidate = request
   if (request.other_student) {
     const resolution = resolveExchangeSelection(request.other_student, roster, issuerClassName)
-    if (resolution.kind !== 'valid' || !resolution.student.classInfo) return undefined
-    candidate = {
-      ...request,
-      other_student: resolution.student,
-      toClassId: resolution.student.classInfo.id,
-      classNameRequesterGoesTo: resolution.student.classInfo.name,
+    if (resolution.kind === 'invalid') return undefined
+    if (resolution.kind === 'awaiting-class') {
+      candidate = {
+        ...request,
+        other_student: resolution.student,
+        toClassId: undefined,
+        classNameRequesterGoesTo: '',
+      }
+    } else if (resolution.kind === 'valid' && resolution.student.classInfo) {
+      candidate = {
+        ...request,
+        other_student: resolution.student,
+        toClassId: resolution.student.classInfo.id,
+        classNameRequesterGoesTo: resolution.student.classInfo.name,
+      }
     }
   }
 

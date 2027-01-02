@@ -64,10 +64,17 @@ export const CreateRequestCard = ({
     previewBaselineRef.current = null
   }
 
-  const restoreSavedDraft = (previousRequest: CreateRequestData | undefined) => {
+  const restoreSavedDraft = (
+    previousRequest: CreateRequestData | undefined,
+    options: { keepStudent?: boolean } = {},
+  ) => {
+    const candidate =
+      previousRequest && options.keepStudent === false && previousRequest.other_student
+        ? { ...previousRequest, other_student: undefined }
+        : previousRequest
     const originClassName = findIssuerOriginClassName()
     const originClass = findClassInfoByName(originClassName)
-    const restored = restorePriorExchangeDraft(previousRequest, originClass, originClassName, requestMetadata?.students)
+    const restored = restorePriorExchangeDraft(candidate, originClass, originClassName, requestMetadata?.students)
     const baseline = restoreBaseline()
     setRequests((prev) => {
       const updated = new Map(prev)
@@ -96,7 +103,7 @@ export const CreateRequestCard = ({
       const awaitingClass = selectedDestinationStudent !== null && !selectedDestinationStudent.classInfo
       const previous = requestBeforeStudentRef.current
       requestBeforeStudentRef.current = null
-      if (awaitingClass) restoreSavedDraft(previous?.request)
+      if (awaitingClass) restoreSavedDraft(previous?.request, { keepStudent: false })
       setSelectedDestinationStudent(null)
       return
     }
@@ -234,9 +241,17 @@ export const CreateRequestCard = ({
           return updated
         })
       }
-      if (!restored) restoreBeforePreviewClass()
       const destinationClass = restored ? findClassInfoByName(restored.classNameRequesterGoesTo) : null
       setSelectedDestinationClass(destinationClass)
+      const destinationChanged =
+        !restored ||
+        restored.toClassId !== request.toClassId ||
+        restored.classNameRequesterGoesTo !== request.classNameRequesterGoesTo
+      if (restored && destinationChanged && destinationClass) {
+        togglePreview(destinationClass, destinationClass.slots)
+      } else if (!restored && destinationChanged) {
+        restoreBeforePreviewClass()
+      }
     }
   }, [originalExchangeSchedule, courseInfo, requestMetadata])
 

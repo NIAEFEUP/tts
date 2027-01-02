@@ -154,6 +154,22 @@ describe('restorePriorExchangeDraft', () => {
     expect(restorePriorExchangeDraft(draft, null, null)).toEqual(draft)
   })
 
+  it('keeps an incomplete direct draft when the saved student still lacks class metadata', () => {
+    const pendingStudent = student(7)
+    const directDraft: CreateRequestData = {
+      ...draft,
+      other_student: pendingStudent,
+    }
+    const issuer = classInfo(101, '1MESW01')
+
+    expect(restorePriorExchangeDraft(directDraft, issuer, issuer.name, [student(7)])).toEqual({
+      ...directDraft,
+      other_student: student(7),
+      toClassId: undefined,
+      classNameRequesterGoesTo: '',
+    })
+  })
+
   it('does not restore a direct draft whose saved student moved into the starting class', () => {
     const directDraft: CreateRequestData = {
       ...draft,
