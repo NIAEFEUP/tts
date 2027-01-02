@@ -63,7 +63,7 @@
     "node-fetch": "^3.2.8",
     "plausible-tracker": "^0.3.9",
     "react": "19.3.1",
-    "react-day-picker": "^9.5.1",
+    "react-day-picker": "^10.0.3",
     "react-dom": "19.3.1",
     "react-helmet-async": "^3.2.0",
     "react-hook-form": "^7.93.0",
