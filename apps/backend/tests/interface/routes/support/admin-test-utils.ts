@@ -92,8 +92,7 @@ export function createFakeAdminEnrollmentRequestRepository(
   const inScope = (scope: OccurrenceKey[], option: RequestOption) =>
     scope.some((key) => key.id === option.occurrence.id && key.year === option.occurrence.year)
 
-  const scopeFor = (adminUserId: string): OccurrenceKey[] | null => {
-    if ((roles[adminUserId] ?? 'USER') === 'SUPERUSER') return null
+  const storedScopeFor = (adminUserId: string): OccurrenceKey[] => {
     const direct = occurrenceScopes[adminUserId] ?? []
     const courseIds = courseScopes[adminUserId] ?? []
     const derived = OCCURRENCES.filter((occurrence) => courseIds.includes(occurrence.courseId)).map((occurrence) => ({
@@ -109,6 +108,9 @@ export function createFakeAdminEnrollmentRequestRepository(
     })
   }
 
+  const scopeFor = (adminUserId: string): OccurrenceKey[] | null =>
+    (roles[adminUserId] ?? 'USER') === 'SUPERUSER' ? null : storedScopeFor(adminUserId)
+
   const canDecide = (scope: OccurrenceKey[] | null, option: RequestOption) => scope === null || inScope(scope, option)
 
   const classIdsOf = (occurrenceId: number, occurrenceYear: number) =>
@@ -118,21 +120,30 @@ export function createFakeAdminEnrollmentRequestRepository(
 
   return {
     async findForAdmin(adminUserId, filters, canDecideAnywhere = false) {
-      const scope = canDecideAnywhere ? null : scopeFor(adminUserId)
-      const inScopeOption = (option: RequestOption) => scope === null || inScope(scope, option)
+      // The shortcut turns off the access-row filter, like the Prisma query's
+      // `canDecideAnywhere` flag. Without it even a SUPERUSER is filtered by
+      // stored scope rows, while the displayed options still use the
+      // unrestricted helper (so a matched request shows every option).
+      const queryScope = canDecideAnywhere ? null : storedScopeFor(adminUserId)
+      const queryInScope = (option: RequestOption) => queryScope === null || inScope(queryScope, option)
+      const displayScope = scopeFor(adminUserId)
+      const displayInScope = (option: RequestOption) => displayScope === null || inScope(displayScope, option)
 
       const all = [...store.values()]
         // Withdrawn requests are not for the admin to decide, so they are not listed.
         .filter((request) => request.status !== 'CANCELLED')
         // Only the options in scope count, also for the course and year filters.
-        // A SUPERUSER sees every option.
-        .map((request) => ({ request, scoped: request.options.filter(inScopeOption) }))
-        .filter(({ scoped }) => scoped.length > 0)
+        .map((request) => ({
+          request,
+          queryScoped: request.options.filter(queryInScope),
+          displayOptions: request.options.filter(displayInScope),
+        }))
+        .filter(({ queryScoped }) => queryScoped.length > 0)
         .filter(({ request }) => !filters.activeStates?.length || filters.activeStates.includes(request.adminState))
-        .filter(({ scoped }) => {
+        .filter(({ queryScoped }) => {
           if (filters.activeCourse === undefined && filters.activeCurricularYear === undefined) return true
           // One option has to match the course and the year together.
-          return scoped.some((option) => {
+          return queryScoped.some((option) => {
             if (filters.activeCourse !== undefined) {
               const occurrence = OCCURRENCES.find(
                 (row) => row.id === option.occurrence.id && row.year === option.occurrence.year,
@@ -146,14 +157,14 @@ export function createFakeAdminEnrollmentRequestRepository(
             return true
           })
         })
-        // The admin only gets the options inside the scope, and `canDecide`
-        // says whether any of their options is still waiting for a decision.
-        .map(({ request, scoped }) => ({
+        // The admin only gets the options inside the displayed scope, and
+        // `canDecide` says whether any of their options is still waiting.
+        .map(({ request, displayOptions }) => ({
           ...withUserName(request),
-          options: scoped,
+          options: displayOptions,
           canDecide:
             isDecidableAdminEnrollmentRequest(request) &&
-            request.options.some((option) => option.adminState === 'UNTREATED' && inScopeOption(option)),
+            request.options.some((option) => option.adminState === 'UNTREATED' && displayInScope(option)),
         }))
         // Newest first; the id breaks ties.
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
@@ -173,7 +184,10 @@ export function createFakeAdminEnrollmentRequestRepository(
     },
 
     async findScopeForAdmin(adminUserId) {
-      return (scopeFor(adminUserId) ?? []).map((key) => ({
+      const scope = scopeFor(adminUserId)
+      const keys =
+        scope === null ? OCCURRENCES.map((occurrence) => ({ id: occurrence.id, year: occurrence.year })) : scope
+      return keys.map((key) => ({
         occurrenceId: key.id,
         occurrenceYear: key.year,
       }))

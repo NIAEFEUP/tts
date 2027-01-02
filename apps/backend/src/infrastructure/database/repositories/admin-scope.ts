@@ -1,5 +1,6 @@
 import { and, or } from '@prisma/orm-postgres/orm-client'
 
+import type { UserRole } from '@/core/auth/user'
 import type { CourseUnitSemester, CourseUnitYear } from '@/domain/ports/course-unit.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
@@ -19,6 +20,8 @@ type OccurrenceRow = {
   url: string
   hash: string
 }
+
+type OccurrenceLink = { occurrenceId: number; occurrenceYear: number }
 
 /** An occurrence in the effective admin scope, with its course unit's curricular year. */
 export type AdminScopedOccurrence = {
@@ -60,6 +63,20 @@ async function withCourseUnitYear(client: DbClient, rows: OccurrenceRow[]): Prom
   })
 }
 
+async function loadScopeLinks(
+  client: DbClient,
+  adminUserId: string,
+): Promise<{ occurrenceLinks: OccurrenceLink[]; courseIds: number[] }> {
+  const [occurrenceLinks, courseLinks] = await Promise.all([
+    client.orm.public.AdminOccurrence.where({ userId: adminUserId }).select('occurrenceId', 'occurrenceYear').all(),
+    client.orm.public.AdminCourse.where({ userId: adminUserId }).select('courseId').all(),
+  ])
+  return {
+    occurrenceLinks,
+    courseIds: [...new Set(courseLinks.map((link) => link.courseId))],
+  }
+}
+
 /**
  * The admin's effective occurrence scope: direct `AdminOccurrence` rows plus
  * every occurrence of each course in their `AdminCourse` rows. A `SUPERUSER`
@@ -76,11 +93,7 @@ export async function resolveAdminOccurrenceScope(
     return { unrestricted: true, occurrences: await withCourseUnitYear(client, rows) }
   }
 
-  const [occurrenceLinks, courseLinks] = await Promise.all([
-    client.orm.public.AdminOccurrence.where({ userId: adminUserId }).select('occurrenceId', 'occurrenceYear').all(),
-    client.orm.public.AdminCourse.where({ userId: adminUserId }).select('courseId').all(),
-  ])
-  const courseIds = [...new Set(courseLinks.map((link) => link.courseId))]
+  const { occurrenceLinks, courseIds } = await loadScopeLinks(client, adminUserId)
   if (occurrenceLinks.length === 0 && courseIds.length === 0) {
     return { unrestricted: false, occurrences: [] }
   }
@@ -114,13 +127,70 @@ export async function resolveAdminOccurrenceScope(
   return { unrestricted: false, occurrences: await withCourseUnitYear(client, rows) }
 }
 
-export function occurrenceInAdminScope(
-  scope: AdminOccurrenceScope,
+/**
+ * Membership keys for callers that only need to filter rows they already have.
+ * Returns `null` for a `SUPERUSER` (unrestricted) without loading occurrences.
+ */
+export async function findAdminScopedOccurrenceKeys(
+  client: DbClient,
+  adminUserId: string,
+): Promise<Set<string> | null> {
+  const user = await client.orm.public.User.where({ id: adminUserId }).select('role').first()
+  if (user?.role === 'SUPERUSER') return null
+
+  const { occurrenceLinks, courseIds } = await loadScopeLinks(client, adminUserId)
+  const directKeys = occurrenceLinks.map((link) => `${link.occurrenceId}:${link.occurrenceYear}`)
+  if (courseIds.length === 0) return new Set(directKeys)
+
+  const rows =
+    occurrenceLinks.length === 0
+      ? await client.orm.public.Occurrence.where((occurrence) => occurrence.courseId.in(courseIds))
+          .select('id', 'year')
+          .all()
+      : await client.orm.public.Occurrence.where((occurrence) =>
+          or(
+            occurrence.courseId.in(courseIds),
+            ...occurrenceLinks.map((link) =>
+              and(occurrence.id.eq(link.occurrenceId), occurrence.year.eq(link.occurrenceYear)),
+            ),
+          ),
+        )
+          .select('id', 'year')
+          .all()
+
+  return new Set([...directKeys, ...rows.map((row) => `${row.id}:${row.year}`)])
+}
+
+/**
+ * Targeted yes/no membership check for decisions and locks. Checks the role
+ * first and never loads the full occurrence catalog or course-unit years.
+ */
+export async function isOccurrenceInAdminScope(
+  client: DbClient,
+  adminUserId: string,
   occurrenceId: number,
   occurrenceYear: number,
-): boolean {
-  return (
-    scope.unrestricted ||
-    scope.occurrences.some((occurrence) => occurrence.id === occurrenceId && occurrence.year === occurrenceYear)
-  )
+  role?: UserRole | null,
+): Promise<boolean> {
+  const resolvedRole =
+    role === undefined
+      ? ((await client.orm.public.User.where({ id: adminUserId }).select('role').first())?.role ?? null)
+      : role
+  if (!resolvedRole) return false
+  if (resolvedRole === 'SUPERUSER') return true
+
+  const occurrence = await client.orm.public.Occurrence.where({ id: occurrenceId, year: occurrenceYear })
+    .select('courseId')
+    .first()
+  if (!occurrence) return false
+
+  const [directScope, courseScope] = await Promise.all([
+    client.orm.public.AdminOccurrence.where({ userId: adminUserId, occurrenceId, occurrenceYear })
+      .select('occurrenceId')
+      .first(),
+    client.orm.public.AdminCourse.where({ userId: adminUserId, courseId: occurrence.courseId })
+      .select('courseId')
+      .first(),
+  ])
+  return directScope !== null || courseScope !== null
 }

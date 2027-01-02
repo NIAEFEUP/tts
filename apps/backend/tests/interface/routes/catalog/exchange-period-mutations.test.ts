@@ -15,6 +15,7 @@ const NEW_RANGE = { startsAt: '2027-03-01T00:00:00.000Z', endsAt: '2027-03-15T00
 const OVERLAPPING_RANGE = { startsAt: '2025-09-05T00:00:00.000Z', endsAt: '2025-09-10T00:00:00.000Z' }
 
 const OCCURRENCE_PATH = '/v1/occurrences/587177/periods?year=2025'
+const OTHER_COURSE_OCCURRENCE_PATH = '/v1/occurrences/587178/periods?year=2024'
 const PERIOD_PATH = '/v1/occurrences/587177/periods/period-587177-2025-02'
 const PENDING_PERIOD_PATH = `/v1/occurrences/587177/periods/${PENDING_PERIOD.id}`
 const COURSE_PATH = '/v1/courses/22841/periods'
@@ -24,6 +25,14 @@ function scopedApp() {
     user: ADMIN,
     courseScopes: { [ADMIN.id]: [22841] },
     occurrenceScopes: { [ADMIN.id]: [{ id: 587177, year: 2025 }] },
+  })
+}
+
+function courseOnlyApp() {
+  return createCatalogApp({
+    user: ADMIN,
+    courseScopes: { [ADMIN.id]: [22841] },
+    occurrenceScopes: {},
   })
 }
 
@@ -60,6 +69,36 @@ describe('exchange period mutations', () => {
 
     expect(occurrence.status).toBe(403)
     expect(course.status).toBe(403)
+  })
+
+  it('regression #1180: lets an admin with only course scope manage occurrence periods', async () => {
+    const { post } = courseOnlyApp()
+
+    const { status, body } = await post(OCCURRENCE_PATH, { body: NEW_RANGE })
+
+    expect(status).toBe(201)
+    expect(body).toMatchObject({ occurrenceId: 587177, occurrenceYear: 2025, ...NEW_RANGE })
+  })
+
+  it('regression #1180: rejects an occurrence from another course for a course-scoped admin', async () => {
+    const { post } = courseOnlyApp()
+
+    const { status } = await post(OTHER_COURSE_OCCURRENCE_PATH, { body: NEW_RANGE })
+
+    expect(status).toBe(403)
+  })
+
+  it('regression #1180: lets a SUPERUSER with no scope rows manage occurrence periods', async () => {
+    const { post } = createCatalogApp({
+      user: { ...ADMIN, role: 'SUPERUSER' },
+      courseScopes: {},
+      occurrenceScopes: {},
+    })
+
+    const { status, body } = await post(OCCURRENCE_PATH, { body: NEW_RANGE })
+
+    expect(status).toBe(201)
+    expect(body).toMatchObject({ occurrenceId: 587177, occurrenceYear: 2025, ...NEW_RANGE })
   })
 
   it('creates a period for the requested occurrence year', async () => {

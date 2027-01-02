@@ -14,7 +14,7 @@ import { isDecidableAdminEnrollmentRequest } from '@/domain/ports/admin-enrollme
 import type { EnrollmentRequest } from '@/domain/ports/enrollment-request.repository'
 import { summariseEnrollmentRequest } from '@/domain/services/enrollment-request-state'
 import type { Db } from '@/infrastructure/database/prisma'
-import { resolveAdminOccurrenceScope } from './admin-scope'
+import { findAdminScopedOccurrenceKeys } from './admin-scope'
 import {
   REQUEST_COLUMNS,
   REQUEST_OPTION_COLUMNS,
@@ -30,10 +30,7 @@ const inScope = (keys: Set<string> | null, occurrenceId: number, occurrenceYear:
   keys === null || keys.has(occurrenceKey(occurrenceId, occurrenceYear))
 
 async function adminScopeKeys(client: OrmClient, adminUserId: string): Promise<Set<string> | null> {
-  const scope = await resolveAdminOccurrenceScope(client, adminUserId)
-  return scope.unrestricted
-    ? null
-    : new Set(scope.occurrences.map((occurrence) => occurrenceKey(occurrence.id, occurrence.year)))
+  return findAdminScopedOccurrenceKeys(client, adminUserId)
 }
 
 // Adds the student name, one query for the whole page.
@@ -178,8 +175,15 @@ export function createPrismaAdminEnrollmentRequestRepository({ db }: { db: Db })
     },
 
     async findScopeForAdmin(adminUserId) {
-      const scope = await resolveAdminOccurrenceScope(db, adminUserId)
-      return scope.occurrences
+      const keys = await findAdminScopedOccurrenceKeys(db, adminUserId)
+      const occurrences =
+        keys === null
+          ? await db.orm.public.Occurrence.select('id', 'year').all()
+          : [...keys].map((key) => {
+              const [occurrenceId, occurrenceYear] = key.split(':')
+              return { id: Number(occurrenceId), year: Number(occurrenceYear) }
+            })
+      return occurrences
         .map((occurrence) => ({
           occurrenceId: occurrence.id,
           occurrenceYear: occurrence.year,

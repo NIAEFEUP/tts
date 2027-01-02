@@ -2,7 +2,7 @@ import type { Course } from '@/domain/ports/course.repository'
 import type { AdminOccurrence, AdminRepository } from '@/domain/ports/admin.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
-import { resolveAdminOccurrenceScope } from './admin-scope'
+import { isOccurrenceInAdminScope, resolveAdminOccurrenceScope } from './admin-scope'
 import { toCourseUnitSemester, toCourseUnitYear } from './course-unit-mapper'
 import { loadCourses } from './course-mapper'
 
@@ -116,19 +116,7 @@ export function createAdminRepository({ db }: { db: Db }): AdminRepository {
     },
 
     async hasOccurrenceScope(userId, occurrenceId, occurrenceYear) {
-      const user = await db.orm.public.User.where({ id: userId }).select('role').first()
-      if (user?.role === 'SUPERUSER') return true
-
-      const occurrence = await db.orm.public.Occurrence.where({ id: occurrenceId, year: occurrenceYear })
-        .select('courseId')
-        .first()
-      if (!occurrence) return false
-
-      const [directScope, courseScope] = await Promise.all([
-        db.orm.public.AdminOccurrence.where({ userId, occurrenceId, occurrenceYear }).select('occurrenceId').first(),
-        db.orm.public.AdminCourse.where({ userId, courseId: occurrence.courseId }).select('courseId').first(),
-      ])
-      return directScope !== null || courseScope !== null
+      return isOccurrenceInAdminScope(db, userId, occurrenceId, occurrenceYear)
     },
   }
 }

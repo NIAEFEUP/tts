@@ -1,6 +1,7 @@
 import { and, or } from '@prisma/orm-postgres/orm-client'
 import { Temporal } from 'temporal-polyfill'
 
+import type { UserRole } from '@/core/auth/user'
 import type {
   AdminExchangeCycleSummary,
   AdminExchangeDecision,
@@ -23,7 +24,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
-import { occurrenceInAdminScope, resolveAdminOccurrenceScope } from './admin-scope'
+import { isOccurrenceInAdminScope, resolveAdminOccurrenceScope } from './admin-scope'
 import {
   EXCHANGE_ITEM_COLUMNS,
   loadCycle,
@@ -205,13 +206,15 @@ async function loadScopedDecisionTarget(
   const offer = await loadOffer(db, offerId)
   if (!offer) return { kind: 'not-found' }
 
-  const scope = await resolveAdminOccurrenceScope(db, adminUserId)
-  if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) return { kind: 'forbidden' }
-  if (
-    offer.cycle !== null &&
-    offer.cycle.items.some((item) => !occurrenceInAdminScope(scope, item.occurrenceId, item.occurrenceYear))
-  ) {
+  if (!(await isOccurrenceInAdminScope(db, adminUserId, offer.occurrenceId, offer.occurrenceYear))) {
     return { kind: 'forbidden' }
+  }
+  if (offer.cycle !== null) {
+    for (const item of offer.cycle.items) {
+      if (!(await isOccurrenceInAdminScope(db, adminUserId, item.occurrenceId, item.occurrenceYear))) {
+        return { kind: 'forbidden' }
+      }
+    }
   }
 
   if (offer.cycle === null || offer.cycle.status === 'CANCELLED') return { kind: 'no-pending-cycle' }
@@ -229,9 +232,10 @@ async function loadScopedDecisionTarget(
   }
 }
 
-async function lockAdminUser(db: DbLike, adminUserId: string): Promise<boolean> {
+async function lockAdminUser(db: DbLike, adminUserId: string): Promise<UserRole | null> {
   const admin = await db.orm.public.User.where({ id: adminUserId }).forNoKeyUpdate().select('id', 'role').first()
-  return admin !== null && (admin.role === 'ADMIN' || admin.role === 'SUPERUSER')
+  if (!admin || (admin.role !== 'ADMIN' && admin.role !== 'SUPERUSER')) return null
+  return admin.role
 }
 
 /**
@@ -250,7 +254,8 @@ async function lockScopedDecisionCycle(
   | { kind: 'ok'; cycleId: string; fromState: AdminValidationState }
 > {
   // Serialize with scope and role changes, which lock the target user row.
-  if (!(await lockAdminUser(db, adminUserId))) return { kind: 'forbidden' }
+  const role = await lockAdminUser(db, adminUserId)
+  if (role === null) return { kind: 'forbidden' }
 
   const offer = await db.orm.public.ExchangeRequest.where({ id: offerId })
     .forNoKeyUpdate()
@@ -258,16 +263,19 @@ async function lockScopedDecisionCycle(
     .first()
   if (!offer) return { kind: 'not-found' }
 
-  const scope = await resolveAdminOccurrenceScope(db, adminUserId)
-  if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) return { kind: 'forbidden' }
+  if (!(await isOccurrenceInAdminScope(db, adminUserId, offer.occurrenceId, offer.occurrenceYear, role))) {
+    return { kind: 'forbidden' }
+  }
 
   const live = await lockLiveCycle(db, offer.id)
   if (!live) return { kind: 'no-pending-cycle' }
   const cycleItems = await db.orm.public.ExchangeItem.where({ cycleId: live.id })
     .select('occurrenceId', 'occurrenceYear')
     .all()
-  if (cycleItems.some((item) => !occurrenceInAdminScope(scope, item.occurrenceId, item.occurrenceYear))) {
-    return { kind: 'forbidden' }
+  for (const item of cycleItems) {
+    if (!(await isOccurrenceInAdminScope(db, adminUserId, item.occurrenceId, item.occurrenceYear, role))) {
+      return { kind: 'forbidden' }
+    }
   }
   if (live.id !== expectedCycleId) return { kind: 'cycle-changed', cycleId: live.id }
 
@@ -532,9 +540,8 @@ export function createPrismaAdminExchangeRepository({ db }: { db: Db }) {
       const offer = await loadOffer(db, offerId)
       if (!offer) return { kind: 'not-found' }
 
-      const scope = await resolveAdminOccurrenceScope(db, adminUserId)
       // Scope first: an admin outside it cannot learn the offer's state.
-      if (!occurrenceInAdminScope(scope, offer.occurrenceId, offer.occurrenceYear)) {
+      if (!(await isOccurrenceInAdminScope(db, adminUserId, offer.occurrenceId, offer.occurrenceYear))) {
         return { kind: 'forbidden' }
       }
 
