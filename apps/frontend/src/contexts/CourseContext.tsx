@@ -8,6 +8,7 @@ interface CoursesContextContent {
   setCoursesInfo: Dispatch<SetStateAction<CourseInfo[]>>
   checkboxedCourses: CourseInfo[]
   setCheckboxedCourses: Dispatch<SetStateAction<CourseInfo[]>>
+  markPlannerCleared: () => void
   choosingNewCourse: boolean
   setChoosingNewCourse: Dispatch<SetStateAction<boolean>>
   ucsModalOpen: boolean
@@ -21,6 +22,7 @@ const CourseContext: Context<CoursesContextContent> = createContext({
   setCoursesInfo: () => {},
   checkboxedCourses: [],
   setCheckboxedCourses: () => {},
+  markPlannerCleared: () => {},
   choosingNewCourse: false,
   setChoosingNewCourse: () => {},
   ucsModalOpen: false,

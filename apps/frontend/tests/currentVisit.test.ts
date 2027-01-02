@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 
-import { createVisitMarker, isVisitForTerm, parseStoredVisit, visitMarkerTerm } from '../src/api/currentVisit'
+import {
+  clearStoragePreservingKeys,
+  createVisitMarker,
+  isVisitForTerm,
+  parseStoredVisit,
+  visitMarkerTerm,
+} from '../src/api/currentVisit'
 
 describe('current visit markers', () => {
   const term = { year: 2026, semester: 1 } as const
@@ -33,5 +39,24 @@ describe('current visit markers', () => {
     expect(visitMarkerTerm({ year: '2025/25', semester: 2 })).toEqual({ year: 2025, semester: 2 })
     expect(visitMarkerTerm({ year: '2025/26', semester: 3 })).toBeNull()
     expect(visitMarkerTerm(null)).toBeNull()
+  })
+
+  it('clears per-device data while preserving the local planner draft', () => {
+    const values = new Map([
+      ['niaefeup-tts.planner-draft', '{"updatedAt":"2026-12-01T10:00:00Z"}'],
+      ['niaefeup-tts.multiple-options', '[]'],
+      ['niaefeup-tts.theme', 'dark'],
+    ])
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      clear: () => values.clear(),
+    }
+
+    clearStoragePreservingKeys(storage, ['niaefeup-tts.planner-draft', 'niaefeup-tts.multiple-options'])
+
+    expect(values.get('niaefeup-tts.planner-draft')).toBe('{"updatedAt":"2026-12-01T10:00:00Z"}')
+    expect(values.get('niaefeup-tts.multiple-options')).toBe('[]')
+    expect(values.has('niaefeup-tts.theme')).toBe(false)
   })
 })
