@@ -1,4 +1,4 @@
-import { and, or } from '@prisma/orm-postgres/orm-client'
+import { or } from '@prisma/orm-postgres/orm-client'
 
 import type { UserRole } from '@/core/auth/user'
 import type { CourseUnitSemester, CourseUnitYear } from '@/domain/ports/course-unit.repository'
@@ -23,7 +23,7 @@ type OccurrenceRow = {
 
 type OccurrenceLink = { occurrenceId: number; occurrenceYear: number }
 
-/** An occurrence in the effective admin scope, with its course unit's curricular year. */
+/** An occurrence in the effective admin scope. */
 export type AdminScopedOccurrence = {
   id: number
   year: number
@@ -33,6 +33,10 @@ export type AdminScopedOccurrence = {
   ects: number
   url: string
   hash: string
+}
+
+/** An occurrence with its course unit's curricular year, for admin list filters. */
+export type AdminScopedOccurrenceWithUnitYear = AdminScopedOccurrence & {
   courseUnitYear: CourseUnitYear
 }
 
@@ -42,24 +46,34 @@ export type AdminOccurrenceScope = {
   occurrences: AdminScopedOccurrence[]
 }
 
-async function withCourseUnitYear(client: DbClient, rows: OccurrenceRow[]): Promise<AdminScopedOccurrence[]> {
-  if (rows.length === 0) return []
+const keyOf = (occurrence: { id: number; year: number }) => `${occurrence.id}:${occurrence.year}`
 
-  const unitIds = [...new Set(rows.map((row) => row.courseUnitId))]
+const toScopedOccurrence = (row: OccurrenceRow): AdminScopedOccurrence => ({
+  ...row,
+  semester: toCourseUnitSemester(row.semester),
+})
+
+/**
+ * Attaches each occurrence's course-unit curricular year. Callers that only
+ * need membership keys or raw occurrence ids skip this lookup.
+ */
+export async function withCourseUnitYear(
+  client: DbClient,
+  occurrences: AdminScopedOccurrence[],
+): Promise<AdminScopedOccurrenceWithUnitYear[]> {
+  if (occurrences.length === 0) return []
+
+  const unitIds = [...new Set(occurrences.map((occurrence) => occurrence.courseUnitId))]
   const units = await client.orm.public.CourseUnit.where((unit) => unit.id.in(unitIds))
     .select('id', 'courseUnitYear')
     .all()
   const yearsById = new Map(units.map((unit) => [unit.id, unit.courseUnitYear] as const))
 
-  return rows.map((row) => {
-    const courseUnitYear = yearsById.get(row.courseUnitId)
-    if (courseUnitYear === undefined) throw new Error(`Course unit ${row.courseUnitId} not found`)
+  return occurrences.map((occurrence) => {
+    const courseUnitYear = yearsById.get(occurrence.courseUnitId)
+    if (courseUnitYear === undefined) throw new Error(`Course unit ${occurrence.courseUnitId} not found`)
 
-    return {
-      ...row,
-      semester: toCourseUnitSemester(row.semester),
-      courseUnitYear: toCourseUnitYear(courseUnitYear),
-    }
+    return { ...occurrence, courseUnitYear: toCourseUnitYear(courseUnitYear) }
   })
 }
 
@@ -90,7 +104,7 @@ export async function resolveAdminOccurrenceScope(
   const user = await client.orm.public.User.where({ id: adminUserId }).select('role').first()
   if (user?.role === 'SUPERUSER') {
     const rows = await client.orm.public.Occurrence.select(...OCCURRENCE_COLUMNS).all()
-    return { unrestricted: true, occurrences: await withCourseUnitYear(client, rows) }
+    return { unrestricted: true, occurrences: rows.map(toScopedOccurrence) }
   }
 
   const { occurrenceLinks, courseIds } = await loadScopeLinks(client, adminUserId)
@@ -98,33 +112,27 @@ export async function resolveAdminOccurrenceScope(
     return { unrestricted: false, occurrences: [] }
   }
 
+  const directKeys = new Set(occurrenceLinks.map((link) => `${link.occurrenceId}:${link.occurrenceYear}`))
+  const directIds = [...new Set(occurrenceLinks.map((link) => link.occurrenceId))]
+  const courseIdSet = new Set(courseIds)
+
   const rows =
-    courseIds.length > 0 && occurrenceLinks.length === 0
-      ? await client.orm.public.Occurrence.where((occurrence) => occurrence.courseId.in(courseIds))
+    courseIds.length === 0
+      ? await client.orm.public.Occurrence.where((occurrence) => occurrence.id.in(directIds))
           .select(...OCCURRENCE_COLUMNS)
           .all()
-      : occurrenceLinks.length > 0 && courseIds.length === 0
-        ? await client.orm.public.Occurrence.where((occurrence) =>
-            or(
-              ...occurrenceLinks.map((link) =>
-                and(occurrence.id.eq(link.occurrenceId), occurrence.year.eq(link.occurrenceYear)),
-              ),
-            ),
-          )
+      : occurrenceLinks.length === 0
+        ? await client.orm.public.Occurrence.where((occurrence) => occurrence.courseId.in(courseIds))
             .select(...OCCURRENCE_COLUMNS)
             .all()
         : await client.orm.public.Occurrence.where((occurrence) =>
-            or(
-              occurrence.courseId.in(courseIds),
-              ...occurrenceLinks.map((link) =>
-                and(occurrence.id.eq(link.occurrenceId), occurrence.year.eq(link.occurrenceYear)),
-              ),
-            ),
+            or(occurrence.courseId.in(courseIds), occurrence.id.in(directIds)),
           )
             .select(...OCCURRENCE_COLUMNS)
             .all()
 
-  return { unrestricted: false, occurrences: await withCourseUnitYear(client, rows) }
+  const scoped = rows.filter((row) => courseIdSet.has(row.courseId) || directKeys.has(`${row.id}:${row.year}`))
+  return { unrestricted: false, occurrences: scoped.map(toScopedOccurrence) }
 }
 
 /**
@@ -142,23 +150,23 @@ export async function findAdminScopedOccurrenceKeys(
   const directKeys = occurrenceLinks.map((link) => `${link.occurrenceId}:${link.occurrenceYear}`)
   if (courseIds.length === 0) return new Set(directKeys)
 
+  const directIds = [...new Set(occurrenceLinks.map((link) => link.occurrenceId))]
+  const courseIdSet = new Set(courseIds)
   const rows =
     occurrenceLinks.length === 0
       ? await client.orm.public.Occurrence.where((occurrence) => occurrence.courseId.in(courseIds))
-          .select('id', 'year')
+          .select('id', 'year', 'courseId')
           .all()
       : await client.orm.public.Occurrence.where((occurrence) =>
-          or(
-            occurrence.courseId.in(courseIds),
-            ...occurrenceLinks.map((link) =>
-              and(occurrence.id.eq(link.occurrenceId), occurrence.year.eq(link.occurrenceYear)),
-            ),
-          ),
+          or(occurrence.courseId.in(courseIds), occurrence.id.in(directIds)),
         )
-          .select('id', 'year')
+          .select('id', 'year', 'courseId')
           .all()
 
-  return new Set([...directKeys, ...rows.map((row) => `${row.id}:${row.year}`)])
+  const directKeySet = new Set(directKeys)
+  return new Set(
+    rows.filter((row) => courseIdSet.has(row.courseId) || directKeySet.has(`${row.id}:${row.year}`)).map(keyOf),
+  )
 }
 
 /**

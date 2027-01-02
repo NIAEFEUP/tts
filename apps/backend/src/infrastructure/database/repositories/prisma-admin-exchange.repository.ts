@@ -1,4 +1,3 @@
-import { and, or } from '@prisma/orm-postgres/orm-client'
 import { Temporal } from 'temporal-polyfill'
 
 import type { UserRole } from '@/core/auth/user'
@@ -24,7 +23,7 @@ import type {
 } from '@/domain/ports/exchange.repository'
 import type { Db } from '@/infrastructure/database/prisma'
 
-import { isOccurrenceInAdminScope, resolveAdminOccurrenceScope } from './admin-scope'
+import { isOccurrenceInAdminScope, resolveAdminOccurrenceScope, withCourseUnitYear } from './admin-scope'
 import {
   EXCHANGE_ITEM_COLUMNS,
   loadCycle,
@@ -101,10 +100,12 @@ async function loadScopedRequests(db: DbLike, adminUserId: string): Promise<Scop
   const scope = await resolveAdminOccurrenceScope(db, adminUserId)
   if (!scope.unrestricted && scope.occurrences.length === 0) return null
 
-  const byKey = new Map(scope.occurrences.map((occurrence) => [`${occurrence.id}:${occurrence.year}`, occurrence]))
+  const occurrences = await withCourseUnitYear(db, scope.occurrences)
+  const byKey = new Map(occurrences.map((occurrence) => [`${occurrence.id}:${occurrence.year}`, occurrence]))
+  const occurrenceIds = [...new Set(occurrences.map((occurrence) => occurrence.id))]
 
-  // Sigarra reuses occurrence ids across years, so scoping by id alone would
-  // load offers from years the admin does not administer.
+  // Sigarra reuses occurrence ids across years, so the id query may load offers
+  // from years the admin does not administer; the key check below drops them.
   const rows = scope.unrestricted
     ? await db.orm.public.ExchangeRequest.orderBy([
         (request) => request.createdAt.desc(),
@@ -117,13 +118,7 @@ async function loadScopedRequests(db: DbLike, adminUserId: string): Promise<Scop
           ),
         )
         .all()
-    : await db.orm.public.ExchangeRequest.where((request) =>
-        or(
-          ...scope.occurrences.map((occurrence) =>
-            and(request.occurrenceId.eq(occurrence.id), request.occurrenceYear.eq(occurrence.year)),
-          ),
-        ),
-      )
+    : await db.orm.public.ExchangeRequest.where((request) => request.occurrenceId.in(occurrenceIds))
         .orderBy([(request) => request.createdAt.desc(), (request) => request.id.desc()])
         .include('creator', (creator) => creator.select('id', 'name'))
         .include('cycles', (sources) =>
@@ -133,13 +128,15 @@ async function loadScopedRequests(db: DbLike, adminUserId: string): Promise<Scop
         )
         .all()
 
-  return rows.map((row) => {
-    const request = mapExchangeRequest(row)
-    const occurrence = byKey.get(`${request.occurrenceId}:${request.occurrenceYear}`)
-    if (!occurrence) throw new Error(`Exchange request ${row.id} has no scoped occurrence`)
+  return rows
+    .filter((row) => byKey.has(`${row.occurrenceId}:${row.occurrenceYear}`))
+    .map((row) => {
+      const request = mapExchangeRequest(row)
+      const occurrence = byKey.get(`${request.occurrenceId}:${request.occurrenceYear}`)
+      if (!occurrence) throw new Error(`Exchange request ${row.id} has no scoped occurrence`)
 
-    return { request, creatorName: requireCreatorName(row), occurrence }
-  })
+      return { request, creatorName: requireCreatorName(row), occurrence }
+    })
 }
 
 function summarizeCycle(cycle: ExchangeCycle | null): AdminExchangeCycleSummary | null {
